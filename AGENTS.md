@@ -4,9 +4,9 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 ## Project Overview
 
-EVCam is an Android dashcam app for the 2024 Geely Haoyue L (ECARX VX11_A3). The current release is fixed to this model: the car-model selector and multi-model branches have been removed from the UI/runtime. The primary capture path is a root EVS HAL daemon (surround-view cameras are not exposed through Camera2). Camera2 code is retained internally as a development fallback but is not used on Haoyue L. It supports up to 4 simultaneous cameras, segmented recording, blind-spot overlays, and remote control via DingTalk, Telegram, and Feishu. Licensed under GPL-3.0.
+EVCam is an Android dashcam app for the 2024/2025 Geely Haoyue L (ECARX VX11_A3). The current release is fixed to this model: the car-model selector and multi-model branches have been removed from the UI/runtime. The primary capture path is a root EVS HAL daemon (surround-view cameras are not exposed through Camera2). Camera2 code is retained internally as a development fallback but is not used on Haoyue L. It supports up to 4 simultaneous cameras, segmented recording, blind-spot overlays, and remote control via DingTalk, Telegram, and Feishu. Licensed under GPL-3.0.
 
-Current release line: v1.7.3 / versionCode 110 (`standard` and `platform` product flavors).
+Current release line: v1.7.3 / versionCode 111 (`standard` and `platform` product flavors).
 
 ## Build Commands
 

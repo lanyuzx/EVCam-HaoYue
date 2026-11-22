@@ -392,7 +392,7 @@ public class AppConfig {
     public static final String CAR_MODEL_CUSTOM = "custom";  // 自定义车型（历史兼容）
     public static final String CAR_MODEL_XINGHAN_7 = "xinghan_7";  // 26款星舰7（历史兼容）
     public static final String CAR_MODEL_MULTIVIEW = "multiview";  // 多视角布局（历史兼容）
-    /** 当前唯一支持的车型：24 款吉利豪越 L（ECARX VX11_A3，EVS 四路） */
+    /** 当前唯一支持的车型：24/25 款吉利豪越 L（ECARX VX11_A3，EVS 四路） */
     public static final String CAR_MODEL_HAOYUE_L = "haoyue_l_evs";
     
     private final SharedPreferences prefs;
@@ -912,7 +912,7 @@ public class AppConfig {
     }
 
     /**
-     * 当前版本只支持 24 款吉利豪越 L（VX11_A3 EVS 四路）。
+     * 当前版本只支持 24/25 款吉利豪越 L（VX11_A3 EVS 四路）。
      * 不再读取用户选择的车型，所有多车型分支在运行时都不会命中。
      */
     public String getCarModel() {
@@ -961,7 +961,7 @@ public class AppConfig {
             case CAR_MODEL_PHONE:
                 return 2;  // 手机：2摄
             case CAR_MODEL_HAOYUE_L:
-                return 4;  // 24款豪越L：EVS 四路
+                return 4;  // 24/25款豪越L：EVS 四路
             case CAR_MODEL_GALAXY_E5:
             case CAR_MODEL_GALAXY_A7:
             case CAR_MODEL_E5_MULTI:
