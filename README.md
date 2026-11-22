@@ -621,12 +621,12 @@ GPL-3.0 **允许** 商业目的使用与分发/销售，但只要对外分发，
 本项目 100% Vibe Coding，已耗费数百元 AI Agent 订阅成本。如果这个项目对你有帮助，欢迎打赏支持！
 
 <div align="center">
-  <img src="assets/donate.jpg" alt="赞赏码" width="300"/>
-  <p><em>扫码请作者喝杯咖啡 ☕</em></p>
+  <img src="assets/donate.jpg" alt="支付宝赞赏码" width="300"/>
+  <p><em>支付宝扫码支持作者 ☕</em></p>
 </div>
 
 ---
 
 ## 📧 联系方式
 
-- **wechat**: greenteacher46（请备注来意）
+- **wechat**: lanyuzx（请备注来意）
