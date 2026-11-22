@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/License-GPLv3-blue?style=flat-square" alt="License"/>
   </p>
 
-  [项目文档](../docs/README.md) · [安装教程](../docs/ON_CAR_INSTALL_APP_MANAGER.md) · [更新说明](../docs/更新文案_v109.md)
+  [项目文档](../docs/README.md) · [安装教程](../docs/ON_CAR_INSTALL_APP_MANAGER.md) · [更新说明](../docs/更新文案_v110.md)
 </div>
 
 ---
@@ -26,7 +26,7 @@
 > 视频存在延迟，可能卡顿、撕裂或中断，不能替代原厂后视镜、倒车影像或盲区监测。
 > 使用前请阅读 [免责声明](免责声明.md)。
 
-> **当前版本：v1.7.3 / versionCode 109**（2026-11-22）
+> **当前版本：v1.7.3 / versionCode 110**（2026-11-22）
 >
 > - `platform`：平台签名版，`sharedUserId=android.uid.shell`，装完即用（推荐）
 > - `standard`：普通签名版，首次安装后需要一次性 ADB 授权
@@ -54,7 +54,7 @@ android.hardware.automotive.evs@1.0
 
 App 负责预览、拍照、分段录制、循环覆盖、远程监看和补盲联动，不再依赖原生 360 的界面状态。
 
-其他吉利/ECARX 车型和手机可以尝试 Camera2 链路，但不同车机的摄像头暴露方式、机位映射和权限策略不同，以实车验证为准。
+当前版本固定适配 24 款吉利豪越 L，不再提供车型选择。Camera2 底层代码仅作为内部开发兜底保留，不参与豪越 L 的运行时逻辑。
 
 ### 项目状态
 
@@ -66,6 +66,7 @@ App 负责预览、拍照、分段录制、循环覆盖、远程监看和补盲�
 | 四路拍照与回放 | ✅ v106+ |
 | 性能与文件大小优化 | ✅ v107 |
 | 低光回放清晰度 | ✅ v109（画质档位 2/4/6Mbps） |
+| 固定豪越 L / 移除车型选择 | ✅ v110 |
 | 24 小时长跑、温度与内存 | ⏳ 待持续观察 |
 
 ## ✨ 功能特性
@@ -97,17 +98,12 @@ App 负责预览、拍照、分段录制、循环覆盖、远程监看和补盲�
 | 系统 | Android 11，userdebug / test-keys |
 | 权限 | 可 `adb root`，或车机自带 root |
 | EVS HAL | `android.hardware.automotive.evs@1.0`，camera 列表包含 `avm` |
-| 推荐 APK | `EVCam-evsrec-v1.7.3-platform-20261122-v109-release.apk` |
+| 推荐 APK | `EVCam-evsrec-v1.7.3-platform-20261122-v110-release.apk` |
 
-### 🧪 其他车型（可尝试，不保证）
+### ⚠️ 其他车型
 
-| 车型 / 设备 | 链路 | 说明 |
-|---|---|---|
-| 其他 ECARX EVS 1.0 车机 | EVS | 需确认 EVS camera id、机位映射和签名 |
-| 银河 E5 / E5-多按钮 | Camera2 | 保留兼容，需要 Camera2 摄像头可用 |
-| 银河 L6 / L7 / L7-多按钮 | Camera2 | 保留兼容，按实际摄像头能力适配 |
-| 手机 | Camera2 | 前后摄像头 |
-| 自定义车型 | Camera2 | 可手动配置摄像头 ID |
+当前版本固定为 24 款吉利豪越 L，不再提供银河/手机/自定义/多视角的车型切换入口。  
+Camera2 底层代码仅作为内部兜底保留，不会在豪越 L 的 EVS 模式下启用。
 
 > 豪越 L 的 EVS 方案依赖 root 和 EVS HAL，不具备这两个条件时无法使用四路 EVS 链路。
 
@@ -128,7 +124,7 @@ App 负责预览、拍照、分段录制、循环覆盖、远程监看和补盲�
 ### 平台签名版（推荐）
 
 ```bash
-adb install -r -d EVCam-evsrec-v1.7.3-platform-20261122-v109-release.apk
+adb install -r -d EVCam-evsrec-v1.7.3-platform-20261122-v110-release.apk
 ```
 
 1. 安装后打开一次 EVCam；
@@ -139,7 +135,7 @@ adb install -r -d EVCam-evsrec-v1.7.3-platform-20261122-v109-release.apk
 ### 普通签名版
 
 ```bash
-adb install -r -d EVCam-evsrec-v1.7.3-20261122-v109-release.apk
+adb install -r -d EVCam-evsrec-v1.7.3-20261122-v110-release.apk
 
 # 打开一次 App，生成 /data/data/com.kooo.evcam/files/adb/adbkey.pub
 # 在车机终端执行一次：
@@ -326,14 +322,13 @@ v108 起，检测同时使用：
 
 菜单 → 系统 → **软件设置**，可配置：
 
-- 车型与摄像头
-- 录制模式、分段时长、存储位置、存储上限
+- 分段时长、存储位置、存储上限
 - **EVS 录像画质**：标准 / 清晰 / 证据（下个分段生效）
-- 参与录制的机位
 - 悬浮窗、时间角标
 - 开机自启、启动自动录制、息屏录制
 - 保活服务、防止休眠
-- 分辨率、码率、帧率、图像调节
+
+> v110 起固定豪越 L，已隐藏车型选择、录制模式、录制摄像头和 Camera2 分辨率入口。
 
 ## 🏗️ 架构
 
@@ -525,11 +520,12 @@ v109 默认「清晰」画质：4Mbps/路、5fps、5 分钟分段、20GB 上限�
 | 文档 | 内容 |
 |---|---|
 | [`../docs/README.md`](../docs/README.md) | 全部文档索引 |
-| [`../docs/EVS_HAL_CLIENT_PROBE.md`](../docs/EVS_HAL_CLIENT_PROBE.md) | EVS HAL 探针、daemon、后台录制与 v97→v109 演进 |
+| [`../docs/EVS_HAL_CLIENT_PROBE.md`](../docs/EVS_HAL_CLIENT_PROBE.md) | EVS HAL 探针、daemon、后台录制与 v97→v110 演进 |
+| [`../docs/更新文案_v110.md`](../docs/更新文案_v110.md) | v110 固定豪越 L、移除车型选择 |
 | [`../docs/更新文案_v109.md`](../docs/更新文案_v109.md) | v109 低光回放清晰度 |
 | [`../docs/更新文案_v108.md`](../docs/更新文案_v108.md) | v108 倒挡 360 卡死修复 |
 | [`../docs/更新文案_v107.md`](../docs/更新文案_v107.md) | v107 性能优化说明 |
-| [`../docs/问题清单_已修复.md`](../docs/问题清单_已修复.md) | 截至 v109 的已修复问题 |
+| [`../docs/问题清单_已修复.md`](../docs/问题清单_已修复.md) | 截至 v110 的已修复问题 |
 | [`../docs/ON_CAR_INSTALL_APP_MANAGER.md`](../docs/ON_CAR_INSTALL_APP_MANAGER.md) | 应用管家安装教程 |
 | [`../docs/DEPLOY_OTHER_HAOYUE.md`](../docs/DEPLOY_OTHER_HAOYUE.md) | 其他豪越 L 部署 |
 | [`../README.md`](../README.md) | 工作区目录、APK 与归档说明 |

@@ -383,15 +383,17 @@ public class AppConfig {
     private static final String DEFAULT_UPDATE_SERVER_URL = "https://evcam.suyunkai.top:9568/update/";  // 默认更新服务器
     
     // 车型常量
-    public static final String CAR_MODEL_GALAXY_E5 = "galaxy_e5";  // 银河E5
-    public static final String CAR_MODEL_GALAXY_A7 = "galaxy_a7";  // 银河A7（沿用E5配置）
-    public static final String CAR_MODEL_E5_MULTI = "galaxy_e5_multi";  // 银河E5-多按钮
-    public static final String CAR_MODEL_L7 = "galaxy_l7";  // 银河L6/L7
-    public static final String CAR_MODEL_L7_MULTI = "galaxy_l7_multi";  // 银河L7-多按钮
-    public static final String CAR_MODEL_PHONE = "phone";  // 手机
-    public static final String CAR_MODEL_CUSTOM = "custom";  // 自定义车型
-    public static final String CAR_MODEL_XINGHAN_7 = "xinghan_7";  // 26款星舰7
-    public static final String CAR_MODEL_MULTIVIEW = "multiview";  // 多视角布局
+    public static final String CAR_MODEL_GALAXY_E5 = "galaxy_e5";  // 银河E5（历史兼容）
+    public static final String CAR_MODEL_GALAXY_A7 = "galaxy_a7";  // 银河A7（历史兼容）
+    public static final String CAR_MODEL_E5_MULTI = "galaxy_e5_multi";  // 银河E5-多按钮（历史兼容）
+    public static final String CAR_MODEL_L7 = "galaxy_l7";  // 银河L6/L7（历史兼容）
+    public static final String CAR_MODEL_L7_MULTI = "galaxy_l7_multi";  // 银河L7-多按钮（历史兼容）
+    public static final String CAR_MODEL_PHONE = "phone";  // 手机（历史兼容）
+    public static final String CAR_MODEL_CUSTOM = "custom";  // 自定义车型（历史兼容）
+    public static final String CAR_MODEL_XINGHAN_7 = "xinghan_7";  // 26款星舰7（历史兼容）
+    public static final String CAR_MODEL_MULTIVIEW = "multiview";  // 多视角布局（历史兼容）
+    /** 当前唯一支持的车型：24 款吉利豪越 L（ECARX VX11_A3，EVS 四路） */
+    public static final String CAR_MODEL_HAOYUE_L = "haoyue_l_evs";
     
     private final SharedPreferences prefs;
     private final Context context;
@@ -902,20 +904,19 @@ public class AppConfig {
     // ==================== 车型配置相关方法 ====================
     
     /**
-     * 设置车型
-     * @param carModel 车型标识（galaxy_e5 或 custom）
+     * 设置车型（仅保留历史兼容，运行时固定为豪越 L）。
      */
     public void setCarModel(String carModel) {
         prefs.edit().putString(KEY_CAR_MODEL, carModel).apply();
-        AppLog.d(TAG, "车型设置: " + carModel);
+        AppLog.d(TAG, "车型设置(历史兼容): " + carModel);
     }
-    
+
     /**
-     * 获取车型
-     * @return 车型标识，默认为银河E5
+     * 当前版本只支持 24 款吉利豪越 L（VX11_A3 EVS 四路）。
+     * 不再读取用户选择的车型，所有多车型分支在运行时都不会命中。
      */
     public String getCarModel() {
-        return prefs.getString(KEY_CAR_MODEL, CAR_MODEL_GALAXY_E5);
+        return CAR_MODEL_HAOYUE_L;
     }
     
     /**
@@ -959,6 +960,8 @@ public class AppConfig {
         switch (carModel) {
             case CAR_MODEL_PHONE:
                 return 2;  // 手机：2摄
+            case CAR_MODEL_HAOYUE_L:
+                return 4;  // 24款豪越L：EVS 四路
             case CAR_MODEL_GALAXY_E5:
             case CAR_MODEL_GALAXY_A7:
             case CAR_MODEL_E5_MULTI:

@@ -83,12 +83,7 @@ public class SettingsFragment extends Fragment {
     private boolean isInitializingFloatingSize = false;
     private int lastAppliedFloatingSize = -1;  // 记录上次应用的大小，避免重复触发
     
-    // 车型配置相关
-    private Spinner carModelSpinner;
-    private Button customCameraConfigButton;
-    private static final String[] CAR_MODEL_OPTIONS = {"银河E5", "银河A7", "银河E5-多按钮", "银河L6/L7", "银河L7-多按钮", "26款星舰7", "手机", "自定义车型", "多视角布局"};
-    private boolean isInitializingCarModel = false;
-    private String lastAppliedCarModel = null;
+    // 车型配置相关（当前版本固定豪越 L）
     
     // 录制模式配置相关
     private Spinner recordingModeSpinner;
@@ -190,10 +185,7 @@ public class SettingsFragment extends Fragment {
             // 根据 Debug 状态显示或隐藏保存日志按钮
             updateSaveLogsButtonVisibility(debugSwitch.isChecked());
             
-            // 初始化车型配置
-            initCarModelConfig(view);
-            
-            // 初始化录制模式配置
+            // 初始化录制模式配置（EVS 模式下会隐藏）
             initRecordingModeConfig(view);
             
             // 初始化分段时长配置
@@ -210,6 +202,13 @@ public class SettingsFragment extends Fragment {
             
             // 初始化存储清理配置
             initStorageCleanupConfig(view);
+
+            // 24 款豪越 L 只使用 EVS 四路，隐藏 Camera2 专属设置。
+            if (appConfig != null && appConfig.isEvsModeEnabled()) {
+                hideView(view, R.id.layout_recording_mode);
+                hideView(view, R.id.layout_recording_camera_selection);
+                hideView(view, R.id.layout_resolution_settings);
+            }
         }
 
         // 设置Debug开关监听器
@@ -1145,132 +1144,6 @@ public class SettingsFragment extends Fragment {
             if (isEnabled && hasPermission) {
                 FloatingWindowService.start(getContext());
             }
-        }
-    }
-    
-    /**
-     * 初始化车型配置
-     */
-    private void initCarModelConfig(View view) {
-        carModelSpinner = view.findViewById(R.id.spinner_car_model);
-        customCameraConfigButton = view.findViewById(R.id.btn_custom_camera_config);
-        
-        if (carModelSpinner == null || customCameraConfigButton == null || getContext() == null) {
-            return;
-        }
-
-        isInitializingCarModel = true;
-        lastAppliedCarModel = (appConfig != null) ? appConfig.getCarModel() : null;
-        
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(
-                getContext(),
-                R.layout.spinner_item,
-                CAR_MODEL_OPTIONS
-        );
-        adapter.setDropDownViewResource(R.layout.spinner_dropdown_item);
-        carModelSpinner.setAdapter(adapter);
-        
-        carModelSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                String newModel;
-                String modelName;
-                
-                if (position == 0) {
-                    newModel = AppConfig.CAR_MODEL_GALAXY_E5;
-                    modelName = "银河E5";
-                } else if (position == 1) {
-                    newModel = AppConfig.CAR_MODEL_GALAXY_A7;
-                    modelName = "银河A7";
-                } else if (position == 2) {
-                    newModel = AppConfig.CAR_MODEL_E5_MULTI;
-                    modelName = "银河E5-多按钮";
-                } else if (position == 3) {
-                    newModel = AppConfig.CAR_MODEL_L7;
-                    modelName = "银河L6/L7";
-                } else if (position == 4) {
-                    newModel = AppConfig.CAR_MODEL_L7_MULTI;
-                    modelName = "银河L7-多按钮";
-                } else if (position == 5) {
-                    newModel = AppConfig.CAR_MODEL_XINGHAN_7;
-                    modelName = "26款星舰7";
-                } else if (position == 6) {
-                    newModel = AppConfig.CAR_MODEL_PHONE;
-                    modelName = "手机";
-                } else if (position == 8) {
-                    newModel = AppConfig.CAR_MODEL_MULTIVIEW;
-                    modelName = "多视角布局";
-                } else {
-                    newModel = AppConfig.CAR_MODEL_CUSTOM;
-                    modelName = "自定义车型";
-                }
-
-                // 自定义车型和多视角布局显示配置按钮
-                updateCustomConfigButtonVisibility(position == 7 || position == 8);
-
-                if (isInitializingCarModel) {
-                    return;
-                }
-
-                if (newModel.equals(lastAppliedCarModel)) {
-                    return;
-                }
-
-                lastAppliedCarModel = newModel;
-                appConfig.setCarModel(newModel);
-                
-                // 切换车型时重置录制摄像头选择为全选（避免之前的设置导致无法录制）
-                appConfig.resetRecordingCameraSelection();
-                
-                // 更新录制摄像头选择的 UI（摄像头数量由 AppConfig.getCameraCount() 自动根据车型返回）
-                updateRecordingCameraSelectionUI();
-                
-                if (getContext() != null) {
-                    Toast.makeText(getContext(), "已切换为「" + modelName + "」，重启应用后生效", Toast.LENGTH_SHORT).show();
-                }
-            }
-            
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
-        
-        String currentModel = appConfig.getCarModel();
-        int selectedIndex = 0;
-        if (AppConfig.CAR_MODEL_GALAXY_A7.equals(currentModel)) {
-            selectedIndex = 1;
-        } else if (AppConfig.CAR_MODEL_E5_MULTI.equals(currentModel)) {
-            selectedIndex = 2;
-        } else if (AppConfig.CAR_MODEL_L7.equals(currentModel)) {
-            selectedIndex = 3;
-        } else if (AppConfig.CAR_MODEL_L7_MULTI.equals(currentModel)) {
-            selectedIndex = 4;
-        } else if (AppConfig.CAR_MODEL_XINGHAN_7.equals(currentModel)) {
-            selectedIndex = 5;
-        } else if (AppConfig.CAR_MODEL_PHONE.equals(currentModel)) {
-            selectedIndex = 6;
-        } else if (AppConfig.CAR_MODEL_CUSTOM.equals(currentModel)) {
-            selectedIndex = 7;
-        } else if (AppConfig.CAR_MODEL_MULTIVIEW.equals(currentModel)) {
-            selectedIndex = 8;
-        }
-        carModelSpinner.setSelection(selectedIndex);
-        
-        carModelSpinner.post(() -> {
-            isInitializingCarModel = false;
-        });
-        
-        customCameraConfigButton.setOnClickListener(v -> {
-            openCustomCameraConfig();
-        });
-    }
-    
-    /**
-     * 更新自定义配置按钮的可见性
-     */
-    private void updateCustomConfigButtonVisibility(boolean visible) {
-        if (customCameraConfigButton != null) {
-            customCameraConfigButton.setVisibility(visible ? View.VISIBLE : View.GONE);
         }
     }
     
@@ -2267,19 +2140,14 @@ public class SettingsFragment extends Fragment {
     }
     
     /**
-     * 打开自定义摄像头配置界面
+     * 隐藏指定 View；EVS 模式下用于隐藏 Camera2 专属设置。
      */
-    private void openCustomCameraConfig() {
-        if (getActivity() == null) {
-            return;
-        }
-        
-        FragmentTransaction transaction = getActivity().getSupportFragmentManager().beginTransaction();
-        transaction.replace(R.id.fragment_container, new CustomCameraConfigFragment());
-        transaction.addToBackStack(null);
-        transaction.commit();
+    private void hideView(View root, int id) {
+        if (root == null) return;
+        View v = root.findViewById(id);
+        if (v != null) v.setVisibility(View.GONE);
     }
-    
+
     /**
      * 打开分辨率设置界面
      */

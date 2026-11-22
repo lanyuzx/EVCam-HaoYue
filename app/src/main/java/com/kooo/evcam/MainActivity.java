@@ -991,78 +991,14 @@ public class MainActivity extends AppCompatActivity {
     }
     
     /**
-     * 根据车型配置设置布局
+     * 当前版本固定为 24 款吉利豪越 L：使用四路 EVS 布局。
+     * 不再根据车型切换 E5/L7/手机/自定义/多视角布局。
      */
     private void setupLayoutByCarModel() {
-        // 默认使用4摄像头布局（银河E5专用）
-        int layoutId = R.layout.activity_main;
+        setContentView(R.layout.activity_main);
         configuredCameraCount = 4;
         requiredTextureCount = 4;
-
-        String carModel = appConfig.getCarModel();
-        
-        // 银河E5-多按钮：横屏布局，左侧按钮列表
-        if (AppConfig.CAR_MODEL_E5_MULTI.equals(carModel)) {
-            layoutId = R.layout.activity_main_e5_multi;
-            configuredCameraCount = 4;
-            requiredTextureCount = 4;
-            AppLog.d(TAG, "使用银河E5-多按钮配置：横屏左侧按钮列表布局");
-        }
-        // 银河L6/L7：竖屏四宫格布局
-        else if (AppConfig.CAR_MODEL_L7.equals(carModel)) {
-            layoutId = R.layout.activity_main_l7;
-            configuredCameraCount = 4;
-            requiredTextureCount = 4;
-            AppLog.d(TAG, "使用银河L6/L7配置：竖屏四宫格布局");
-        }
-        // 银河L7-多按钮：竖屏四宫格布局（顶部多功能按钮）
-        else if (AppConfig.CAR_MODEL_L7_MULTI.equals(carModel)) {
-            layoutId = R.layout.activity_main_l7_multi;
-            configuredCameraCount = 4;
-            requiredTextureCount = 4;
-            AppLog.d(TAG, "使用银河L7-多按钮配置：竖屏四宫格+顶部快捷按钮布局");
-        }
-        // 手机：自适应2摄像头布局
-        else if (AppConfig.CAR_MODEL_PHONE.equals(carModel)) {
-            layoutId = R.layout.activity_main_phone;
-            configuredCameraCount = 2;
-            requiredTextureCount = 2;
-            AppLog.d(TAG, "使用手机配置：自适应2摄像头布局");
-        }
-        // 26款星舰7：横屏四摄像头布局（基于银河E5布局）
-        else if (AppConfig.CAR_MODEL_XINGHAN_7.equals(carModel)) {
-            layoutId = R.layout.activity_main;
-            configuredCameraCount = 4;
-            requiredTextureCount = 4;
-            AppLog.d(TAG, "使用26款星舰7配置：横屏4摄像头布局");
-        }
-        // 银河A7：横屏四摄像头布局（沿用银河E5）
-        else if (AppConfig.CAR_MODEL_GALAXY_A7.equals(carModel)) {
-            layoutId = R.layout.activity_main;
-            configuredCameraCount = 4;
-            requiredTextureCount = 4;
-            AppLog.d(TAG, "使用银河A7配置：横屏4摄像头布局（沿用E5）");
-        }
-        // 多视角布局：自定义布局 + 圆角UI + 车辆控制
-        else if (appConfig.isMultiviewCarModel()) {
-            layoutId = R.layout.activity_main_multiview;
-            configuredCameraCount = appConfig.getCameraCount();
-            requiredTextureCount = configuredCameraCount;
-            AppLog.d(TAG, "使用多视角布局：" + configuredCameraCount + "摄像头");
-        }
-        // 自定义车型：使用统一的自定义布局（支持自由操控）
-        else if (appConfig.isCustomCarModel()) {
-            layoutId = R.layout.activity_main_custom;
-            configuredCameraCount = appConfig.getCameraCount();
-            requiredTextureCount = configuredCameraCount;
-            AppLog.d(TAG, "使用自定义车型布局：" + configuredCameraCount + "摄像头");
-        }
-        // 银河E5：横屏四摄像头布局
-        else {
-            AppLog.d(TAG, "使用银河E5默认配置：4摄像头布局");
-        }
-
-        setContentView(layoutId);
+        AppLog.d(TAG, "使用豪越 L EVS 四路布局：activity_main");
     }
 
     private void setupStatusBar() {
@@ -1085,20 +1021,6 @@ public class MainActivity extends AppCompatActivity {
             }
         }
         
-        // 仅针对手机布局添加沉浸式状态栏兼容
-        String carModel = appConfig.getCarModel();
-        if (AppConfig.CAR_MODEL_PHONE.equals(carModel)) {
-            View mainLayout = findViewById(R.id.main);
-            if (mainLayout != null) {
-                final int originalPaddingTop = mainLayout.getPaddingTop();
-                androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainLayout, (v, insets) -> {
-                    int statusBarHeight = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top;
-                    v.setPadding(v.getPaddingLeft(), statusBarHeight + originalPaddingTop, v.getPaddingRight(), v.getPaddingBottom());
-                    return insets;
-                });
-                androidx.core.view.ViewCompat.requestApplyInsets(mainLayout);
-            }
-        }
     }
 
     /**
@@ -3075,27 +2997,8 @@ public class MainActivity extends AppCompatActivity {
                     return;
                 }
 
-                // 根据车型配置初始化摄像头
-                String carModel = appConfig.getCarModel();
-                if (AppConfig.CAR_MODEL_L7.equals(carModel) || AppConfig.CAR_MODEL_L7_MULTI.equals(carModel)) {
-                    // 银河L6/L7 / L7-多按钮：使用固定映射
-                    initCamerasForL7(cameraIds);
-                } else if (AppConfig.CAR_MODEL_PHONE.equals(carModel)) {
-                    // 手机模式：2摄像头（前+后）
-                    initCamerasForPhone(cameraIds);
-                } else if (AppConfig.CAR_MODEL_XINGHAN_7.equals(carModel)) {
-                    // 26款星舰7：使用固定映射（前3后2左4右1）
-                    initCamerasForXinghan7(cameraIds);
-                } else if (AppConfig.CAR_MODEL_GALAXY_A7.equals(carModel)) {
-                    // 银河A7：沿用银河E5固定映射
-                    initCamerasForGalaxyE5(cameraIds);
-                } else if (appConfig.needsCustomLayoutManager()) {
-                    // 自定义车型/多视角：使用用户配置的摄像头映射
-                    initCamerasForCustomModel(cameraIds);
-                } else {
-                    // 银河E5：使用固定映射
-                    initCamerasForGalaxyE5(cameraIds);
-                }
+                // Camera2 仅作为开发/其他设备兜底；豪越 L EVS 模式不会走到这里。
+                initCamerasForGalaxyE5(cameraIds);
                 
                 // 根据设置决定录制模式（支持用户手动选择）
                 boolean useCodecRecording = appConfig.shouldUseCodecRecording();
@@ -3455,53 +3358,27 @@ public class MainActivity extends AppCompatActivity {
      * 从 previewSizeCallback 提取，避免正常初始化和后台复用路径的代码重复。
      */
     private void applyPreviewSizeTransform(String cameraKey, AutoFitTextureView textureView, android.util.Size previewSize) {
-        String carModel = appConfig.getCarModel();
-
-        if (appConfig.needsCustomLayoutManager()) {
+        // 豪越 L 使用 EVS，不再走 Camera2 预览；这里保留通用四路布局兜底。
+        boolean needRotation = "left".equals(cameraKey) || "right".equals(cameraKey);
+        if (needRotation) {
+            textureView.setAspectRatio(previewSize.getHeight(), previewSize.getWidth());
+            AppLog.d(TAG, "设置 " + cameraKey + " 宽高比(旋转后): "
+                    + previewSize.getHeight() + ":" + previewSize.getWidth());
+            int rotation = "left".equals(cameraKey) ? 270 : 90;
+            applyRotationTransform(textureView, previewSize, rotation, cameraKey);
+        } else {
             textureView.setAspectRatio(previewSize.getWidth(), previewSize.getHeight());
-            textureView.setFillContainer(true);
-            AppLog.d(TAG, "设置 " + cameraKey + " 宽高比(自定义-填充): " + previewSize.getWidth() + "x" + previewSize.getHeight());
-            if (customLayoutManager != null) {
-                customLayoutManager.updateCameraAspectRatio(cameraKey, previewSize.getWidth(), previewSize.getHeight(), 0);
+            boolean useFillMode = configuredCameraCount >= 4;
+            if (useFillMode) {
+                textureView.setFillContainer(true);
+                AppLog.d(TAG, "设置 " + cameraKey + " 宽高比: "
+                        + previewSize.getWidth() + ":" + previewSize.getHeight() + ", 填满模式");
+            } else {
+                textureView.setFillContainer(false);
+                AppLog.d(TAG, "设置 " + cameraKey + " 宽高比: "
+                        + previewSize.getWidth() + ":" + previewSize.getHeight() + ", 适应模式");
             }
             applyPreviewCorrectionOnly(textureView, cameraKey);
-        } else if (AppConfig.CAR_MODEL_L7.equals(carModel) || AppConfig.CAR_MODEL_L7_MULTI.equals(carModel)) {
-            boolean needRotation = "left".equals(cameraKey) || "right".equals(cameraKey);
-            if (needRotation) {
-                textureView.setAspectRatio(previewSize.getHeight(), previewSize.getWidth());
-                AppLog.d(TAG, "设置 " + cameraKey + " 宽高比(旋转后): " + previewSize.getHeight() + ":" + previewSize.getWidth());
-                int rotation = "left".equals(cameraKey) ? 270 : 90;
-                applyRotationTransform(textureView, previewSize, rotation, cameraKey);
-            } else {
-                textureView.setAspectRatio(previewSize.getWidth(), previewSize.getHeight());
-                textureView.setFillContainer(false);
-                AppLog.d(TAG, "设置 " + cameraKey + " 宽高比: " + previewSize.getWidth() + ":" + previewSize.getHeight() + ", 适应模式");
-                applyPreviewCorrectionOnly(textureView, cameraKey);
-            }
-        } else if (AppConfig.CAR_MODEL_PHONE.equals(carModel)) {
-            textureView.setFillContainer(false);
-            applyPhoneScaleTransform(textureView, previewSize, cameraKey);
-            AppLog.d(TAG, "设置 " + cameraKey + " 手机缩放变换, 预览尺寸: " + previewSize.getWidth() + "x" + previewSize.getHeight());
-        } else {
-            // E5 等其他车型
-            boolean needRotation = "left".equals(cameraKey) || "right".equals(cameraKey);
-            if (needRotation) {
-                textureView.setAspectRatio(previewSize.getHeight(), previewSize.getWidth());
-                AppLog.d(TAG, "设置 " + cameraKey + " 宽高比(E5旋转后): " + previewSize.getHeight() + ":" + previewSize.getWidth());
-                int rotation = "left".equals(cameraKey) ? 270 : 90;
-                applyRotationTransform(textureView, previewSize, rotation, cameraKey);
-            } else {
-                textureView.setAspectRatio(previewSize.getWidth(), previewSize.getHeight());
-                boolean useFillMode = configuredCameraCount >= 4;
-                if (useFillMode) {
-                    textureView.setFillContainer(true);
-                    AppLog.d(TAG, "设置 " + cameraKey + " 宽高比: " + previewSize.getWidth() + ":" + previewSize.getHeight() + ", 填满模式");
-                } else {
-                    textureView.setFillContainer(false);
-                    AppLog.d(TAG, "设置 " + cameraKey + " 宽高比: " + previewSize.getWidth() + ":" + previewSize.getHeight() + ", 适应模式");
-                }
-                applyPreviewCorrectionOnly(textureView, cameraKey);
-            }
         }
     }
 
@@ -3761,7 +3638,7 @@ public class MainActivity extends AppCompatActivity {
 
         // 车型
         sb.append("\n");
-        sb.append("车型: ").append(appConfig.getCarModel());
+        sb.append("车型: 豪越 L（EVS 四路）");
         sb.append("  摄像头数: ").append(appConfig.getCameraCount());
 
         // 版本
@@ -4409,11 +4286,6 @@ public class MainActivity extends AppCompatActivity {
                 // 发送录制状态广播（通知悬浮窗）
                 FloatingWindowService.sendRecordingStateChanged(this, true);
 
-                // L7-多按钮布局：更新录制按钮文字为"停止"
-                if (AppConfig.CAR_MODEL_L7_MULTI.equals(appConfig.getCarModel()) && btnStartRecord != null) {
-                    btnStartRecord.setText("停止");
-                }
-
                 // 显示提示：优先显示回退提示（每次冷启动只显示一次）
                 if (isFallback && !AppConfig.isSdFallbackShownThisSession()) {
                     AppConfig.setSdFallbackShownThisSession(true);
@@ -4459,11 +4331,6 @@ public class MainActivity extends AppCompatActivity {
 
             // 发送录制状态广播（通知悬浮窗）
             FloatingWindowService.sendRecordingStateChanged(this, false);
-
-            // L7-多按钮布局：恢复录制按钮文字为"录像"
-            if (AppConfig.CAR_MODEL_L7_MULTI.equals(appConfig.getCarModel()) && btnStartRecord != null) {
-                btnStartRecord.setText("录像");
-            }
 
             Toast.makeText(this, "录制已停止", Toast.LENGTH_SHORT).show();
             AppLog.d(TAG, "Recording stopped, foreground service stopped");
@@ -5262,7 +5129,7 @@ public class MainActivity extends AppCompatActivity {
             sb.append("• 分段时长: ").append(segmentMin).append("分钟\n");
             
             // 车型
-            sb.append("• 车型: ").append(appConfig.getCarModel());
+            sb.append("• 车型: 豪越 L（EVS 四路）");
             
         } catch (Exception e) {
             AppLog.e(TAG, "构建状态信息失败", e);

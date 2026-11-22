@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-EVCam is an Android dashcam app for the 2024 Geely Haoyue L (ECARX VX11_A3), with experimental Camera2 support for Geely Galaxy E5/L6/L7 and phones. It has two capture paths: a root EVS HAL daemon for the Haoyue L (surround-view cameras are not exposed through Camera2), and Camera2 multi-camera recording for devices that expose standard cameras. It supports up to 4 simultaneous cameras, segmented recording, blind-spot overlays, and remote control via DingTalk, Telegram, and Feishu. Licensed under GPL-3.0.
+EVCam is an Android dashcam app for the 2024 Geely Haoyue L (ECARX VX11_A3). The current release is fixed to this model: the car-model selector and multi-model branches have been removed from the UI/runtime. The primary capture path is a root EVS HAL daemon (surround-view cameras are not exposed through Camera2). Camera2 code is retained internally as a development fallback but is not used on Haoyue L. It supports up to 4 simultaneous cameras, segmented recording, blind-spot overlays, and remote control via DingTalk, Telegram, and Feishu. Licensed under GPL-3.0.
 
-Current release line: v1.7.3 / versionCode 109 (`standard` and `platform` product flavors).
+Current release line: v1.7.3 / versionCode 110 (`standard` and `platform` product flavors).
 
 ## Build Commands
 
@@ -87,12 +87,12 @@ Single-module Android project (`app/`). Package: `com.kooo.evcam`.
 
 ### Capture Pipelines
 
-- **Camera2 + MediaRecorder**: Default for E5 models. Uses `VideoRecorder`.
-- **Camera2 + OpenGL/MediaCodec**: For L6/L7 models. Uses `CodecVideoRecorder` + `EglSurfaceEncoder`.
-- **EVS HAL daemon**: For ECARX VX11_A3 (Haoyue L). `EvsCaptureStarter` starts the native
+- **EVS HAL daemon (primary, Haoyue L)**: `EvsCaptureStarter` starts the native
   `evs_camera_daemon`; the daemon opens EVS camera `avm`, slices the 5120x800 YUYV banner into
   four 1280x800 lanes, and streams them over abstract socket `@evcam_evs`. The old
   `libevs_hook.so` (GOT hook) is kept only as a fallback.
+- **Camera2 + MediaRecorder (internal fallback)**: not user-selectable on Haoyue L. Uses `VideoRecorder`.
+- **Camera2 + OpenGL/MediaCodec (internal fallback)**: not user-selectable on Haoyue L. Uses `CodecVideoRecorder` + `EglSurfaceEncoder`.
 
 ### EVS runtime notes
 
