@@ -4,7 +4,7 @@
   # EVCam - 电车记录仪
 
   <p>
-    <strong>面向吉利银河系列与 ECARX 车机的多路行车记录仪，支持 Camera2 与 EVS 四路环视两条采集链路，兼顾远程监看与补盲</strong>
+    <strong>针对 24 款吉利豪越 L（ECARX VX11_A3）定制开发的车内四路环视行车记录仪，兼顾远程监看与补盲</strong>
   </p>
 
   <p>
@@ -29,16 +29,20 @@
 
 ## 📱 项目简介
 
-EVCam 最初是为吉利银河系列（银河 E5、L6/L7 等）开发的车内多路记录仪。当前版本在原有 Camera2 多摄像头录制的基础上，增加了面向 **ECARX VX11_A3（豪越 L 等）** 车机的 **EVS 四路环视原始画面**采集链路：
+EVCam 是针对 **24 款吉利豪越 L（ECARX VX11_A3）** 定制开发的车内四路环视记录仪。
 
-- **Camera2 链路**：适用于向 App 暴露标准 Camera2 摄像头的车型与手机，最多同时使用 4 路摄像头。
-- **EVS 链路**：适用于 Camera2 摄像头数为 0、四路环视由 vendor EVS HAL 管理的车机。通过 root daemon 直接连接 `android.hardware.automotive.evs@1.0`，取出 5120×800 横幅画面并切分为前/后/左/右四路，再交给 App 预览、拍照和分段录制。
+该车机的 Camera2 摄像头数为 0，四路环视由 vendor EVS HAL 管理。EVCam 的主链路为 **EVS**：通过 root daemon 直接连接 `android.hardware.automotive.evs@1.0`，取出 5120×800 横幅画面并切分为前/后/左/右四路，再交给 App 预览、拍照和分段录制。
+
+同时保留 Camera2 多摄像头链路，其他吉利/ECARX 车型和手机可以尝试；不同车机的摄像头暴露方式和机位映射不同，以实车验证为准。
+
+- **EVS 链路（主支持）**：适用于 Camera2 摄像头数为 0、四路环视由 vendor EVS HAL 管理的车机。
+- **Camera2 链路（可尝试）**：适用于向 App 暴露标准 Camera2 摄像头的车型与手机，最多同时使用 4 路摄像头。
 
 两条链路共用同一套存储、回放、远程控制和补盲框架。
 
 ### ✨ 核心特性
 
-- 🚗 **双采集链路** - Camera2 多路摄像头 + EVS HAL 四路环视，按车型自动选择
+- 🚗 **双采集链路** - 豪越 L 主用 EVS 四路环视；其他车型可尝试 Camera2 多路
 - 🎥 **四路同步录制与拍照** - 前/后/左/右同步分段落盘，文件名按机位区分
 - 👁️ **远程监看** - 钉钉、Telegram、飞书机器人远程拍照、录制、预览；支持心跳推图
 - 🚦 **补盲与超视模式** - 通过 VHAL/gRPC 监听转向灯、车门信号，自动弹出左右补盲浮层
@@ -55,18 +59,23 @@ EVCam 最初是为吉利银河系列（银河 E5、L6/L7 等）开发的车内�
 
 ## 🚗 支持设备
 
+### ✅ 24 款吉利豪越 L（主支持）
+
 | 车型 / 设备 | 采集链路 | 系统要求 | 录制编码 | 备注 |
 |---|---|---|---|---|
-| 银河 E5 | Camera2 | Android 9+ | MediaRecorder | 默认四路 |
-| 银河 E5-多按钮 | Camera2 | Android 9+ | MediaRecorder | 简化操作界面 |
-| 银河 L6 / L7 | Camera2 | Android 9+ | OpenGL + MediaCodec | 自动适配编码模式 |
-| 银河 L7-多按钮 | Camera2 | Android 9+ | OpenGL + MediaCodec | 简化操作界面 |
+| **24 款吉利豪越 L（ECARX VX11_A3）** | **EVS 1.0** | **Android 11 + root/test-keys** | MediaCodec（四路 1280×800） | 推荐平台签名版；装完打开一次即可 |
+
+### 🧪 其他车型（可尝试，不保证）
+
+| 车型 / 设备 | 采集链路 | 系统要求 | 录制编码 | 备注 |
+|---|---|---|---|---|
+| 其他 ECARX EVS 1.0 车机 | EVS 1.0 | 以实车为准 | MediaCodec | 需确认 EVS camera id 与机位映射 |
+| 银河 E5 / E5-多按钮 | Camera2 | Android 9+ | MediaRecorder | 保留兼容，可尝试 |
+| 银河 L6 / L7 / L7-多按钮 | Camera2 | Android 9+ | OpenGL + MediaCodec | 保留兼容，可尝试 |
 | 手机 | Camera2 | Android 9+ | MediaRecorder | 前后摄像头 |
-| **豪越 L / ECARX VX11_A3** | **EVS 1.0** | **Android 11 + root/test-keys** | MediaCodec（四路 1280×800） | 需平台签名版或一次性 ADB 授权 |
-| 其他 EVS 1.0 车机 | EVS 1.0 | 以实车为准 | MediaCodec | 需确认 EVS camera id 与机位映射 |
 | 自定义车型 | Camera2 | Android 9+ | 可选 | 完全自定义摄像头配置 |
 
-> EVS 车型的硬性前提：车机可 `adb root`（userdebug / test-keys）、存在
+> 豪越 L 的硬性前提：车机可 `adb root`（userdebug / test-keys）、存在
 > `android.hardware.automotive.evs@1.0`、EVS camera 列表中有 `avm`（或可用的替代 id）。
 > 不满足这些条件时只能使用 Camera2 链路。
 

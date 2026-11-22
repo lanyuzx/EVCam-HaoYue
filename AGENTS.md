@@ -4,7 +4,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 ## Project Overview
 
-EVCam is an Android dashcam app for Geely Galaxy vehicles (E5, L6, L7) and ECARX VX11_A3 head units (Haoyue L). It has two capture paths: Camera2 multi-camera recording for Galaxy/phone devices, and a root EVS HAL daemon for vehicles whose surround-view cameras are not exposed through Camera2. It supports up to 4 simultaneous cameras, segmented recording, blind-spot overlays, and remote control via DingTalk, Telegram, and Feishu. Licensed under GPL-3.0.
+EVCam is an Android dashcam app for the 2024 Geely Haoyue L (ECARX VX11_A3), with experimental Camera2 support for Geely Galaxy E5/L6/L7 and phones. It has two capture paths: a root EVS HAL daemon for the Haoyue L (surround-view cameras are not exposed through Camera2), and Camera2 multi-camera recording for devices that expose standard cameras. It supports up to 4 simultaneous cameras, segmented recording, blind-spot overlays, and remote control via DingTalk, Telegram, and Feishu. Licensed under GPL-3.0.
 
 Current release line: v1.7.3 / versionCode 107 (`standard` and `platform` product flavors).
 
