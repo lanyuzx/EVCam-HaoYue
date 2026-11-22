@@ -26,7 +26,8 @@ import java.util.concurrent.TimeUnit;
  * 3. 心跳定时器，防止进程休眠
  * 4. 自动拉起前台服务
  * 
- * 注意：此服务不会读取或操作任何用户界面内容，仅利用权限提升进程优先级
+ * 注意：此服务只读取窗口的包名/类名，用于识别原生 360/倒车窗口并暂停
+ * EVS 录制，避免摄像头冲突；不会读取窗口内容，也不会点击或操作界面。
  */
 public class KeepAliveAccessibilityService extends AccessibilityService {
     private static final String TAG = "KeepAliveAccessibility";
@@ -201,9 +202,17 @@ public class KeepAliveAccessibilityService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        // 不处理任何无障碍事件，仅用于保活
-        // 虽然配置允许获取窗口内容，但代码中不会实际读取
-        // 这样既能获得高优先级，又能保护用户隐私
+        // 只读取窗口的包名/类名，用于识别原生 360 / 倒车窗口，
+        // 不读取窗口内容、不点击、不收集任何文本。
+        if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            return;
+        }
+        try {
+            AvmForegroundMonitor.onAccessibilityWindow(
+                    this, event.getPackageName(), event.getClassName(), event.getEventType());
+        } catch (Throwable t) {
+            AppLog.w(TAG, "AVM window check failed: " + t.getMessage());
+        }
     }
 
     @Override

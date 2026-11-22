@@ -240,6 +240,12 @@ public class EvsCaptureStarter {
      */
     public static Result ensure(Context context) {
         sForceUsed = false;
+        // 360/倒车已经确认在前台时绝不启动 daemon，避免和原车引擎抢 avm 摄像头。
+        if (AvmForegroundMonitor.isAvmConfirmed(context)) {
+            sLastStatus = "ensure: AVM active, skipped";
+            AppLog.w(TAG, "skip EVS daemon start: AVM active");
+            return new Result(false, "AVM active");
+        }
         Result normal = ensureInternal(context, false);
         if (normal.ok) return normal;
         if (isSocketAvailable()) return new Result(true, "daemon already running");
@@ -390,6 +396,12 @@ public class EvsCaptureStarter {
      */
     public static Result restartDaemon(Context context) {
         sLastStatus = "restart: starting";
+        // 看门狗/恢复流程也不能在 360 活跃时重启 daemon。
+        if (AvmForegroundMonitor.isAvmConfirmed(context)) {
+            sLastStatus = "restart: AVM active, skipped";
+            AppLog.w(TAG, "skip EVS daemon restart: AVM active");
+            return new Result(false, "AVM active");
+        }
         try {
             File dir = new File(context.getExternalFilesDir(null), "evs_hook");
             if (!dir.exists() && !dir.mkdirs()) {

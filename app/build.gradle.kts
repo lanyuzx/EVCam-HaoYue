@@ -34,8 +34,8 @@ android {
         applicationId = "com.kooo.evcam"
         minSdk = 28
         targetSdk = 36
-        versionCode = 107
-        versionName = "1.7.3-test-11221431"
+        versionCode = 108
+        versionName = "1.7.3-test-11222003"
 
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

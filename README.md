@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/License-GPLv3-blue?style=flat-square" alt="License"/>
   </p>
 
-  [项目文档](../docs/README.md) · [安装教程](../docs/ON_CAR_INSTALL_APP_MANAGER.md) · [更新说明](../docs/更新文案_v107.md)
+  [项目文档](../docs/README.md) · [安装教程](../docs/ON_CAR_INSTALL_APP_MANAGER.md) · [更新说明](../docs/更新文案_v108.md)
 </div>
 
 ---
@@ -26,7 +26,7 @@
 > 视频存在延迟，可能卡顿、撕裂或中断，不能替代原厂后视镜、倒车影像或盲区监测。
 > 使用前请阅读 [免责声明](免责声明.md)。
 
-> **当前版本：v1.7.3 / versionCode 107**（2026-11-22）
+> **当前版本：v1.7.3 / versionCode 108**（2026-11-22）
 >
 > - `platform`：平台签名版，`sharedUserId=android.uid.shell`，装完即用（推荐）
 > - `standard`：普通签名版，首次安装后需要一次性 ADB 授权
@@ -62,7 +62,7 @@ App 负责预览、拍照、分段录制、循环覆盖、远程监看和补盲�
 |---|---|
 | 四路 EVS 预览与录制 | ✅ 实车通过 |
 | 后台录制 / 开机自启 | ✅ v99+ |
-| 360 / 倒车自动避让 | ✅ v102+ |
+| 360 / 倒车自动避让 | ✅ v102+，v108 强化 |
 | 四路拍照与回放 | ✅ v106+ |
 | 性能与文件大小优化 | ✅ v107 |
 | 24 小时长跑、温度与内存 | ⏳ 待持续观察 |
@@ -96,7 +96,7 @@ App 负责预览、拍照、分段录制、循环覆盖、远程监看和补盲�
 | 系统 | Android 11，userdebug / test-keys |
 | 权限 | 可 `adb root`，或车机自带 root |
 | EVS HAL | `android.hardware.automotive.evs@1.0`，camera 列表包含 `avm` |
-| 推荐 APK | `EVCam-evsrec-v1.7.3-platform-20261122-v107-release.apk` |
+| 推荐 APK | `EVCam-evsrec-v1.7.3-platform-20261122-v108-release.apk` |
 
 ### 🧪 其他车型（可尝试，不保证）
 
@@ -127,7 +127,7 @@ App 负责预览、拍照、分段录制、循环覆盖、远程监看和补盲�
 ### 平台签名版（推荐）
 
 ```bash
-adb install -r -d EVCam-evsrec-v1.7.3-platform-20261122-v107-release.apk
+adb install -r -d EVCam-evsrec-v1.7.3-platform-20261122-v108-release.apk
 ```
 
 1. 安装后打开一次 EVCam；
@@ -138,7 +138,7 @@ adb install -r -d EVCam-evsrec-v1.7.3-platform-20261122-v107-release.apk
 ### 普通签名版
 
 ```bash
-adb install -r -d EVCam-evsrec-v1.7.3-20261122-v107-release.apk
+adb install -r -d EVCam-evsrec-v1.7.3-20261122-v108-release.apk
 
 # 打开一次 App，生成 /data/data/com.kooo.evcam/files/adb/adbkey.pub
 # 在车机终端执行一次：
@@ -299,9 +299,16 @@ app/src/main/assets/evs_hook/evs_camera_daemon
 1. EVCam 立即停止 daemon，释放 EVS camera；
 2. 关闭当前 MP4 分段；
 3. 通知栏显示「360 占用摄像头，EVS 录制已暂停」；
-4. 360 退出后自动重启 daemon 并恢复录制。
+4. 360 退出后等待约 4 秒，再重启 daemon 并恢复录制。
 
-这是为了避免两边同时打开 `avm` 摄像头导致卡死。
+v108 起，检测同时使用：
+
+- `VIDEO_REQUEST_AVM` 的 `0 → 1` 边沿（不再只把它当提示）；
+- 无障碍窗口包名/类名（`com.ecarx.parking` 等）；
+- 顶层 Activity / UsageStats；
+- 100ms 轮询，启动、重试、看门狗重启都会避让 360。
+
+这是为了避免两边同时打开 `avm` 摄像头导致原车 360 卡死。
 
 ### 存储策略
 
@@ -449,7 +456,9 @@ App 内入口：
 
 ### 2. 360 / 倒车时录制暂停或卡死
 
-这是设计行为：EVS daemon 与原生 360 共用 `avm` 摄像头，同时打开会冲突。EVCam 会在 360 前台时主动暂停，退出后恢复。若 360 已经死机，重启车机即可恢复原生状态。
+这是设计行为：EVS daemon 与原生 360 共用 `avm` 摄像头，同时打开会冲突。EVCam 会在 360 前台时主动暂停，退出约 4 秒后恢复。
+
+v108 已强化检测：`VIDEO_REQUEST_AVM` 边沿、无障碍窗口、100ms 轮询、启动/重试避让。如果升级 v108 后原车 360 仍然卡死，请用「软件设置 → 保存日志 / 一键上传」导出日志，重点看 `AvmForegroundMonitor`、`EvsRecordingService: AVM`、`EvsCaptureStarter: skip`。若 360 已经死机，重启车机即可恢复原生状态。
 
 ### 3. 录像文件为 0 字节或录制失败
 
@@ -508,9 +517,10 @@ v107 默认约 1.0Mbps/路、约 3fps、5 分钟分段、5GB 上限，四路约 
 | 文档 | 内容 |
 |---|---|
 | [`../docs/README.md`](../docs/README.md) | 全部文档索引 |
-| [`../docs/EVS_HAL_CLIENT_PROBE.md`](../docs/EVS_HAL_CLIENT_PROBE.md) | EVS HAL 探针、daemon、后台录制与 v97→v107 演进 |
+| [`../docs/EVS_HAL_CLIENT_PROBE.md`](../docs/EVS_HAL_CLIENT_PROBE.md) | EVS HAL 探针、daemon、后台录制与 v97→v108 演进 |
+| [`../docs/更新文案_v108.md`](../docs/更新文案_v108.md) | v108 倒挡 360 卡死修复 |
 | [`../docs/更新文案_v107.md`](../docs/更新文案_v107.md) | v107 性能优化说明 |
-| [`../docs/问题清单_已修复.md`](../docs/问题清单_已修复.md) | 截至 v107 的已修复问题 |
+| [`../docs/问题清单_已修复.md`](../docs/问题清单_已修复.md) | 截至 v108 的已修复问题 |
 | [`../docs/ON_CAR_INSTALL_APP_MANAGER.md`](../docs/ON_CAR_INSTALL_APP_MANAGER.md) | 应用管家安装教程 |
 | [`../docs/DEPLOY_OTHER_HAOYUE.md`](../docs/DEPLOY_OTHER_HAOYUE.md) | 其他豪越 L 部署 |
 | [`../README.md`](../README.md) | 工作区目录、APK 与归档说明 |

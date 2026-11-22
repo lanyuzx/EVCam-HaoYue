@@ -1203,6 +1203,11 @@ public class MainActivity extends AppCompatActivity {
             if (client == null || client.isConnected()) {
                 return;
             }
+            if (EvsRecordingService.isAvmPaused()
+                    || AvmForegroundMonitor.isAvmActive(MainActivity.this)) {
+                AppLog.i(TAG, "AVM active, skip EVS auto start");
+                return;
+            }
             if (evsStatusView != null) {
                 evsStatusView.post(() -> evsStatusView.setText("正在启动 EVS 相机…"));
             }
@@ -1272,6 +1277,11 @@ public class MainActivity extends AppCompatActivity {
                         .setNeutralButton("重试", (d, w) -> {
                             evsSetupDialogShown = false;
                             new Thread(() -> {
+                                if (EvsRecordingService.isAvmPaused()
+                                        || AvmForegroundMonitor.isAvmActive(MainActivity.this)) {
+                                    AppLog.i(TAG, "AVM active, retry deferred");
+                                    return;
+                                }
                                 EvsCaptureStarter.Result r =
                                         EvsCaptureStarter.ensure(MainActivity.this);
                                 if (!r.ok) {
