@@ -1,0 +1,420 @@
+package com.kooo.evcam;
+
+import android.graphics.Bitmap;
+import android.net.LocalSocket;
+import android.net.LocalSocketAddress;
+import android.os.SystemClock;
+import android.util.Log;
+
+import java.io.DataInputStream;
+import java.io.EOFException;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+
+/**
+ * 原始四路 EVS 帧客户端（复用组件）。
+ *
+ * 连接 root hook（libevs_hook.so 注入 evsrenderengine 后监听的抽象 socket
+ * {@code @evcam_evs}），读到的是 4 路 1280x800 YUYV 原始帧，转成 Bitmap
+ * 通过回调交给调用方渲染。
+ *
+ * 未加载 hook 时 socket 连接失败属正常情况，内部每 2 秒静默重试，
+ * 不影响 EVCam 其它功能。
+ *
+ * 协议（小端，40 字节头）:
+ *   magic=0x45564331, camera_id, width, height, format, stride, size, flags,
+ *   timestamp_ns，随后跟 size 字节的帧数据。
+ *   stride 单位 = 字节/行（YUYV 1280 像素 => 2560 字节）。
+ */
+public class EvsRawClient {
+
+    public interface Listener {
+        /** 收到某一路的可预览帧（Bitmap 已在后台线程转换完成）。 */
+        void onFrame(int cameraId, Bitmap bitmap);
+
+        /** 连接状态变化，用于 UI 提示（可选）。 */
+        default void onConnectionChanged(boolean connected) {}
+    }
+
+    /** 录制用：每帧原始数据回调，回调线程内必须立即拷贝，data 会被复用。 */
+    public interface RawListener {
+        void onRawFrame(int cameraId, byte[] data, int size, int width,
+                        int height, int format, int stride, long timestampNs);
+    }
+
+    private static final String TAG = "EvsRawClient";
+    private static final String SOCKET_NAME = "evcam_evs";
+    private static final int HEADER_SIZE = 40;
+    private static final int MAGIC = 0x45564331;
+    private static final int MAX_FRAME_BYTES = 64 * 1024 * 1024;
+    /** 预览限频：每机位 3fps，转换不占满 CPU（录制仍按 daemon 帧率）。 */
+    private static final long PREVIEW_INTERVAL_MS = 333;
+    private static final long RETRY_DELAY_MS = 2000;
+
+    private final Listener listener;
+    /** 只录制时关闭预览拷贝/转换，省 CPU 和 GC（后台 24 小时很关键）。 */
+    private final boolean previewEnabled;
+    private volatile RawListener rawListener;
+    private final long[] lastPreviewAt = new long[4];
+    private final int[] frameCounts = new int[4];
+    private volatile long lastLogAt;
+    private volatile long lastFrameUptime;
+    private volatile long connectedAtUptime;
+
+    /** 每机位一块待转换缓冲：读线程填，转换线程消费（避免读线程被转换阻塞）。 */
+    private final Object[] frameLocks = new Object[4];
+    private final byte[][] pendingBuf = new byte[4][];
+    private final int[][] pendingMeta = new int[4][];   // w,h,fmt,stride
+    private final boolean[] pendingValid = new boolean[4];
+    private byte[] scratch = new byte[0];
+    private volatile boolean converterRunning;
+
+    // 预览复用缓冲：避免每帧 new int[] / Bitmap 造成 GC 抖动。
+    // 每个机位双缓冲，UI 显示一块时转换线程写另一块。
+    private final int[][] previewPixels = new int[4][];
+    private final Bitmap[][] previewBitmaps = new Bitmap[4][2];
+    private final int[] previewToggle = new int[4];
+
+    private volatile boolean running;
+    private volatile boolean connected;
+    private Thread thread;
+    private volatile LocalSocket socket;
+
+    public EvsRawClient(Listener listener) {
+        this(listener, true);
+    }
+
+    /**
+     * @param previewEnabled false 时只跑 RawListener(录制)，不拷贝/转换预览帧。
+     */
+    public EvsRawClient(Listener listener, boolean previewEnabled) {
+        this.listener = listener;
+        this.previewEnabled = previewEnabled;
+        for (int i = 0; i < 4; i++) frameLocks[i] = new Object();
+    }
+
+    public boolean isConnected() {
+        return connected;
+    }
+
+    /** 最近一次收到任一机位帧的 uptimeMillis，用于判断是否断流。 */
+    public long getLastFrameUptime() {
+        return lastFrameUptime;
+    }
+
+    /** 最近一次连接成功的 uptimeMillis（用于判断连接后迟迟没有首帧）。 */
+    public long getConnectedAtUptime() {
+        return connectedAtUptime;
+    }
+
+    /** 四路累计帧数，用于状态展示。 */
+    public String getFrameCountSummary() {
+        return frameCounts[0] + "/" + frameCounts[1] + "/"
+                + frameCounts[2] + "/" + frameCounts[3];
+    }
+
+    public void setRawListener(RawListener listener) {
+        this.rawListener = listener;
+    }
+
+    public synchronized void start() {
+        if (running) return;
+        running = true;
+        if (previewEnabled) {
+            converterRunning = true;
+            Thread ct = new Thread(this::convertLoop, "EvsRawConvert");
+            ct.setDaemon(true);
+            ct.start();
+        }
+        thread = new Thread(this::connectLoop, "EvsRawClient");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    public synchronized void stop() {
+        running = false;
+        converterRunning = false;
+        closeSocket();
+        Thread t = thread;
+        thread = null;
+        if (t != null) t.interrupt();
+        for (int i = 0; i < 4; i++) {
+            synchronized (frameLocks[i]) {
+                pendingValid[i] = false;
+                frameLocks[i].notifyAll();
+            }
+        }
+    }
+
+    private void connectLoop() {
+        while (running) {
+            LocalSocket local = null;
+            try {
+                local = new LocalSocket();
+                local.connect(new LocalSocketAddress(SOCKET_NAME,
+                        LocalSocketAddress.Namespace.ABSTRACT));
+                socket = local;
+                setConnected(true);
+                AppLog.i(TAG, "connected to @" + SOCKET_NAME);
+
+                DataInputStream dis = new DataInputStream(
+                        local.getInputStream());
+                byte[] header = new byte[HEADER_SIZE];
+                while (running) {
+                    dis.readFully(header);
+                    ByteBuffer hb = ByteBuffer.wrap(header)
+                            .order(ByteOrder.LITTLE_ENDIAN);
+                    int magic = hb.getInt();
+                    if (magic != MAGIC) {
+                        throw new IOException("bad magic 0x"
+                                + Integer.toHexString(magic));
+                    }
+                    int cameraId = hb.getInt();
+                    int width = hb.getInt();
+                    int height = hb.getInt();
+                    int format = hb.getInt();
+                    int stride = hb.getInt();
+                    int size = hb.getInt();
+                    hb.getInt();       // flags
+                    long timestampNs = hb.getLong();
+
+                    if (cameraId < 0 || cameraId > 3) {
+                        throw new IOException("bad camera id " + cameraId);
+                    }
+                    if (size < 0 || size > MAX_FRAME_BYTES) {
+                        throw new IOException("bad frame size " + size);
+                    }
+                    byte[] data = null;
+                    if (size > 0) {
+                        if (scratch.length < size) scratch = new byte[size];
+                        dis.readFully(scratch, 0, size);
+                        data = scratch;
+                    }
+                    if (data != null) {
+                        handleFrame(cameraId, width, height, format, stride,
+                                data, size, timestampNs);
+                    }
+                }
+            } catch (EOFException eof) {
+                AppLog.w(TAG, "socket closed by hook");
+            } catch (Throwable t) {
+                if (running) AppLog.w(TAG, "read loop: " + t);
+            } finally {
+                closeSocket();
+                setConnected(false);
+            }
+            if (running) {
+                try {
+                    Thread.sleep(RETRY_DELAY_MS);
+                } catch (InterruptedException ie) {
+                    break;
+                }
+            }
+        }
+    }
+
+    private void handleFrame(int cameraId, int width, int height, int format,
+                             int stride, byte[] data, int size, long timestampNs) {
+        frameCounts[cameraId]++;
+        long now = SystemClock.uptimeMillis();
+        lastFrameUptime = now;
+        if (now - lastLogAt >= 10000) {
+            lastLogAt = now;
+            AppLog.i(TAG, "frames cam0/1/2/3=" + frameCounts[0] + "/"
+                    + frameCounts[1] + "/" + frameCounts[2] + "/"
+                    + frameCounts[3]);
+        }
+
+        // 录制回调必须先于预览节流，且调用方要在回调内立刻拷贝。
+        RawListener rl = rawListener;
+        if (rl != null) {
+            rl.onRawFrame(cameraId, data, size, width, height, format, stride,
+                    timestampNs);
+        }
+
+        // 只录制模式：不需要预览帧，直接跳过拷贝和转换。
+        if (!previewEnabled) return;
+
+        // 只在「该机位没有待转换帧」且到达预览节流间隔时才拷贝，
+        // 读线程绝不等待转换（否则 hook 发送会超时断链 → 画面像截图）。
+        if (now - lastPreviewAt[cameraId] < PREVIEW_INTERVAL_MS) return;
+        synchronized (frameLocks[cameraId]) {
+            if (pendingValid[cameraId]) return;
+            byte[] buf = pendingBuf[cameraId];
+            if (buf == null || buf.length < size) {
+                buf = new byte[size];
+                pendingBuf[cameraId] = buf;
+            }
+            if (pendingMeta[cameraId] == null) {
+                pendingMeta[cameraId] = new int[4];
+            }
+            System.arraycopy(data, 0, buf, 0, size);
+            int[] meta = pendingMeta[cameraId];
+            meta[0] = width;
+            meta[1] = height;
+            meta[2] = format;
+            meta[3] = stride;
+            pendingValid[cameraId] = true;
+            lastPreviewAt[cameraId] = now;
+            frameLocks[cameraId].notifyAll();
+        }
+    }
+
+    /** 独立转换线程：逐个机位把最新待转换帧做成 Bitmap 回调。 */
+    private void convertLoop() {
+        while (running) {
+            boolean didWork = false;
+            for (int cam = 0; cam < 4; cam++) {
+                byte[] buf;
+                int[] meta;
+                synchronized (frameLocks[cam]) {
+                    if (!pendingValid[cam]) continue;
+                    buf = pendingBuf[cam];
+                    meta = pendingMeta[cam];
+                    pendingValid[cam] = false;
+                }
+                didWork = true;
+                Bitmap bitmap = convertToBitmap(cam, meta[0], meta[1], meta[2],
+                        meta[3], buf);
+                if (bitmap != null && listener != null) {
+                    listener.onFrame(cam, bitmap);
+                }
+            }
+            if (!didWork) {
+                try {
+                    Thread.sleep(8);
+                } catch (InterruptedException ie) {
+                    break;
+                }
+            }
+        }
+    }
+
+    private void setConnected(boolean value) {
+        if (connected == value) return;
+        connected = value;
+        if (value) connectedAtUptime = SystemClock.uptimeMillis();
+        if (listener != null) listener.onConnectionChanged(value);
+    }
+
+    private void closeSocket() {
+        LocalSocket s = socket;
+        socket = null;
+        if (s != null) {
+            try {
+                s.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    // ---------------- YUYV / RGBA 转 Bitmap ----------------
+
+    private Bitmap convertToBitmap(int cameraId, int width, int height, int format,
+                                   int stride, byte[] data) {
+        try {
+            if (width <= 0 || height <= 0) return null;
+            if (format == 0x56595559) {           // 'YUYV'
+                return yuyvToBitmap(cameraId, width, height, stride, data);
+            }
+            if (format == 0x34325241 || format == 0x34325258) { // RGBA/RGBX
+                return rgbaToBitmap(width, height, stride, data);
+            }
+            // 未知格式：按单通道灰度兜底，便于定位
+            return grayToBitmap(width, height, stride, data);
+        } catch (Throwable t) {
+            Log.e(TAG, "convert failed", t);
+            return null;
+        }
+    }
+
+    private Bitmap yuyvToBitmap(int cam, int width, int height, int stride,
+                                byte[] data) {
+        // 预览格子里只有很小的显示区域，直接隔行隔列采样到 1/4 分辨率：
+        // Bitmap 内存和转换 CPU 都降到 1/4，减少车机在 360 启动时的压力。
+        final int step = 2;
+        int outW = Math.max(1, width / step);
+        int outH = Math.max(1, height / step);
+        int size = outW * outH;
+        int[] pixels = previewPixels[cam];
+        if (pixels == null || pixels.length < size) {
+            pixels = new int[size];
+            previewPixels[cam] = pixels;
+        }
+        int rowBytes = stride > 0 ? stride : width * 2;
+        for (int oy = 0; oy < outH; oy++) {
+            int y = oy * step;
+            int row = y * rowBytes;
+            int p = oy * outW;
+            for (int ox = 0; ox < outW; ox++) {
+                int x = ox * step;
+                int o = row + x * 2;
+                if (o + 3 >= data.length) break;
+                int y0 = data[o] & 0xff;
+                int u = (data[o + 1] & 0xff) - 128;
+                int v = (data[o + 3] & 0xff) - 128;
+                pixels[p + ox] = yuvToArgb(y0, u, v);
+            }
+        }
+
+        // 双缓冲复用 Bitmap，避免每帧 new Bitmap / int[] 引起 GC 抖动。
+        int idx = previewToggle[cam];
+        Bitmap bmp = previewBitmaps[cam][idx];
+        if (bmp == null || bmp.getWidth() != outW || bmp.getHeight() != outH) {
+            bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
+            previewBitmaps[cam][idx] = bmp;
+        }
+        bmp.setPixels(pixels, 0, outW, 0, 0, outW, outH);
+        previewToggle[cam] = 1 - idx;
+        return bmp;
+    }
+
+    private static Bitmap rgbaToBitmap(int width, int height, int stride,
+                                       byte[] data) {
+        int[] pixels = new int[width * height];
+        int rowBytes = stride > 0 ? stride : width * 4;
+        for (int y = 0; y < height; y++) {
+            int row = y * rowBytes;
+            for (int x = 0; x < width; x++) {
+                int o = row + x * 4;
+                if (o + 3 >= data.length) break;
+                int r = data[o] & 0xff;
+                int g = data[o + 1] & 0xff;
+                int b = data[o + 2] & 0xff;
+                int a = data[o + 3] & 0xff;
+                pixels[y * width + x] = (a << 24) | (r << 16) | (g << 8) | b;
+            }
+        }
+        return Bitmap.createBitmap(pixels, width, height,
+                Bitmap.Config.ARGB_8888);
+    }
+
+    private static Bitmap grayToBitmap(int width, int height, int stride,
+                                       byte[] data) {
+        int[] pixels = new int[width * height];
+        int rowBytes = stride > 0 ? stride : width;
+        for (int y = 0; y < height; y++) {
+            int row = y * rowBytes;
+            for (int x = 0; x < width; x++) {
+                int o = row + x;
+                if (o >= data.length) break;
+                int g = data[o] & 0xff;
+                pixels[y * width + x] = 0xff000000 | (g << 16) | (g << 8) | g;
+            }
+        }
+        return Bitmap.createBitmap(pixels, width, height,
+                Bitmap.Config.ARGB_8888);
+    }
+
+    private static int yuvToArgb(int y, int u, int v) {
+        int r = (int) (y + 1.402f * v);
+        int g = (int) (y - 0.344136f * u - 0.714136f * v);
+        int b = (int) (y + 1.772f * u);
+        return 0xff000000 | (clamp(r) << 16) | (clamp(g) << 8) | clamp(b);
+    }
+
+    private static int clamp(int v) {
+        return v < 0 ? 0 : (v > 255 ? 255 : v);
+    }
+}

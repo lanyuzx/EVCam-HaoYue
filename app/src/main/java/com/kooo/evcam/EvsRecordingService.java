@@ -1,0 +1,479 @@
+package com.kooo.evcam;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.os.SystemClock;
+
+import androidx.core.app.NotificationCompat;
+
+/**
+ * 四路 EVS 循环录制服务。
+ *
+ * 录制不再依赖 MainActivity：Activity 只负责预览，本服务保持自己的
+ * EvsRawClient + EvsRecordingManager，退到后台/Activity 被回收也继续录。
+ * daemon 支持多客户端，预览和录制各自一条连接。
+ *
+ * v100 起增加看门狗：daemon 崩溃或断流时自动重启 daemon，并把状态写到通知栏。
+ */
+public class EvsRecordingService extends Service {
+
+    private static final String TAG = "EvsRecordingService";
+    private static final String CHANNEL_ID = "evs_recording_channel";
+    private static final int NOTIFICATION_ID = 0x3603;
+    private static final String ACTION_STOP = "com.kooo.evcam.action.STOP_EVS_RECORDING";
+
+    private static final String NOTIF_OK = "四路录制中，存储满后自动覆盖";
+    private static final String NOTIF_STALL = "EVS 断流，正在重启采集…";
+    private static final String NOTIF_RESTART = "EVS 采集进程已退出，正在重启…";
+    private static final String NOTIF_AVM = "360 占用摄像头，EVS 录制已暂停";
+    private static final String NOTIF_RESUME = "360 已退出，正在恢复 EVS 录制…";
+    private static final String NOTIF_FORCE = "EVS 已强制启动，原生 360 暂停（重启车机恢复）";
+
+    /** 供 Activity 判断 EVS 是否正在录制。 */
+    private static volatile boolean sRunning = false;
+    private static volatile boolean sAvmPaused = false;
+
+    public static boolean isRunning() {
+        return sRunning;
+    }
+
+    /** 供 Activity 显示：是否因为 360/倒车占用而暂停。 */
+    public static boolean isAvmPaused() {
+        return sAvmPaused;
+    }
+
+    // 看门狗参数
+    private static final long WATCHDOG_INTERVAL_MS = 6000;
+    private static final long STALL_MS = 15000;
+    private static final long RESTART_COOLDOWN_MS = 30000;
+    private static final int STALE_CHECKS_TO_RESTART = 2;
+
+    private final Object lifecycleLock = new Object();
+    private volatile EvsRawClient client;
+    private volatile EvsRecordingManager manager;
+    private PowerManager.WakeLock wakeLock;
+    private NotificationManager notificationManager;
+
+    private volatile boolean running = false;
+    private volatile boolean destroyed = false;
+    private volatile boolean initialStartDone = false;
+    private volatile long serviceStartedAt = 0;
+
+    private volatile boolean watchdogRunning = false;
+    private Thread watchdogThread;
+    private volatile boolean avmWatchRunning = false;
+    private Thread avmWatchThread;
+    private volatile long lastRestartAt = 0;
+    private volatile boolean lastHealthy = true;
+    private int staleChecks = 0;
+
+    // 360 / 倒车占用摄像头时暂停 EVS，避免和原生 AVM 抢 EVS camera
+    private volatile boolean avmPaused = false;
+    private volatile boolean avmResuming = false;
+
+    public static void start(Context context) {
+        Intent intent = new Intent(context, EvsRecordingService.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent);
+        } else {
+            context.startService(intent);
+        }
+    }
+
+    public static void stop(Context context) {
+        try {
+            context.stopService(new Intent(context, EvsRecordingService.class));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        destroyed = false;
+        notificationManager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        createChannel();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (!startForegroundInternal()) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (running) {
+            return START_STICKY;
+        }
+        running = true;
+        sRunning = true;
+        serviceStartedAt = SystemClock.uptimeMillis();
+        lastRestartAt = serviceStartedAt;
+        acquireWakeLock();
+        new Thread(this::startRecording, "EvsServiceStart").start();
+        startWatchdog();
+        startAvmWatch();
+        return START_STICKY;
+    }
+
+    private void startRecording() {
+        try {
+            if (destroyed) return;
+            // 启动时无条件拉起 daemon。即使 AVM 检测误判，也不会导致永远空白；
+            // 如果 360 真在前台，AvmWatch 会在 200ms 内暂停并释放摄像头。
+            try {
+                if (!EvsCaptureStarter.isSocketAvailable()) {
+                    EvsCaptureStarter.Result result = EvsCaptureStarter.ensure(this);
+                    if (!result.ok) {
+                        AppLog.w(TAG, "daemon start failed: " + result.message);
+                    }
+                    Thread.sleep(1200);
+                }
+            } catch (Throwable t) {
+                AppLog.e(TAG, "ensure daemon failed", t);
+            }
+
+            if (destroyed) return;
+            EvsRawClient newClient = new EvsRawClient(new EvsRawClient.Listener() {
+                @Override public void onFrame(int cameraId, Bitmap bitmap) {
+                    // 预览由 Activity 自己连接；这里只录制。
+                }
+
+                @Override public void onConnectionChanged(boolean connected) {
+                    AppLog.i(TAG, "recording evs connected=" + connected);
+                    if (connected) {
+                        lastHealthy = true;
+                        if (!avmPaused) {
+                            updateNotification(EvsCaptureStarter.wasForceUsed()
+                                    ? NOTIF_FORCE : NOTIF_OK);
+                        }
+                    } else if (avmPaused) {
+                        updateNotification(NOTIF_AVM);
+                    } else {
+                        updateNotification(NOTIF_STALL);
+                    }
+                }
+            }, false);
+            EvsRecordingManager newManager = new EvsRecordingManager(this);
+
+            // 与 onDestroy 串行化，避免“服务已销毁又开始录”的幽灵录制。
+            synchronized (lifecycleLock) {
+                if (destroyed) return;
+                client = newClient;
+                manager = newManager;
+                newManager.start(newClient);
+                newClient.start();
+            }
+            updateNotification(EvsCaptureStarter.wasForceUsed() ? NOTIF_FORCE : NOTIF_OK);
+            AppLog.i(TAG, "EVS recording service started, force="
+                    + EvsCaptureStarter.wasForceUsed());
+        } catch (Throwable t) {
+            AppLog.e(TAG, "start recording failed", t);
+        } finally {
+            initialStartDone = true;
+        }
+    }
+
+    // ---------------- 看门狗 ----------------
+
+    private void startWatchdog() {
+        if (watchdogRunning) return;
+        watchdogRunning = true;
+        watchdogThread = new Thread(() -> {
+            while (watchdogRunning) {
+                try {
+                    Thread.sleep(WATCHDOG_INTERVAL_MS);
+                } catch (InterruptedException ie) {
+                    break;
+                }
+                if (!watchdogRunning) break;
+                checkHealth();
+            }
+        }, "EvsWatchdog");
+        watchdogThread.setDaemon(true);
+        watchdogThread.start();
+        AppLog.i(TAG, "watchdog started");
+    }
+
+    private void stopWatchdog() {
+        watchdogRunning = false;
+        Thread t = watchdogThread;
+        watchdogThread = null;
+        if (t != null) t.interrupt();
+    }
+
+    /** 360/倒车检测要快（700ms），不能等 6 秒的录制看门狗。 */
+    private void startAvmWatch() {
+        if (avmWatchRunning) return;
+        avmWatchRunning = true;
+        avmWatchThread = new Thread(() -> {
+            while (avmWatchRunning) {
+                try {
+                    Thread.sleep(200);
+                } catch (InterruptedException ie) {
+                    break;
+                }
+                if (!avmWatchRunning) break;
+                checkAvm();
+            }
+        }, "EvsAvmWatch");
+        avmWatchThread.setDaemon(true);
+        avmWatchThread.start();
+    }
+
+    private void stopAvmWatch() {
+        avmWatchRunning = false;
+        Thread t = avmWatchThread;
+        avmWatchThread = null;
+        if (t != null) t.interrupt();
+    }
+
+    // ---------------- 360 / 倒车避让 ----------------
+
+    private void checkAvm() {
+        if (destroyed) return;
+        boolean active;
+        try {
+            active = AvmForegroundMonitor.isAvmActive(this);
+        } catch (Throwable t) {
+            return;
+        }
+        if (active && !avmPaused && !avmResuming) {
+            pauseForAvm();
+        } else if (!active && avmPaused && !avmResuming) {
+            resumeAfterAvm();
+        }
+    }
+
+    /**
+     * 原生 360 / 倒车影像在前台：立即停录 + 杀掉 daemon，释放 EVS camera。
+     * 不杀 daemon 的话它会一直占着 avm 摄像头，原生 360 打开就会卡死。
+     */
+    private void pauseForAvm() {
+        avmPaused = true;
+        sAvmPaused = true;
+        staleChecks = 0;
+        AppLog.w(TAG, "AVM foreground, pause EVS recording");
+        updateNotification(NOTIF_AVM);
+        // 先杀 daemon，尽快把 EVS camera 让给原生 360/倒车
+        try {
+            EvsCaptureStarter.stopDaemon(this);
+        } catch (Throwable t) {
+            AppLog.w(TAG, "stopDaemon failed: " + t.getMessage());
+        }
+        // 再关闭当前分段，保证 mp4 的 moov 完整
+        EvsRecordingManager m = manager;
+        if (m != null) {
+            try {
+                m.stop();
+            } catch (Throwable t) {
+                AppLog.w(TAG, "manager stop failed: " + t.getMessage());
+            }
+        }
+    }
+
+    private void resumeAfterAvm() {
+        avmPaused = false;
+        sAvmPaused = false;
+        avmResuming = true;
+        AppLog.i(TAG, "AVM left, resume EVS recording");
+        updateNotification(NOTIF_RESUME);
+        new Thread(() -> {
+            try {
+                EvsCaptureStarter.Result r = EvsCaptureStarter.restartDaemon(this);
+                AppLog.i(TAG, "AVM resume daemon ok=" + r.ok + " msg=" + r.message);
+                EvsRecordingManager m = manager;
+                EvsRawClient c = client;
+                if (!destroyed && m != null && c != null) {
+                    m.start(c);
+                }
+                lastRestartAt = SystemClock.uptimeMillis();
+                updateNotification(m != null && m.isRunning() ? NOTIF_OK : NOTIF_RESUME);
+            } catch (Throwable t) {
+                AppLog.e(TAG, "resumeAfterAvm failed", t);
+            } finally {
+                avmResuming = false;
+            }
+        }, "EvsAvmResume").start();
+    }
+
+    private void checkHealth() {
+        try {
+            // 首轮 ensure() 可能还在执行（本地 ADB 最坏 20 多秒），先别抢着重启。
+            if (!initialStartDone || avmPaused || avmResuming) return;
+            EvsRawClient c = client;
+            boolean connected = c != null && c.isConnected();
+            long now = SystemClock.uptimeMillis();
+            long last = c != null ? c.getLastFrameUptime() : 0;
+            long connectedAt = c != null ? c.getConnectedAtUptime() : 0;
+            // 用「最后帧 / 本次连接」的较大值，避免重连后用旧帧时间误判断流。
+            long ref = Math.max(last, connectedAt);
+            long since = ref != 0 ? now - ref : Long.MAX_VALUE;
+            boolean stale = connected && ref != 0 && since > STALL_MS;
+
+            if (connected && !stale) {
+                staleChecks = 0;
+                if (!lastHealthy) {
+                    lastHealthy = true;
+                    updateNotification(NOTIF_OK);
+                }
+                return;
+            }
+
+            if (stale) {
+                staleChecks++;
+                if (staleChecks < STALE_CHECKS_TO_RESTART) return;
+            } else {
+                staleChecks = 0;
+            }
+
+            boolean socket = connected || EvsCaptureStarter.isSocketAvailable();
+            // daemon 还在、只是客户端暂时断开：客户端会自己重连，不用重启。
+            if (!connected && socket) return;
+
+            if (now - lastRestartAt < RESTART_COOLDOWN_MS) return;
+            lastRestartAt = now;
+            lastHealthy = false;
+            updateNotification(stale ? NOTIF_STALL : NOTIF_RESTART);
+            AppLog.w(TAG, "watchdog restart: connected=" + connected
+                    + " stale=" + stale + " socket=" + socket
+                    + " since=" + since);
+            EvsCaptureStarter.Result r = EvsCaptureStarter.restartDaemon(this);
+            AppLog.i(TAG, "watchdog restart result ok=" + r.ok + " msg=" + r.message);
+        } catch (Throwable t) {
+            AppLog.e(TAG, "watchdog check failed", t);
+        }
+    }
+
+    // ---------------- 通知 ----------------
+
+    private void createChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                    CHANNEL_ID, "EVS 录制", NotificationManager.IMPORTANCE_LOW);
+            notificationManager.createNotificationChannel(channel);
+        }
+    }
+
+    private Notification buildNotification(String status) {
+        Intent launch = new Intent(this, MainActivity.class);
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, launch,
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                        ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                        : PendingIntent.FLAG_UPDATE_CURRENT);
+
+        Intent stop = new Intent(this, EvsRecordingService.class);
+        stop.setAction(ACTION_STOP);
+        PendingIntent stopPi = PendingIntent.getService(this, 1, stop,
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                        ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                        : PendingIntent.FLAG_UPDATE_CURRENT);
+
+        return new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setContentTitle("EVCam EVS 录制")
+                .setContentText(status)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(pi)
+                .addAction(0, "停止录制", stopPi)
+                .build();
+    }
+
+    private boolean startForegroundInternal() {
+        try {
+            Notification n = buildNotification(NOTIF_OK);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, n,
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            } else {
+                startForeground(NOTIFICATION_ID, n);
+            }
+            return true;
+        } catch (Throwable t) {
+            AppLog.e(TAG, "startForeground failed", t);
+            return false;
+        }
+    }
+
+    private void updateNotification(String status) {
+        try {
+            if (destroyed || notificationManager == null) return;
+            notificationManager.notify(NOTIFICATION_ID, buildNotification(status));
+        } catch (Throwable t) {
+            AppLog.w(TAG, "updateNotification failed: " + t.getMessage());
+        }
+    }
+
+    // ---------------- 生命周期 ----------------
+
+    private void acquireWakeLock() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm == null) return;
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EVCam:EvsRecording");
+            wakeLock.setReferenceCounted(false);
+            wakeLock.acquire();
+            AppLog.i(TAG, "wake lock acquired");
+        } catch (Throwable t) {
+            AppLog.w(TAG, "wake lock failed: " + t.getMessage());
+        }
+    }
+
+    private void releaseWakeLock() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) {
+                wakeLock.release();
+            }
+        } catch (Throwable ignored) {
+        }
+        wakeLock = null;
+    }
+
+    @Override
+    public void onDestroy() {
+        AppLog.i(TAG, "service destroy");
+        destroyed = true;
+        running = false;
+        sRunning = false;
+        avmPaused = false;
+        sAvmPaused = false;
+        avmResuming = false;
+        stopWatchdog();
+        stopAvmWatch();
+        synchronized (lifecycleLock) {
+            if (manager != null) {
+                manager.stop();
+                manager = null;
+            }
+            if (client != null) {
+                client.stop();
+                client = null;
+            }
+        }
+        releaseWakeLock();
+        try {
+            stopForeground(true);
+        } catch (Throwable ignored) {
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}

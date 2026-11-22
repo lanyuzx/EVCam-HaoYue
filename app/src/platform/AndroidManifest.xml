@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  平台签名变体（仅当 keystore/platform.jks 存在时参与构建）。
+
+  与 com.android.shell 共享 uid，App 进程即属于 shell 组，
+  可以直接执行 /system/xbin/su，不再需要本地 ADB 和 adb_keys 授权。
+  必须使用车机同款平台签名（test-keys 车机即 AOSP platform 公共测试签名）。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sharedUserId="android.uid.shell" />
