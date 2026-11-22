@@ -102,6 +102,12 @@ public class SettingsFragment extends Fragment {
     private static final String[] SEGMENT_DURATION_OPTIONS = {"1分钟", "3分钟", "5分钟"};
     private boolean isInitializingSegmentDuration = false;
     private int lastAppliedSegmentDuration = -1;
+
+    // EVS 画质配置相关
+    private Spinner evsQualitySpinner;
+    private static final String[] EVS_QUALITY_OPTIONS = {"标准（省空间）", "清晰（推荐）", "证据（最高）"};
+    private boolean isInitializingEvsQuality = false;
+    private int lastAppliedEvsQuality = -1;
     
     // 存储位置配置相关
     private Spinner storageLocationSpinner;
@@ -192,6 +198,9 @@ public class SettingsFragment extends Fragment {
             
             // 初始化分段时长配置
             initSegmentDurationConfig(view);
+
+            // 初始化 EVS 画质配置
+            initEvsQualityConfig(view);
             
             // 初始化录制摄像头选择配置
             initRecordingCameraSelectionConfig(view);
@@ -1429,7 +1438,72 @@ public class SettingsFragment extends Fragment {
             isInitializingSegmentDuration = false;
         });
     }
-    
+
+    /**
+     * 初始化 EVS 录像画质配置。
+     * 只影响 EVS 四路录制；修改后下个分段生效。
+     */
+    private void initEvsQualityConfig(View view) {
+        evsQualitySpinner = view.findViewById(R.id.spinner_evs_quality);
+        if (evsQualitySpinner == null || getContext() == null || appConfig == null) {
+            return;
+        }
+
+        isInitializingEvsQuality = true;
+        lastAppliedEvsQuality = appConfig.getEvsQuality();
+
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(
+                getContext(),
+                R.layout.spinner_item,
+                EVS_QUALITY_OPTIONS
+        );
+        adapter.setDropDownViewResource(R.layout.spinner_dropdown_item);
+        evsQualitySpinner.setAdapter(adapter);
+
+        evsQualitySpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (isInitializingEvsQuality) return;
+
+                int quality;
+                String name;
+                if (position == 0) {
+                    quality = AppConfig.EVS_QUALITY_STANDARD;
+                    name = "标准";
+                } else if (position == 2) {
+                    quality = AppConfig.EVS_QUALITY_EVIDENCE;
+                    name = "证据";
+                } else {
+                    quality = AppConfig.EVS_QUALITY_CLEAR;
+                    name = "清晰";
+                }
+
+                if (quality == lastAppliedEvsQuality) return;
+                lastAppliedEvsQuality = quality;
+                appConfig.setEvsQuality(quality);
+
+                if (getContext() != null) {
+                    Toast.makeText(getContext(),
+                            "EVS 画质已设置为「" + name + "」，下个分段生效",
+                            Toast.LENGTH_SHORT).show();
+                }
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+
+        int current = appConfig.getEvsQuality();
+        int selectedIndex = current == AppConfig.EVS_QUALITY_STANDARD ? 0
+                : (current == AppConfig.EVS_QUALITY_EVIDENCE ? 2 : 1);
+        evsQualitySpinner.setSelection(selectedIndex);
+
+        evsQualitySpinner.post(() -> {
+            isInitializingEvsQuality = false;
+        });
+    }
+
     /**
      * 初始化录制摄像头选择配置
      */

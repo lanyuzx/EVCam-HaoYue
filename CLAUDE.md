@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 EVCam is an Android dashcam app for the 2024 Geely Haoyue L (ECARX VX11_A3), with experimental Camera2 support for Geely Galaxy E5/L6/L7 and phones. It has two capture paths: a root EVS HAL daemon for the Haoyue L (surround-view cameras are not exposed through Camera2), and Camera2 multi-camera recording for devices that expose standard cameras. It supports up to 4 simultaneous cameras, segmented recording, blind-spot overlays, and remote control via DingTalk, Telegram, and Feishu. Licensed under GPL-3.0.
 
-Current release line: v1.7.3 / versionCode 108 (`standard` and `platform` product flavors).
+Current release line: v1.7.3 / versionCode 109 (`standard` and `platform` product flavors).
 
 ## Build Commands
 
@@ -105,6 +105,9 @@ Single-module Android project (`app/`). Package: `com.kooo.evcam`.
   top activity, and UsageStats; poll interval is 100 ms and resume waits 4 s.
   `ensure()` / `restartDaemon()` also refuse to start while AVM is confirmed active.
 - Daemon assets live in `app/src/main/assets/evs_hook/`; source lives in `../avm_probe/`.
+- EVS recording quality is `AppConfig.getEvsQuality()`: standard 2 Mbps/lane,
+  clear 4 Mbps/lane (default), evidence 6 Mbps/lane; all 5 fps. `EvsVideoRecorder`
+  re-reads it on each segment and prefers CBR. Default video storage cap is 20 GB (v109).
 - Design/evolution details: `../docs/EVS_HAL_CLIENT_PROBE.md`.
 
 ### Remote Control Architecture

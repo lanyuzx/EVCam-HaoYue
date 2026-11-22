@@ -50,6 +50,16 @@ public class AppConfig {
     private static final String KEY_PHOTO_STORAGE_LIMIT_GB = "photo_storage_limit_gb";  // 图片存储限制（GB）
     // EVS 循环录制默认值迁移标记（旧默认 10GB/1 分钟 -> 5GB/5 分钟）
     private static final String KEY_EVS_LOOP_MIGRATION = "evs_loop_migration_v1";
+    // EVS 画质与存储默认值迁移标记（v109：默认清晰画质，5GB -> 20GB）
+    private static final String KEY_EVS_QUALITY_MIGRATION = "evs_quality_migration_v1";
+    private static final String KEY_EVS_QUALITY = "evs_quality";
+
+    /** EVS 录像画质：省空间 */
+    public static final int EVS_QUALITY_STANDARD = 0;
+    /** EVS 录像画质：清晰（默认） */
+    public static final int EVS_QUALITY_CLEAR = 1;
+    /** EVS 录像画质：证据（最高） */
+    public static final int EVS_QUALITY_EVIDENCE = 2;
     
     // 分段录制配置
     private static final String KEY_SEGMENT_DURATION_MINUTES = "segment_duration_minutes";  // 分段时长（分钟）
@@ -390,6 +400,7 @@ public class AppConfig {
         this.context = context.getApplicationContext();
         this.prefs = this.context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
         migrateEvsLoopDefaults();
+        migrateEvsQualityDefaults();
     }
 
     /**
@@ -412,6 +423,38 @@ public class AppConfig {
         editor.putBoolean(KEY_EVS_LOOP_MIGRATION, true);
         editor.apply();
         AppLog.d(TAG, "EVS 循环录制默认值迁移: 视频上限=5GB, 分段=5分钟");
+    }
+
+    /**
+     * v109：为了回放清晰度，默认画质改为「清晰」，并把旧的 5GB 默认上限
+     * 一次性提升到 20GB。只执行一次；用户之后手动改过的值不会被覆盖。
+     */
+    private void migrateEvsQualityDefaults() {
+        if (prefs.getBoolean(KEY_EVS_QUALITY_MIGRATION, false)) return;
+        SharedPreferences.Editor editor = prefs.edit();
+        if (!prefs.contains(KEY_EVS_QUALITY)) {
+            editor.putInt(KEY_EVS_QUALITY, EVS_QUALITY_CLEAR);
+        }
+        int video = prefs.getInt(KEY_VIDEO_STORAGE_LIMIT_GB, -1);
+        if (video == -1 || video == 5) {
+            editor.putInt(KEY_VIDEO_STORAGE_LIMIT_GB, 20);
+        }
+        editor.putBoolean(KEY_EVS_QUALITY_MIGRATION, true);
+        editor.apply();
+        AppLog.d(TAG, "EVS 画质默认值迁移: quality=清晰, 视频上限=20GB");
+    }
+
+    public void setEvsQuality(int quality) {
+        int q = quality;
+        if (q < EVS_QUALITY_STANDARD || q > EVS_QUALITY_EVIDENCE) {
+            q = EVS_QUALITY_CLEAR;
+        }
+        prefs.edit().putInt(KEY_EVS_QUALITY, q).apply();
+        AppLog.d(TAG, "EVS 画质设置: " + q);
+    }
+
+    public int getEvsQuality() {
+        return prefs.getInt(KEY_EVS_QUALITY, EVS_QUALITY_CLEAR);
     }
     
     // ==================== 首次启动相关方法 ====================
@@ -1500,10 +1543,10 @@ public class AppConfig {
     
     /**
      * 获取视频存储限制（GB）
-     * @return 存储限制，单位GB，0表示不限制，默认5GB
+     * @return 存储限制，单位GB，0表示不限制，默认20GB（v109 起）
      */
     public int getVideoStorageLimitGb() {
-        return prefs.getInt(KEY_VIDEO_STORAGE_LIMIT_GB, 5);
+        return prefs.getInt(KEY_VIDEO_STORAGE_LIMIT_GB, 20);
     }
     
     /**

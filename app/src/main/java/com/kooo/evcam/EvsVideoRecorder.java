@@ -30,17 +30,17 @@ public class EvsVideoRecorder {
     private static final String TAG = "EvsVideoRecorder";
 
     private static final String MIME = MediaFormat.MIMETYPE_VIDEO_AVC;
-    private static final int I_FRAME_INTERVAL_SEC = 2;
-    // 4 路同时编码对车机 SoC 压力很大，降到 5fps / 1.5Mbps：
-    // 文件更小，也更不容易和原生 360 抢硬件编码器。
-    private static final int BITRATE = 1_000_000;   // 每路 1.0Mbps
-    private static final int FRAME_RATE = 3;        // 3fps：降低 4 路编码负载和文件大小
-    private static final long MIN_FRAME_INTERVAL_NS = 1_000_000_000L / FRAME_RATE;
     private static final int POOL_SIZE = 3;
     private static final long MIN_VALID_FILE_SIZE = 1024;
 
     private static final int COLOR_NV12 = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar; // 21
     private static final int COLOR_I420 = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar;     // 19
+
+    // 画质参数在 applyQualityConfig() 中按设置刷新，下个分段生效。
+    private int bitrate = 4_000_000;
+    private int frameRate = 5;
+    private int iFrameIntervalSec = 1;
+    private long minFrameIntervalNs = 200_000_000L;
 
     private static class Frame {
         byte[] data;
@@ -68,7 +68,7 @@ public class EvsVideoRecorder {
     private byte[] nv12;
     private int colorFormat = COLOR_NV12;
     private volatile boolean running;
-    /** 只接受约 3fps 的帧，进一步降低编码负载。 */
+    /** 按画质设置丢帧，避免编码器过载。 */
     private long lastQueuedNs = 0;
 
     public EvsVideoRecorder(Context context, String position, int width, int height) {
@@ -76,10 +76,41 @@ public class EvsVideoRecorder {
         this.position = position;
         this.width = width;
         this.height = height;
+        applyQualityConfig();
         for (int i = 0; i < POOL_SIZE; i++) {
             freeBuffers.offer(new byte[width * height * 2]);
         }
         nv12 = new byte[width * height * 3 / 2];
+    }
+
+    /**
+     * 读取当前 EVS 画质设置：
+     *   标准：2Mbps/路，5fps，2 秒 I 帧
+     *   清晰：4Mbps/路，5fps，1 秒 I 帧（默认）
+     *   证据：6Mbps/路，5fps，1 秒 I 帧
+     * 分段切换时会重新调用，设置改完下个分段生效。
+     */
+    private void applyQualityConfig() {
+        int quality = new AppConfig(context).getEvsQuality();
+        switch (quality) {
+            case AppConfig.EVS_QUALITY_EVIDENCE:
+                bitrate = 6_000_000;
+                frameRate = 5;
+                iFrameIntervalSec = 1;
+                break;
+            case AppConfig.EVS_QUALITY_STANDARD:
+                bitrate = 2_000_000;
+                frameRate = 5;
+                iFrameIntervalSec = 2;
+                break;
+            case AppConfig.EVS_QUALITY_CLEAR:
+            default:
+                bitrate = 4_000_000;
+                frameRate = 5;
+                iFrameIntervalSec = 1;
+                break;
+        }
+        minFrameIntervalNs = 1_000_000_000L / Math.max(1, frameRate);
     }
 
     public void start(String timestamp) {
@@ -123,8 +154,8 @@ public class EvsVideoRecorder {
      */
     public void pushFrame(byte[] data, int size, long timestampNs) {
         if (!running || data == null || size <= 0) return;
-        // daemon 仍按 5fps 送，这里只取约 3fps 编码。
-        if (timestampNs - lastQueuedNs < MIN_FRAME_INTERVAL_NS) return;
+        // daemon 仍按 5fps 送，按当前画质设置取帧。
+        if (timestampNs - lastQueuedNs < minFrameIntervalNs) return;
         lastQueuedNs = timestampNs;
         byte[] buf = freeBuffers.poll();
         if (buf == null || buf.length < size) {
@@ -152,6 +183,9 @@ public class EvsVideoRecorder {
     private void openSegment(String timestamp) {
         if (!running) return;
         try {
+            // 用户可能在上个分段修改了画质，这里重新读取。
+            applyQualityConfig();
+
             File dir = StorageHelper.getFinalVideoDir(context);
             if (dir == null || (!dir.exists() && !dir.mkdirs())) {
                 AppLog.e(TAG, "no video dir");
@@ -173,9 +207,20 @@ public class EvsVideoRecorder {
 
             MediaFormat format = MediaFormat.createVideoFormat(MIME, width, height);
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT, colorFormat);
-            format.setInteger(MediaFormat.KEY_BIT_RATE, BITRATE);
-            format.setInteger(MediaFormat.KEY_FRAME_RATE, FRAME_RATE);
-            format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL_SEC);
+            format.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
+            format.setInteger(MediaFormat.KEY_FRAME_RATE, frameRate);
+            format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iFrameIntervalSec);
+            // 低光下 VBR 容易把码率压得太低，优先用 CBR 保住画面细节。
+            try {
+                MediaCodecInfo.CodecCapabilities caps =
+                        encoder.getCodecInfo().getCapabilitiesForType(MIME);
+                MediaCodecInfo.EncoderCapabilities ec = caps.getEncoderCapabilities();
+                int cbr = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR;
+                if (ec != null && ec.isBitrateModeSupported(cbr)) {
+                    format.setInteger(MediaFormat.KEY_BITRATE_MODE, cbr);
+                }
+            } catch (Throwable ignored) {
+            }
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
             encoder.start();
 
@@ -186,7 +231,8 @@ public class EvsVideoRecorder {
             segmentStartNs = System.nanoTime();
 
             AppLog.i(TAG, "segment open " + currentFile.getAbsolutePath()
-                    + " fmt=" + colorFormat);
+                    + " fmt=" + colorFormat + " bitrate=" + bitrate
+                    + " fps=" + frameRate + " gop=" + iFrameIntervalSec + "s");
 
             if (handler != null) {
                 handler.post(this::encodeLoop);
