@@ -54,6 +54,8 @@ public class AppConfig {
     private static final String KEY_EVS_QUALITY_MIGRATION = "evs_quality_migration_v1";
     // v112：运动/低光证据码率提升，20GB -> 50GB
     private static final String KEY_EVS_QUALITY_MIGRATION_V2 = "evs_quality_migration_v2";
+    // v113：保守模式，视频上限固定 10GB
+    private static final String KEY_EVS_STORAGE_CAP_V3 = "evs_storage_cap_v3";
     private static final String KEY_EVS_QUALITY = "evs_quality";
 
     /** EVS 录像画质：省空间 */
@@ -457,6 +459,15 @@ public class AppConfig {
             editor.putBoolean(KEY_EVS_QUALITY_MIGRATION_V2, true);
             editor.apply();
             AppLog.d(TAG, "EVS 运动证据迁移: 视频上限=50GB");
+        }
+
+        if (!prefs.getBoolean(KEY_EVS_STORAGE_CAP_V3, false)) {
+            // 保守模式：无论之前是 5/20/50GB，统一固定到 10GB，避免占满车机磁盘。
+            prefs.edit()
+                    .putInt(KEY_VIDEO_STORAGE_LIMIT_GB, 10)
+                    .putBoolean(KEY_EVS_STORAGE_CAP_V3, true)
+                    .apply();
+            AppLog.d(TAG, "EVS 保守存储迁移: 视频上限固定=10GB");
         }
     }
 
@@ -1551,19 +1562,28 @@ public class AppConfig {
     
     /**
      * 设置视频存储限制（GB）
-     * @param limitGb 存储限制，单位GB，0表示不限制
+     * v113 起固定最大 10GB，避免高码率录像占满车机磁盘。
+     * @param limitGb 存储限制，单位GB；<=0 或 >10 都会按 10GB 处理
      */
     public void setVideoStorageLimitGb(int limitGb) {
-        prefs.edit().putInt(KEY_VIDEO_STORAGE_LIMIT_GB, limitGb).apply();
-        AppLog.d(TAG, "视频存储限制设置: " + limitGb + " GB");
+        int capped = limitGb;
+        if (capped <= 0 || capped > 10) {
+            capped = 10;
+        }
+        prefs.edit().putInt(KEY_VIDEO_STORAGE_LIMIT_GB, capped).apply();
+        AppLog.d(TAG, "视频存储限制设置: " + capped + " GB");
     }
     
     /**
      * 获取视频存储限制（GB）
-     * @return 存储限制，单位GB，0表示不限制，默认50GB（v112 起）
+     * @return 存储限制，单位GB；默认 10GB，最大 10GB
      */
     public int getVideoStorageLimitGb() {
-        return prefs.getInt(KEY_VIDEO_STORAGE_LIMIT_GB, 50);
+        int value = prefs.getInt(KEY_VIDEO_STORAGE_LIMIT_GB, 10);
+        if (value <= 0 || value > 10) {
+            return 10;
+        }
+        return value;
     }
     
     /**

@@ -259,6 +259,35 @@ public class EvsCaptureStarter {
         return force;
     }
 
+    /**
+     * daemon 二进制版本标记。每次替换 assets/evs_hook/evs_camera_daemon 时递增，
+     * App 启动时发现设备上运行的是旧版本会自动重启 daemon。
+     */
+    public static final String DAEMON_VERSION = "v113-10fps";
+    private static final String PREF_DAEMON = "evs_daemon";
+    private static final String KEY_DAEMON_VERSION = "daemon_version";
+
+    /**
+     * 确保设备上运行的是当前 APK 自带的 daemon 版本。
+     * 用于覆盖安装后旧 daemon 仍在运行、socket 仍可连的情况。
+     */
+    public static Result ensureOrUpgrade(Context context) {
+        String installed = context.getSharedPreferences(PREF_DAEMON, Context.MODE_PRIVATE)
+                .getString(KEY_DAEMON_VERSION, "");
+        if (DAEMON_VERSION.equals(installed) && isSocketAvailable()) {
+            sLastStatus = "daemon up to date " + DAEMON_VERSION;
+            return new Result(true, "daemon up to date");
+        }
+        AppLog.i(TAG, "daemon version changed/missing: installed=" + installed
+                + " expected=" + DAEMON_VERSION);
+        Result result = restartDaemon(context);
+        if (result.ok) {
+            context.getSharedPreferences(PREF_DAEMON, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_DAEMON_VERSION, DAEMON_VERSION).apply();
+        }
+        return result;
+    }
+
     private static Result ensureInternal(Context context, boolean force) {
         sLastStatus = force ? "ensure(force): starting" : "ensure: starting";
         try {

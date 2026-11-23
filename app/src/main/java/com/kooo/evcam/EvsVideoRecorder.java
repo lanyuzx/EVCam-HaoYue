@@ -84,29 +84,29 @@ public class EvsVideoRecorder {
     }
 
     /**
-     * 读取当前 EVS 画质设置：
-     *   标准：3Mbps/路，5fps，2 秒 I 帧
-     *   清晰：6Mbps/路，5fps，1 秒 I 帧
-     *   证据：10Mbps/路，5fps，1 秒 I 帧
+     * 读取当前 EVS 画质设置（v113 保守模式，daemon 10fps）：
+     *   标准：2Mbps/路，10fps，2 秒 I 帧
+     *   清晰：4Mbps/路，10fps，1 秒 I 帧（默认）
+     *   证据：6Mbps/路，10fps，1 秒 I 帧
      * 分段切换时会重新调用，设置改完下个分段生效。
      */
     private void applyQualityConfig() {
         int quality = new AppConfig(context).getEvsQuality();
         switch (quality) {
             case AppConfig.EVS_QUALITY_EVIDENCE:
-                bitrate = 10_000_000;
-                frameRate = 5;
+                bitrate = 6_000_000;
+                frameRate = 10;
                 iFrameIntervalSec = 1;
                 break;
             case AppConfig.EVS_QUALITY_CLEAR:
-                bitrate = 6_000_000;
-                frameRate = 5;
+                bitrate = 4_000_000;
+                frameRate = 10;
                 iFrameIntervalSec = 1;
                 break;
             case AppConfig.EVS_QUALITY_STANDARD:
             default:
-                bitrate = 3_000_000;
-                frameRate = 5;
+                bitrate = 2_000_000;
+                frameRate = 10;
                 iFrameIntervalSec = 2;
                 break;
         }
@@ -154,7 +154,7 @@ public class EvsVideoRecorder {
      */
     public void pushFrame(byte[] data, int size, long timestampNs) {
         if (!running || data == null || size <= 0) return;
-        // daemon 仍按 5fps 送，按当前画质设置取帧。
+        // daemon 按 10fps 送，按当前画质设置取帧。
         if (timestampNs - lastQueuedNs < minFrameIntervalNs) return;
         lastQueuedNs = timestampNs;
         byte[] buf = freeBuffers.poll();

@@ -2043,7 +2043,14 @@ public class SettingsFragment extends Fragment {
                         // 忽略无效输入
                     }
                 }
-                
+
+                // v113：视频上限固定最大 10GB，避免占满车机磁盘。
+                if (limit > 10) {
+                    limit = 10;
+                    videoStorageLimitEdit.setText("10");
+                    videoStorageLimitEdit.setSelection(videoStorageLimitEdit.getText().length());
+                }
+
                 appConfig.setVideoStorageLimitGb(limit);
                 AppLog.d("SettingsFragment", "视频存储限制已设置为: " + limit + " GB");
                 

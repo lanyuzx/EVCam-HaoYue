@@ -150,13 +150,13 @@ public class EvsRecordingService extends Service {
                         + AvmForegroundMonitor.describe(this));
             } else {
                 try {
-                    if (!EvsCaptureStarter.isSocketAvailable()) {
-                        EvsCaptureStarter.Result result = EvsCaptureStarter.ensure(this);
-                        if (!result.ok) {
-                            AppLog.w(TAG, "daemon start failed: " + result.message);
-                        }
-                        Thread.sleep(1200);
+                    // ensureOrUpgrade：覆盖安装后如果旧 daemon 还在跑，会自动替换成
+                    // 当前 APK 自带的新版本（v113 为 10fps daemon）。
+                    EvsCaptureStarter.Result result = EvsCaptureStarter.ensureOrUpgrade(this);
+                    if (!result.ok) {
+                        AppLog.w(TAG, "daemon start/upgrade failed: " + result.message);
                     }
+                    Thread.sleep(1200);
                 } catch (Throwable t) {
                     AppLog.e(TAG, "ensure daemon failed", t);
                 }

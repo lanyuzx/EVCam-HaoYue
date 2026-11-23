@@ -312,7 +312,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="运动/低光证据建议选「证据」；清晰约 11GB/h，证据约 18GB/h"
+                        android:text="运动/低光证据建议选「证据」；清晰约 7.2GB/h，证据约 10.8GB/h"
                         android:textColor="@color/text_secondary"
                         android:textSize="14sp"
                         android:layout_marginTop="4dp" />
@@ -822,7 +822,7 @@
                     android:id="@+id/tv_storage_cleanup_desc"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="删除时会额外删除20%，例如限制10GB则删到剩余8GB"
+                    android:text="视频上限固定最大 10GB，避免占满车机磁盘；超限时删除较早录像，例如限制 10GB 则删到剩余 8GB"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp"
                     android:layout_marginTop="12dp" />
