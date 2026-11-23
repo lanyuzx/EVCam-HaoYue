@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 EVCam is an Android dashcam app for the 2024/2025 Geely Haoyue L (ECARX VX11_A3). The current release is fixed to this model: the car-model selector and multi-model branches have been removed from the UI/runtime. The primary capture path is a root EVS HAL daemon (surround-view cameras are not exposed through Camera2). Camera2 code is retained internally as a development fallback but is not used on Haoyue L. It supports up to 4 simultaneous cameras, segmented recording, blind-spot overlays, and remote control via DingTalk, Telegram, and Feishu. Licensed under GPL-3.0.
 
-Current release line: v1.7.3 / versionCode 111 (`standard` and `platform` product flavors).
+Current release line: v1.7.3 / versionCode 112 (`standard` and `platform` product flavors).
 
 ## Build Commands
 
@@ -105,9 +105,10 @@ Single-module Android project (`app/`). Package: `com.kooo.evcam`.
   top activity, and UsageStats; poll interval is 100 ms and resume waits 4 s.
   `ensure()` / `restartDaemon()` also refuse to start while AVM is confirmed active.
 - Daemon assets live in `app/src/main/assets/evs_hook/`; source lives in `../avm_probe/`.
-- EVS recording quality is `AppConfig.getEvsQuality()`: standard 2 Mbps/lane,
-  clear 4 Mbps/lane (default), evidence 6 Mbps/lane; all 5 fps. `EvsVideoRecorder`
-  re-reads it on each segment and prefers CBR. Default video storage cap is 20 GB (v109).
+- EVS recording quality is `AppConfig.getEvsQuality()`: standard 3 Mbps/lane,
+  clear 6 Mbps/lane (default), evidence 10 Mbps/lane; all 5 fps. `EvsVideoRecorder`
+  re-reads it on each segment, prefers CBR, and enables H.264 High Profile when supported.
+  Default video storage cap is 50 GB (v112).
 - Design/evolution details: `../docs/EVS_HAL_CLIENT_PROBE.md`.
 
 ### Remote Control Architecture

@@ -52,6 +52,8 @@ public class AppConfig {
     private static final String KEY_EVS_LOOP_MIGRATION = "evs_loop_migration_v1";
     // EVS 画质与存储默认值迁移标记（v109：默认清晰画质，5GB -> 20GB）
     private static final String KEY_EVS_QUALITY_MIGRATION = "evs_quality_migration_v1";
+    // v112：运动/低光证据码率提升，20GB -> 50GB
+    private static final String KEY_EVS_QUALITY_MIGRATION_V2 = "evs_quality_migration_v2";
     private static final String KEY_EVS_QUALITY = "evs_quality";
 
     /** EVS 录像画质：省空间 */
@@ -432,18 +434,30 @@ public class AppConfig {
      * 一次性提升到 20GB。只执行一次；用户之后手动改过的值不会被覆盖。
      */
     private void migrateEvsQualityDefaults() {
-        if (prefs.getBoolean(KEY_EVS_QUALITY_MIGRATION, false)) return;
-        SharedPreferences.Editor editor = prefs.edit();
-        if (!prefs.contains(KEY_EVS_QUALITY)) {
-            editor.putInt(KEY_EVS_QUALITY, EVS_QUALITY_CLEAR);
+        if (!prefs.getBoolean(KEY_EVS_QUALITY_MIGRATION, false)) {
+            SharedPreferences.Editor editor = prefs.edit();
+            if (!prefs.contains(KEY_EVS_QUALITY)) {
+                editor.putInt(KEY_EVS_QUALITY, EVS_QUALITY_CLEAR);
+            }
+            int video = prefs.getInt(KEY_VIDEO_STORAGE_LIMIT_GB, -1);
+            if (video == -1 || video == 5) {
+                editor.putInt(KEY_VIDEO_STORAGE_LIMIT_GB, 20);
+            }
+            editor.putBoolean(KEY_EVS_QUALITY_MIGRATION, true);
+            editor.apply();
+            AppLog.d(TAG, "EVS 画质默认值迁移: quality=清晰, 视频上限=20GB");
         }
-        int video = prefs.getInt(KEY_VIDEO_STORAGE_LIMIT_GB, -1);
-        if (video == -1 || video == 5) {
-            editor.putInt(KEY_VIDEO_STORAGE_LIMIT_GB, 20);
+
+        if (!prefs.getBoolean(KEY_EVS_QUALITY_MIGRATION_V2, false)) {
+            SharedPreferences.Editor editor = prefs.edit();
+            int video = prefs.getInt(KEY_VIDEO_STORAGE_LIMIT_GB, -1);
+            if (video == -1 || video == 20) {
+                editor.putInt(KEY_VIDEO_STORAGE_LIMIT_GB, 50);
+            }
+            editor.putBoolean(KEY_EVS_QUALITY_MIGRATION_V2, true);
+            editor.apply();
+            AppLog.d(TAG, "EVS 运动证据迁移: 视频上限=50GB");
         }
-        editor.putBoolean(KEY_EVS_QUALITY_MIGRATION, true);
-        editor.apply();
-        AppLog.d(TAG, "EVS 画质默认值迁移: quality=清晰, 视频上限=20GB");
     }
 
     public void setEvsQuality(int quality) {
@@ -1546,10 +1560,10 @@ public class AppConfig {
     
     /**
      * 获取视频存储限制（GB）
-     * @return 存储限制，单位GB，0表示不限制，默认20GB（v109 起）
+     * @return 存储限制，单位GB，0表示不限制，默认50GB（v112 起）
      */
     public int getVideoStorageLimitGb() {
-        return prefs.getInt(KEY_VIDEO_STORAGE_LIMIT_GB, 20);
+        return prefs.getInt(KEY_VIDEO_STORAGE_LIMIT_GB, 50);
     }
     
     /**

@@ -85,29 +85,29 @@ public class EvsVideoRecorder {
 
     /**
      * 读取当前 EVS 画质设置：
-     *   标准：2Mbps/路，5fps，2 秒 I 帧
-     *   清晰：4Mbps/路，5fps，1 秒 I 帧（默认）
-     *   证据：6Mbps/路，5fps，1 秒 I 帧
+     *   标准：3Mbps/路，5fps，2 秒 I 帧
+     *   清晰：6Mbps/路，5fps，1 秒 I 帧
+     *   证据：10Mbps/路，5fps，1 秒 I 帧
      * 分段切换时会重新调用，设置改完下个分段生效。
      */
     private void applyQualityConfig() {
         int quality = new AppConfig(context).getEvsQuality();
         switch (quality) {
             case AppConfig.EVS_QUALITY_EVIDENCE:
+                bitrate = 10_000_000;
+                frameRate = 5;
+                iFrameIntervalSec = 1;
+                break;
+            case AppConfig.EVS_QUALITY_CLEAR:
                 bitrate = 6_000_000;
                 frameRate = 5;
                 iFrameIntervalSec = 1;
                 break;
             case AppConfig.EVS_QUALITY_STANDARD:
-                bitrate = 2_000_000;
+            default:
+                bitrate = 3_000_000;
                 frameRate = 5;
                 iFrameIntervalSec = 2;
-                break;
-            case AppConfig.EVS_QUALITY_CLEAR:
-            default:
-                bitrate = 4_000_000;
-                frameRate = 5;
-                iFrameIntervalSec = 1;
                 break;
         }
         minFrameIntervalNs = 1_000_000_000L / Math.max(1, frameRate);
@@ -210,7 +210,8 @@ public class EvsVideoRecorder {
             format.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
             format.setInteger(MediaFormat.KEY_FRAME_RATE, frameRate);
             format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iFrameIntervalSec);
-            // 低光下 VBR 容易把码率压得太低，优先用 CBR 保住画面细节。
+            applyHighProfileIfSupported(encoder, format);
+            // 低光/运动下 VBR 容易把码率压得太低，优先用 CBR 保住画面细节。
             try {
                 MediaCodecInfo.CodecCapabilities caps =
                         encoder.getCodecInfo().getCapabilitiesForType(MIME);
@@ -263,6 +264,34 @@ public class EvsVideoRecorder {
         } catch (Throwable t) {
             AppLog.e(TAG, "encodeLoop failed: " + t, t);
             if (handler != null) handler.postDelayed(this::encodeLoop, 100);
+        }
+    }
+
+    /**
+     * 在编码器支持时启用 H.264 High Profile（CABAC），提升运动/低光压缩效率。
+     * 不支持则保持默认 profile，避免 configure 失败。
+     */
+    private void applyHighProfileIfSupported(MediaCodec encoder, MediaFormat format) {
+        try {
+            MediaCodecInfo.CodecCapabilities caps =
+                    encoder.getCodecInfo().getCapabilitiesForType(MIME);
+            boolean high = false;
+            boolean level41 = false;
+            for (MediaCodecInfo.CodecProfileLevel pl : caps.profileLevels) {
+                if (pl.profile == MediaCodecInfo.CodecProfileLevel.AVCProfileHigh) high = true;
+                if (pl.level >= MediaCodecInfo.CodecProfileLevel.AVCLevel41) level41 = true;
+            }
+            if (high) {
+                format.setInteger(MediaFormat.KEY_PROFILE,
+                        MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
+                if (level41) {
+                    format.setInteger(MediaFormat.KEY_LEVEL,
+                            MediaCodecInfo.CodecProfileLevel.AVCLevel41);
+                }
+                AppLog.i(TAG, "encoder profile=High level41=" + level41);
+            }
+        } catch (Throwable t) {
+            AppLog.w(TAG, "profile probe failed: " + t.getMessage());
         }
     }
 

@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/License-GPLv3-blue?style=flat-square" alt="License"/>
   </p>
 
-  [项目文档](../docs/README.md) · [安装教程](../docs/ON_CAR_INSTALL_APP_MANAGER.md) · [更新说明](../docs/更新文案_v111.md)
+  [项目文档](../docs/README.md) · [安装教程](../docs/ON_CAR_INSTALL_APP_MANAGER.md) · [更新说明](../docs/更新文案_v112.md)
 </div>
 
 ---
@@ -26,7 +26,7 @@
 > 视频存在延迟，可能卡顿、撕裂或中断，不能替代原厂后视镜、倒车影像或盲区监测。
 > 使用前请阅读 [免责声明](免责声明.md)。
 
-> **当前版本：v1.7.3 / versionCode 111**（2026-11-22）
+> **当前版本：v1.7.3 / versionCode 112**（2026-11-23）
 >
 > - `platform`：平台签名版，`sharedUserId=android.uid.shell`，装完即用（推荐）
 > - `standard`：普通签名版，首次安装后需要一次性 ADB 授权
@@ -65,7 +65,7 @@ App 负责预览、拍照、分段录制、循环覆盖、远程监看和补盲�
 | 360 / 倒车自动避让 | ✅ v102+，v108 强化 |
 | 四路拍照与回放 | ✅ v106+ |
 | 性能与文件大小优化 | ✅ v107 |
-| 低光回放清晰度 | ✅ v109（画质档位 2/4/6Mbps） |
+| 低光/运动回放清晰度 | ✅ v112（画质档位 3/6/10Mbps） |
 | 固定豪越 L / 移除车型选择 | ✅ v110 |
 | 24 小时长跑、温度与内存 | ⏳ 待持续观察 |
 
@@ -75,7 +75,7 @@ App 负责预览、拍照、分段录制、循环覆盖、远程监看和补盲�
 |---|---|
 | 四路 EVS 录制 | 前 / 后 / 左 / 右同步录制，1280×800，分段写入 MP4 |
 | 四路拍照 | 一次保存 `front/back/left/right` 四张照片 |
-| 循环覆盖 | 默认 20GB 上限、5 分钟分段，按整段清理最旧录像；画质可选 2/4/6Mbps |
+| 循环覆盖 | 默认 50GB 上限、5 分钟分段，按整段清理最旧录像；画质可选 3/6/10Mbps |
 | 后台录制 | 前台服务 + WakeLock，Activity 退后台或按 Home 继续录 |
 | 开机自启 | 开机拉起录制服务，装完打开一次即可 |
 | 看门狗 | daemon 断流或退出自动重启，30 秒冷却 |
@@ -98,7 +98,7 @@ App 负责预览、拍照、分段录制、循环覆盖、远程监看和补盲�
 | 系统 | Android 11，userdebug / test-keys |
 | 权限 | 可 `adb root`，或车机自带 root |
 | EVS HAL | `android.hardware.automotive.evs@1.0`，camera 列表包含 `avm` |
-| 推荐 APK | `EVCam-evsrec-v1.7.3-platform-20261122-v111-release.apk` |
+| 推荐 APK | `EVCam-evsrec-v1.7.3-platform-20261123-v112-release.apk` |
 
 ### ⚠️ 其他车型
 
@@ -124,7 +124,7 @@ Camera2 底层代码仅作为内部兜底保留，不会在豪越 L 的 EVS 模�
 ### 平台签名版（推荐）
 
 ```bash
-adb install -r -d EVCam-evsrec-v1.7.3-platform-20261122-v111-release.apk
+adb install -r -d EVCam-evsrec-v1.7.3-platform-20261123-v112-release.apk
 ```
 
 1. 安装后打开一次 EVCam；
@@ -135,7 +135,7 @@ adb install -r -d EVCam-evsrec-v1.7.3-platform-20261122-v111-release.apk
 ### 普通签名版
 
 ```bash
-adb install -r -d EVCam-evsrec-v1.7.3-20261122-v111-release.apk
+adb install -r -d EVCam-evsrec-v1.7.3-20261123-v112-release.apk
 
 # 打开一次 App，生成 /data/data/com.kooo.evcam/files/adb/adbkey.pub
 # 在车机终端执行一次：
@@ -311,12 +311,12 @@ v108 起，检测同时使用：
 
 | 项目 | 默认值 |
 |---|---|
-| 视频上限 | 20GB（v109 起，一次性迁移） |
+| 视频上限 | 50GB（v112 起，一次性迁移） |
 | 分段时长 | 5 分钟 |
 | 清理方式 | 按时间戳整段删除，保护最新段和正在写的段 |
 | 存储位置 | 内部存储 / U 盘 |
-| 画质档位 | 标准 2Mbps/路、清晰 4Mbps/路、证据 6Mbps/路（均为 5fps） |
-| 估算大小 | 清晰约 7.2GB/小时；证据约 10.8GB/小时；标准约 3.6GB/小时 |
+| 画质档位 | 标准 3Mbps/路、清晰 6Mbps/路、证据 10Mbps/路（均为 5fps） |
+| 估算大小 | 标准约 5.4GB/小时；清晰约 10.8GB/小时；证据约 18GB/小时 |
 
 ### 软件设置
 
@@ -473,10 +473,13 @@ v108 已强化检测：`VIDEO_REQUEST_AVM` 边沿、无障碍窗口、100ms 轮�
 
 ### 5. 文件太大或车机温度高
 
-v109 默认「清晰」画质：4Mbps/路、5fps、5 分钟分段、20GB 上限，四路约 7.2GB/小时。
-需要更小可切到「标准（省空间）」，或在软件设置中降低存储上限/分段时长；
-需要更高证据画质可切到「证据（最高）」（约 10.8GB/小时）。
+v112 默认「清晰」画质：6Mbps/路、5fps、5 分钟分段、50GB 上限，四路约 10.8GB/小时。
+车动、夜间或地库建议切到「证据（最高）」（10Mbps/路，约 18GB/小时）。
+需要更小可切到「标准（省空间）」（3Mbps/路，约 5.4GB/小时），或降低存储上限/分段时长。
 
+> 当前 daemon 仍按 5fps 出帧。如果是拖影/运动模糊，而不是方块，需要后续把 daemon
+> 提到 10～15fps，编码无法单独修复曝光造成的拖影。
+>
 > 微信转发会二次压缩视频。证据视频请直接从 `/sdcard/DCIM/EVCam_Video/`
 > 拷贝原始 MP4，不要只保留微信转发后的版本。
 
@@ -520,13 +523,14 @@ v109 默认「清晰」画质：4Mbps/路、5fps、5 分钟分段、20GB 上限�
 | 文档 | 内容 |
 |---|---|
 | [`../docs/README.md`](../docs/README.md) | 全部文档索引 |
-| [`../docs/EVS_HAL_CLIENT_PROBE.md`](../docs/EVS_HAL_CLIENT_PROBE.md) | EVS HAL 探针、daemon、后台录制与 v97→v111 演进 |
+| [`../docs/EVS_HAL_CLIENT_PROBE.md`](../docs/EVS_HAL_CLIENT_PROBE.md) | EVS HAL 探针、daemon、后台录制与 v97→v112 演进 |
+| [`../docs/更新文案_v112.md`](../docs/更新文案_v112.md) | v112 运动/低光画质再提升 |
 | [`../docs/更新文案_v111.md`](../docs/更新文案_v111.md) | v111 文案统一为 24/25 款 |
 | [`../docs/更新文案_v110.md`](../docs/更新文案_v110.md) | v110 固定豪越 L、移除车型选择 |
 | [`../docs/更新文案_v109.md`](../docs/更新文案_v109.md) | v109 低光回放清晰度 |
 | [`../docs/更新文案_v108.md`](../docs/更新文案_v108.md) | v108 倒挡 360 卡死修复 |
 | [`../docs/更新文案_v107.md`](../docs/更新文案_v107.md) | v107 性能优化说明 |
-| [`../docs/问题清单_已修复.md`](../docs/问题清单_已修复.md) | 截至 v111 的已修复问题 |
+| [`../docs/问题清单_已修复.md`](../docs/问题清单_已修复.md) | 截至 v112 的已修复问题 |
 | [`../docs/ON_CAR_INSTALL_APP_MANAGER.md`](../docs/ON_CAR_INSTALL_APP_MANAGER.md) | 应用管家安装教程 |
 | [`../docs/DEPLOY_OTHER_HAOYUE.md`](../docs/DEPLOY_OTHER_HAOYUE.md) | 其他豪越 L 部署 |
 | [`../README.md`](../README.md) | 工作区目录、APK 与归档说明 |
