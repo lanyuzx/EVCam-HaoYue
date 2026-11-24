@@ -56,6 +56,10 @@ public class AppConfig {
     private static final String KEY_EVS_QUALITY_MIGRATION_V2 = "evs_quality_migration_v2";
     // v113：保守模式，视频上限固定 10GB
     private static final String KEY_EVS_STORAGE_CAP_V3 = "evs_storage_cap_v3";
+    // v114：画质/流畅度优先，默认 20GB，最大 50GB
+    private static final String KEY_EVS_STORAGE_CAP_V4 = "evs_storage_cap_v4";
+    // v118：改为固定 5/10/15GB 三档，默认 10GB
+    private static final String KEY_EVS_STORAGE_CAP_V5 = "evs_storage_cap_v5";
     private static final String KEY_EVS_QUALITY = "evs_quality";
 
     /** EVS 录像画质：省空间 */
@@ -468,6 +472,26 @@ public class AppConfig {
                     .putBoolean(KEY_EVS_STORAGE_CAP_V3, true)
                     .apply();
             AppLog.d(TAG, "EVS 保守存储迁移: 视频上限固定=10GB");
+        }
+
+        if (!prefs.getBoolean(KEY_EVS_STORAGE_CAP_V4, false)) {
+            // v114：画质/流畅度优先，空间充足，默认 10GB -> 20GB；最大 50GB。
+            int video = prefs.getInt(KEY_VIDEO_STORAGE_LIMIT_GB, -1);
+            if (video == -1 || video == 10) {
+                prefs.edit().putInt(KEY_VIDEO_STORAGE_LIMIT_GB, 20).apply();
+            }
+            prefs.edit().putBoolean(KEY_EVS_STORAGE_CAP_V4, true).apply();
+            AppLog.d(TAG, "EVS v114 存储迁移: 视频上限默认=20GB，最大=50GB");
+        }
+
+        if (!prefs.getBoolean(KEY_EVS_STORAGE_CAP_V5, false)) {
+            // v118：固定 5/10/15GB 三档，默认 10GB。
+            int video = prefs.getInt(KEY_VIDEO_STORAGE_LIMIT_GB, 10);
+            if (video != 5 && video != 10 && video != 15) {
+                prefs.edit().putInt(KEY_VIDEO_STORAGE_LIMIT_GB, 10).apply();
+            }
+            prefs.edit().putBoolean(KEY_EVS_STORAGE_CAP_V5, true).apply();
+            AppLog.d(TAG, "EVS v118 存储迁移: 视频上限 5/10/15GB，默认 10GB");
         }
     }
 
@@ -1562,13 +1586,17 @@ public class AppConfig {
     
     /**
      * 设置视频存储限制（GB）
-     * v113 起固定最大 10GB，避免高码率录像占满车机磁盘。
-     * @param limitGb 存储限制，单位GB；<=0 或 >10 都会按 10GB 处理
+     * v118 起固定三档：5 / 10 / 15GB，默认 10GB。
+     * 其他值会吸附到最近的档位。
      */
     public void setVideoStorageLimitGb(int limitGb) {
-        int capped = limitGb;
-        if (capped <= 0 || capped > 10) {
+        int capped;
+        if (limitGb <= 5) {
+            capped = 5;
+        } else if (limitGb <= 10) {
             capped = 10;
+        } else {
+            capped = 15;
         }
         prefs.edit().putInt(KEY_VIDEO_STORAGE_LIMIT_GB, capped).apply();
         AppLog.d(TAG, "视频存储限制设置: " + capped + " GB");
@@ -1576,14 +1604,14 @@ public class AppConfig {
     
     /**
      * 获取视频存储限制（GB）
-     * @return 存储限制，单位GB；默认 10GB，最大 10GB
+     * @return 存储限制，单位GB；5 / 10 / 15，默认 10GB
      */
     public int getVideoStorageLimitGb() {
         int value = prefs.getInt(KEY_VIDEO_STORAGE_LIMIT_GB, 10);
-        if (value <= 0 || value > 10) {
-            return 10;
+        if (value == 5 || value == 10 || value == 15) {
+            return value;
         }
-        return value;
+        return 10;
     }
     
     /**

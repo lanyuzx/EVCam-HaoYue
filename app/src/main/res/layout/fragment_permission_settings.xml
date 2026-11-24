@@ -581,7 +581,7 @@
                     android:id="@+id/tv_whitelist_status"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="将 EVCam 添加到车机系统启动列表和后台白名单，防止深度睡眠后被杀"
+                    android:text="将豪越L四眼卫士添加到车机系统启动列表和后台白名单，防止深度睡眠后被杀"
                     android:textColor="@color/text_secondary"
                     android:textSize="14sp"
                     android:layout_marginBottom="12dp" />

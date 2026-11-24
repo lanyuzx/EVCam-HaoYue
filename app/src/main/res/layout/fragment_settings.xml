@@ -741,26 +741,12 @@
                         android:textColor="@color/text_primary"
                         android:textSize="16sp" />
 
-                    <EditText
-                        android:id="@+id/et_video_storage_limit"
-                        android:layout_width="80dp"
+                    <Spinner
+                        android:id="@+id/spinner_video_storage_limit"
+                        android:layout_width="120dp"
                         android:layout_height="44dp"
-                        android:inputType="number"
-                        android:textSize="16sp"
-                        android:textColor="@color/text_primary"
-                        android:gravity="center"
-                        android:hint="0"
                         android:background="@drawable/spinner_background"
-                        android:paddingStart="8dp"
-                        android:paddingEnd="8dp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text=" GB"
-                        android:textColor="@color/text_primary"
-                        android:textSize="16sp"
-                        android:layout_marginStart="8dp" />
+                        android:popupBackground="@color/card_background" />
 
                     <TextView
                         android:id="@+id/tv_video_used_size"
@@ -822,7 +808,7 @@
                     android:id="@+id/tv_storage_cleanup_desc"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="视频上限固定最大 10GB，避免占满车机磁盘；超限时删除较早录像，例如限制 10GB 则删到剩余 8GB"
+                    android:text="视频上限可选 5GB / 10GB / 15GB，默认 10GB；超限时删除较早录像，例如限制 10GB 则删到剩余 8GB"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp"
                     android:layout_marginTop="12dp" />
@@ -1458,7 +1444,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="车速超过阈值时按下定制键唤醒/退出EVCam预览（仅限龙鹰一号车型）"
+                            android:text="车速超过阈值时按下定制键唤醒/退出豪越L四眼卫士预览（仅限龙鹰一号车型）"
                             android:textColor="@color/text_secondary"
                             android:textSize="14sp"
                             android:layout_marginTop="4dp" />

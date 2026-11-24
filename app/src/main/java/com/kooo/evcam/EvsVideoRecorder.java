@@ -30,7 +30,8 @@ public class EvsVideoRecorder {
     private static final String TAG = "EvsVideoRecorder";
 
     private static final String MIME = MediaFormat.MIMETYPE_VIDEO_AVC;
-    private static final int POOL_SIZE = 3;
+    // 6 个缓冲给 4 路编码留出抖动余量；每路约 2MB，4 路共约 48MB。
+    private static final int POOL_SIZE = 6;
     private static final long MIN_VALID_FILE_SIZE = 1024;
 
     private static final int COLOR_NV12 = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar; // 21
@@ -38,9 +39,9 @@ public class EvsVideoRecorder {
 
     // 画质参数在 applyQualityConfig() 中按设置刷新，下个分段生效。
     private int bitrate = 4_000_000;
-    private int frameRate = 5;
-    private int iFrameIntervalSec = 1;
-    private long minFrameIntervalNs = 200_000_000L;
+    private int frameRate = 10;
+    private int iFrameIntervalSec = 2;
+    private long minFrameIntervalNs = 100_000_000L;
 
     private static class Frame {
         byte[] data;
@@ -63,13 +64,14 @@ public class EvsVideoRecorder {
     private File currentFile;
     private long segmentStartNs;
 
-    private final ArrayBlockingQueue<Frame> queue = new ArrayBlockingQueue<>(2);
+    private final ArrayBlockingQueue<Frame> queue = new ArrayBlockingQueue<>(6);
     private final ArrayBlockingQueue<byte[]> freeBuffers = new ArrayBlockingQueue<>(POOL_SIZE);
     private byte[] nv12;
     private int colorFormat = COLOR_NV12;
     private volatile boolean running;
-    /** 按画质设置丢帧，避免编码器过载。 */
-    private long lastQueuedNs = 0;
+    /** 固定 PTS：把每个编码帧量化到 1/frameRate 的时间槽，消除输入抖动。 */
+    private long lastPtsSlot = -1;
+    private long firstPtsSlot = -1;
 
     public EvsVideoRecorder(Context context, String position, int width, int height) {
         this.context = context.getApplicationContext();
@@ -101,7 +103,8 @@ public class EvsVideoRecorder {
             case AppConfig.EVS_QUALITY_CLEAR:
                 bitrate = 4_000_000;
                 frameRate = 10;
-                iFrameIntervalSec = 1;
+                // GOP 2s：减少关键帧开销，同码率下画面更稳。
+                iFrameIntervalSec = 2;
                 break;
             case AppConfig.EVS_QUALITY_STANDARD:
             default:
@@ -154,9 +157,8 @@ public class EvsVideoRecorder {
      */
     public void pushFrame(byte[] data, int size, long timestampNs) {
         if (!running || data == null || size <= 0) return;
-        // daemon 按 10fps 送，按当前画质设置取帧。
-        if (timestampNs - lastQueuedNs < minFrameIntervalNs) return;
-        lastQueuedNs = timestampNs;
+        // 不再用严格时间阈值丢帧。让 6 个缓冲 + 队列吸收抖动，
+        // PTS 在 encodeFrame 里量化到固定时间槽，保证播放流畅。
         byte[] buf = freeBuffers.poll();
         if (buf == null || buf.length < size) {
             // 编码跟不上，丢帧保读线程。
@@ -230,6 +232,8 @@ public class EvsVideoRecorder {
             trackIndex = -1;
             muxerStarted = false;
             segmentStartNs = System.nanoTime();
+            lastPtsSlot = -1;
+            firstPtsSlot = -1;
 
             AppLog.i(TAG, "segment open " + currentFile.getAbsolutePath()
                     + " fmt=" + colorFormat + " bitrate=" + bitrate
@@ -297,9 +301,21 @@ public class EvsVideoRecorder {
 
     private void encodeFrame(Frame frame) {
         if (encoder == null) return;
+
+        // 固定帧率：把帧时间量化到 1/frameRate 的时间槽。
+        // 10fps 时 PTS = 0, 100ms, 200ms...，不再受 99/101ms 输入抖动影响。
+        long intervalNs = Math.max(1L, 1_000_000_000L / Math.max(1, frameRate));
+        long elapsedNs = frame.timestampNs - segmentStartNs;
+        if (elapsedNs < 0) elapsedNs = 0;
+        long slot = Math.round((double) elapsedNs / intervalNs);
+        if (firstPtsSlot < 0) firstPtsSlot = slot;
+        if (slot <= lastPtsSlot) return; // 同一时间槽的重复帧直接丢
+        lastPtsSlot = slot;
+
         int inputIndex;
         try {
-            inputIndex = encoder.dequeueInputBuffer(0);
+            // 等最多 15ms 拿输入缓冲，避免 4 路编码时无缓冲直接丢帧。
+            inputIndex = encoder.dequeueInputBuffer(15_000);
         } catch (Throwable t) {
             return;
         }
@@ -316,8 +332,8 @@ public class EvsVideoRecorder {
         input.clear();
         input.put(nv12, 0, size);
 
-        long ptsUs = (frame.timestampNs - segmentStartNs) / 1000L;
-        if (ptsUs < 0) ptsUs = 0;
+        long ptsUs = (slot - firstPtsSlot)
+                * (1_000_000L / Math.max(1, frameRate));
         encoder.queueInputBuffer(inputIndex, 0, size, ptsUs, 0);
     }
 
@@ -447,6 +463,13 @@ public class EvsVideoRecorder {
         boolean semiPlanar = colorFormat == COLOR_NV12;
         if (nv12.length < ySize + uvSize * 2) {
             nv12 = new byte[ySize + uvSize * 2];
+        }
+
+        // arm64 上走 NEON 原生转换；加载失败才回退 Java。
+        if (EvsYuvNative.isAvailable()) {
+            int n = EvsYuvNative.yuyvToNv12(
+                    yuyv, size, nv12, width, height, semiPlanar);
+            if (n > 0) return n;
         }
 
         int dstY = 0;

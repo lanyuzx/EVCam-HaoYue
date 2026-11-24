@@ -126,7 +126,7 @@ public class KeepAliveAccessibilityService extends AccessibilityService {
             // 构建通知
             Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
                     .setSmallIcon(android.R.drawable.ic_menu_camera)
-                    .setContentTitle("EVCam")
+                    .setContentTitle("豪越L四眼卫士")
                     .setContentText("保活服务运行中")
                     .setPriority(NotificationCompat.PRIORITY_LOW)
                     .setOngoing(true)

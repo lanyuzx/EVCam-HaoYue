@@ -59,7 +59,7 @@ public class BootReceiver extends BroadcastReceiver {
             // 直接启动前台服务，不检查任何配置
             // 这是保活应用的关键做法：无条件启动
             Intent serviceIntent = new Intent(context, CameraForegroundService.class);
-            serviceIntent.putExtra("title", "EVCam 开机启动");
+            serviceIntent.putExtra("title", "豪越L四眼卫士 开机启动");
             serviceIntent.putExtra("content", "服务正在运行");
             
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -77,9 +77,11 @@ public class BootReceiver extends BroadcastReceiver {
         // 开机时 adbd / su 可能还没就绪，服务内的看门狗会自动重试。
         try {
             AppConfig appConfig = new AppConfig(context);
-            if (appConfig.isEvsAutoRecordOnBoot()) {
+            if (appConfig.isEvsAutoRecordOnBoot() && LicenseManager.isActivated(context)) {
                 EvsRecordingService.start(context);
                 AppLog.d(TAG, "EVS 录制服务启动请求已发送");
+            } else if (!LicenseManager.isActivated(context)) {
+                AppLog.w(TAG, "未激活，跳过开机 EVS 录制");
             }
         } catch (Exception e) {
             AppLog.e(TAG, "启动 EVS 录制服务失败: " + e.getMessage(), e);

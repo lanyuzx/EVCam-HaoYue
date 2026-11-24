@@ -79,7 +79,8 @@ public class SystemMonitorOverlay {
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     Gravity.TOP | Gravity.END);
-            flp.topMargin = (int) (20 * d);
+            // 放在顶部按钮条下方，避免压住拍照/退出按钮
+            flp.topMargin = (int) (84 * d);
             flp.rightMargin = (int) (18 * d);
             lp = flp;
         } else {

@@ -286,6 +286,14 @@ public class MainActivity extends AppCompatActivity {
         instance = this;  // 设置静态实例引用
         AppLog.init(this);
 
+        // 离线授权：未激活时不允许进入主界面，也不启动 EVS/录制。
+        if (!LicenseManager.isActivated(this)) {
+            AppLog.w(TAG, "未激活，跳转授权激活页");
+            startActivity(new Intent(this, LicenseActivity.class));
+            finish();
+            return;
+        }
+
         // 启动即抓取一份设备/权限/Camera2 能力清单：
         // 即使后续摄像头初始化失败或界面卡住，这份日志也已经进入 AppLog。
         com.kooo.evcam.CameraDiagnostics.logEnvironment(this);
@@ -1260,6 +1268,8 @@ public class MainActivity extends AppCompatActivity {
         evsStatusView = new android.widget.TextView(this);
         evsStatusView.setTextSize(13);
         evsStatusView.setTextColor(0xFFFFFFFF);
+        // 限宽，和右上角 CPU 浮层并排放在按钮下方
+        evsStatusView.setMaxWidth((int) (180 * d));
         evsStatusView.setPadding((int) (18 * d), (int) (8 * d),
                 (int) (18 * d), (int) (8 * d));
         evsStatusView.setBackgroundColor(0xAA000000);
@@ -1267,8 +1277,10 @@ public class MainActivity extends AppCompatActivity {
                 new android.widget.FrameLayout.LayoutParams(
                         android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
                         android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-                        android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL);
-        lp.topMargin = (int) (20 * d);
+                        android.view.Gravity.TOP | android.view.Gravity.START);
+        // 放在顶部按钮条下方，左侧；右上角留给 CPU 浮层
+        lp.topMargin = (int) (84 * d);
+        lp.leftMargin = (int) (12 * d);
         // 失败时点状态条可以重新打开授权/诊断弹窗
         evsStatusView.setOnClickListener(v -> {
             boolean failed = evsLastError != null
@@ -1300,11 +1312,30 @@ public class MainActivity extends AppCompatActivity {
                         android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
                         android.view.Gravity.CENTER);
         parent.addView(evsErrorView, elp);
+
+        // 打开设置/回放时 recordingLayout 会 GONE，立即隐藏 EVS 浮层，
+        // 避免诊断提示盖住设置项。
+        recordingLayout.addOnLayoutChangeListener((v, left, top, right, bottom,
+                oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (recordingLayout.getVisibility() != View.VISIBLE) {
+                evsStatusView.setVisibility(View.GONE);
+                if (evsErrorView != null) evsErrorView.setVisibility(View.GONE);
+            } else if (evsRawClient != null) {
+                updateEvsStatus(evsRawClient);
+            }
+        });
         AppLog.i(TAG, "EVS status view created");
     }
 
     private void updateEvsStatus(EvsRawClient client) {
         if (evsStatusView == null || client == null) return;
+        // 设置/回放界面不显示 EVS 浮层，避免盖住设置项
+        if (recordingLayout != null && recordingLayout.getVisibility() != View.VISIBLE) {
+            evsStatusView.setVisibility(View.GONE);
+            if (evsErrorView != null) evsErrorView.setVisibility(View.GONE);
+            return;
+        }
+        evsStatusView.setVisibility(View.VISIBLE);
         String status;
         long last = client.getLastFrameUptime();
         long since = android.os.SystemClock.uptimeMillis() - last;
@@ -1326,8 +1357,11 @@ public class MainActivity extends AppCompatActivity {
         evsStatusView.setText(status);
         if (evsErrorView != null) {
             boolean streaming = status.startsWith("EVS 出流中");
-            evsErrorView.setVisibility(streaming ? View.GONE : View.VISIBLE);
-            if (!streaming) {
+            boolean showError = !streaming
+                    && (recordingLayout == null
+                    || recordingLayout.getVisibility() == View.VISIBLE);
+            evsErrorView.setVisibility(showError ? View.VISIBLE : View.GONE);
+            if (showError) {
                 evsErrorView.setText(status + "\n\n点这里查看原因 / 授权方法");
             }
         }
@@ -1448,7 +1482,8 @@ public class MainActivity extends AppCompatActivity {
         
         View btnRemoteView = findViewById(R.id.btn_remote_view);
         if (btnRemoteView != null) {
-            btnRemoteView.setOnClickListener(v -> showRemoteViewInterface());
+            // 远程查看入口暂时下线
+            btnRemoteView.setVisibility(View.GONE);
         }
         
         View btnSettings = findViewById(R.id.btn_settings);
@@ -2267,18 +2302,6 @@ public class MainActivity extends AppCompatActivity {
             } else if (itemId == R.id.nav_photo_playback) {
                 // 显示图片回看界面
                 showPhotoPlaybackInterface();
-            } else if (itemId == R.id.nav_remote_view) {
-                // 显示钉钉远程界面
-                showRemoteViewInterface();
-            } else if (itemId == R.id.nav_telegram) {
-                // 显示 Telegram 远程界面
-                showTelegramInterface();
-            } else if (itemId == R.id.nav_feishu) {
-                // 显示飞书远程界面
-                showFeishuInterface();
-            } else if (itemId == R.id.nav_heartbeat) {
-                // 显示心跳推图界面
-                showHeartbeatInterface();
             } else if (itemId == R.id.nav_secondary_display) {
                 // 显示补盲选项界面
                 showBlindSpotInterface();
@@ -2287,6 +2310,10 @@ public class MainActivity extends AppCompatActivity {
                 toggleSupervisionMode();
             } else if (itemId == R.id.nav_settings) {
                 showSettingsInterface();
+            } else if (itemId == R.id.nav_license) {
+                Intent licenseIntent = new Intent(this, LicenseActivity.class);
+                licenseIntent.putExtra(LicenseActivity.EXTRA_MANAGE, true);
+                startActivity(licenseIntent);
             } else if (itemId == R.id.nav_camera_diagnostics) {
                 startActivity(new Intent(this, CameraDiagnosticsActivity.class));
             } else if (itemId == R.id.nav_evs_raw_test) {

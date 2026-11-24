@@ -120,7 +120,7 @@ public class SettingsFragment extends Fragment {
     
     
     // 存储清理配置相关
-    private EditText videoStorageLimitEdit;
+    private Spinner videoStorageLimitSpinner;
     private EditText photoStorageLimitEdit;
     private TextView videoUsedSizeText;
     private TextView photoUsedSizeText;
@@ -1989,77 +1989,53 @@ public class SettingsFragment extends Fragment {
      * 初始化存储清理配置
      */
     private void initStorageCleanupConfig(View view) {
-        videoStorageLimitEdit = view.findViewById(R.id.et_video_storage_limit);
+        videoStorageLimitSpinner = view.findViewById(R.id.spinner_video_storage_limit);
         photoStorageLimitEdit = view.findViewById(R.id.et_photo_storage_limit);
         videoUsedSizeText = view.findViewById(R.id.tv_video_used_size);
         photoUsedSizeText = view.findViewById(R.id.tv_photo_used_size);
-        
-        if (videoStorageLimitEdit == null || photoStorageLimitEdit == null || getContext() == null) {
+
+        if (videoStorageLimitSpinner == null || photoStorageLimitEdit == null || getContext() == null) {
             return;
         }
-        
+
         isInitializingStorageCleanup = true;
-        
-        // 加载当前设置
+
+        // 视频上限：固定 5 / 10 / 15 三档，默认 10
+        String[] videoOptions = {"5 GB", "10 GB", "15 GB"};
+        ArrayAdapter<String> videoAdapter = new ArrayAdapter<>(
+                getContext(), android.R.layout.simple_spinner_item, videoOptions);
+        videoAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        videoStorageLimitSpinner.setAdapter(videoAdapter);
         int videoLimit = appConfig.getVideoStorageLimitGb();
+        int videoIndex = videoLimit == 5 ? 0 : (videoLimit == 15 ? 2 : 1);
+        videoStorageLimitSpinner.setSelection(videoIndex, false);
+        videoStorageLimitSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View selectedView,
+                                       int position, long id) {
+                if (isInitializingStorageCleanup) return;
+                int gb = position == 0 ? 5 : (position == 2 ? 15 : 10);
+                appConfig.setVideoStorageLimitGb(gb);
+                AppLog.d("SettingsFragment", "视频存储限制已设置为: " + gb + " GB");
+                notifyStorageCleanupConfigChanged();
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+
         int photoLimit = appConfig.getPhotoStorageLimitGb();
-        
-        // 设置初始值（0显示为空）
-        if (videoLimit > 0) {
-            videoStorageLimitEdit.setText(String.valueOf(videoLimit));
-        } else {
-            videoStorageLimitEdit.setText("");
-        }
-        
         if (photoLimit > 0) {
             photoStorageLimitEdit.setText(String.valueOf(photoLimit));
         } else {
             photoStorageLimitEdit.setText("");
         }
-        
+
         // 更新当前占用大小显示
         updateStorageUsedSizeDisplay();
-        
-        // 添加文本变化监听器 - 视频
-        videoStorageLimitEdit.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            
-            @Override
-            public void afterTextChanged(Editable s) {
-                if (isInitializingStorageCleanup) {
-                    return;
-                }
-                
-                int limit = 0;
-                String text = s.toString().trim();
-                if (!text.isEmpty()) {
-                    try {
-                        limit = Integer.parseInt(text);
-                    } catch (NumberFormatException e) {
-                        // 忽略无效输入
-                    }
-                }
 
-                // v113：视频上限固定最大 10GB，避免占满车机磁盘。
-                if (limit > 10) {
-                    limit = 10;
-                    videoStorageLimitEdit.setText("10");
-                    videoStorageLimitEdit.setSelection(videoStorageLimitEdit.getText().length());
-                }
-
-                appConfig.setVideoStorageLimitGb(limit);
-                AppLog.d("SettingsFragment", "视频存储限制已设置为: " + limit + " GB");
-                
-                // 通知 MainActivity 重启清理任务
-                notifyStorageCleanupConfigChanged();
-            }
-        });
-        
-        // 添加文本变化监听器 - 图片
+        // 图片仍然保留输入框
         photoStorageLimitEdit.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -2092,7 +2068,7 @@ public class SettingsFragment extends Fragment {
         });
         
         // 延迟结束初始化标记
-        videoStorageLimitEdit.post(() -> {
+        photoStorageLimitEdit.post(() -> {
             isInitializingStorageCleanup = false;
         });
     }
@@ -2352,7 +2328,7 @@ public class SettingsFragment extends Fragment {
             displayPath = filePath.replace(internalRoot, "内部存储");
         }
         
-        String message = "EVCam v" + newVersion + " 已下载完成！\n\n" +
+        String message = "豪越L四眼卫士 v" + newVersion + " 已下载完成！\n\n" +
                 "文件位置：\n" + displayPath + "\n\n" +
                 "请选择安装方式：";
         

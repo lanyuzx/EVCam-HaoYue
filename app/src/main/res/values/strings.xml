@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">电车记录仪</string>
+    <string name="app_name">豪越L四眼卫士</string>
     <string name="accessibility_service_description">保活服务：用于提高应用后台运行稳定性，确保远程控制功能正常工作。\n\n同时只读取窗口的包名/类名，用于识别原生 360 / 倒车窗口并暂停 EVS 录制，避免摄像头冲突。\n\n本服务不会读取窗口内容、不会点击或操作界面，也不会收集任何隐私文本，仅用于保持进程活跃和 360 避让。</string>
 </resources>

@@ -5,6 +5,7 @@ plugins {
 android {
     namespace = "com.kooo.evcam"
     compileSdk = 36
+    ndkVersion = "28.2.13676358"
 
     // 签名配置
     // release：普通 APK（走本地 ADB 授权）
@@ -34,11 +35,23 @@ android {
         applicationId = "com.kooo.evcam"
         minSdk = 28
         targetSdk = 36
-        versionCode = 113
-        versionName = "1.7.3-test-11232157"
+        versionCode = 134
+        versionName = "1.7.3-test-11242313"
 
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // 车机是 arm64；原生 YUYV->NV12 只编这个 ABI。
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     buildTypes {

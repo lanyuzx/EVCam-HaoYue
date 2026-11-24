@@ -37,7 +37,7 @@
                 android:id="@+id/nav_header_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="EVCam"
+                android:text="豪越L四眼卫士"
                 android:textColor="@color/nav_header_text"
                 android:textSize="22sp"
                 android:textStyle="bold" />
@@ -47,7 +47,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="电车记录仪"
+                android:text="四路全景记录仪"
                 android:textColor="@color/nav_header_text_secondary"
                 android:textSize="14sp" />
 
@@ -71,7 +71,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:text="作者：@greenteacher46（四十六）"
+            android:text="作者：蓝雨（@909434933）"
             android:textColor="@color/nav_header_text_secondary"
             android:textSize="12sp" />
     </LinearLayout>

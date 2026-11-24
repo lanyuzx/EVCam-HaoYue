@@ -666,7 +666,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:minHeight="40dp"
-                            android:text="银河L6/L7（由抖音@AbuCoder适配）"
+                            android:text="银河L6/L7"
                             android:textColor="@color/text_primary"
                             android:textSize="14sp"
                             android:buttonTint="@color/colorPrimary" />
@@ -930,7 +930,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="EVCam本体和指定Activity在前台时自动隐藏主屏补盲窗口"
+                            android:text="豪越L四眼卫士本体和指定Activity在前台时自动隐藏主屏补盲窗口"
                             android:textColor="@color/text_secondary"
                             android:textSize="14sp"
                             android:layout_marginTop="4dp" />
@@ -1023,92 +1023,6 @@
                     android:text="打开 Logcat 实时调试"
                     android:backgroundTint="@color/button_background"
                     android:textColor="@color/button_text" />
-            </LinearLayout>
-
-            <!-- 版权说明 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:gravity="center_horizontal"
-                android:layout_marginTop="16dp"
-                android:layout_marginBottom="32dp">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="补盲功能由抖音@星星舰见 贡献开发"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="14sp"
-                    android:gravity="center"
-                    android:lineSpacingExtra="4dp" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="银河L6/L7、博越L车型API由抖音@阿卜IT老师 适配"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="14sp"
-                    android:gravity="center"
-                    android:lineSpacingExtra="4dp"
-                    android:layout_marginTop="4dp" />
-
-                <!-- 两个二维码并排 -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center"
-                    android:layout_marginTop="12dp">
-
-                    <!-- 左侧：星星舰见 -->
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical"
-                        android:gravity="center_horizontal">
-
-                        <ImageView
-                            android:id="@+id/img_douyin_qrcode"
-                            android:layout_width="230dp"
-                            android:layout_height="230dp"
-                            android:scaleType="centerInside"
-                            android:contentDescription="抖音二维码" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="抖音@星星舰见"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="13sp"
-                            android:layout_marginTop="4dp" />
-                    </LinearLayout>
-
-                    <!-- 右侧：阿卜IT老师 -->
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical"
-                        android:gravity="center_horizontal">
-
-                        <ImageView
-                            android:id="@+id/img_douyin_qrcode2"
-                            android:layout_width="230dp"
-                            android:layout_height="230dp"
-                            android:scaleType="centerInside"
-                            android:contentDescription="抖音二维码2" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="抖音@阿卜IT老师"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="13sp"
-                            android:layout_marginTop="4dp" />
-                    </LinearLayout>
-                </LinearLayout>
             </LinearLayout>
 
         </LinearLayout>

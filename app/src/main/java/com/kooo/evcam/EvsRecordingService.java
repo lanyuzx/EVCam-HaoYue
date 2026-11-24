@@ -83,6 +83,11 @@ public class EvsRecordingService extends Service {
     private volatile boolean avmResuming = false;
 
     public static void start(Context context) {
+        // 未激活时不允许启动 EVS 录制（开机自启、远程拉起都会被这里拦住）。
+        if (!LicenseManager.isActivated(context)) {
+            AppLog.w(TAG, "未激活，忽略 EVS 录制启动请求");
+            return;
+        }
         Intent intent = new Intent(context, EvsRecordingService.class);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.startForegroundService(intent);
@@ -109,6 +114,13 @@ public class EvsRecordingService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        // 未激活时即使被系统/外部拉起也立即退出，避免无授权录制。
+        if (!LicenseManager.isActivated(this)) {
+            AppLog.w(TAG, "未激活，EVS 录制服务退出");
+            startForegroundInternal();
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -399,7 +411,7 @@ public class EvsRecordingService extends Service {
     private void createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID, "EVS 录制", NotificationManager.IMPORTANCE_LOW);
+                    CHANNEL_ID, "豪越L四眼卫士录制", NotificationManager.IMPORTANCE_LOW);
             notificationManager.createNotificationChannel(channel);
         }
     }
@@ -420,7 +432,7 @@ public class EvsRecordingService extends Service {
                         : PendingIntent.FLAG_UPDATE_CURRENT);
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("EVCam EVS 录制")
+                .setContentTitle("豪越L四眼卫士 EVS 录制中")
                 .setContentText(status)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setOngoing(true)
