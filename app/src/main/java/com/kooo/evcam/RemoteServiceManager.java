@@ -294,6 +294,7 @@ public class RemoteServiceManager {
      * 收到命令后通过 WakeUpHelper 唤醒 MainActivity 执行
      */
     public void startRemoteServicesFromService(Context context) {
+        if (!RemoteFeatures.ENABLED) return;
         AppLog.d(TAG, "从 Service 启动远程服务...");
         
         // 使用 ApplicationContext 避免 Service 生命周期问题

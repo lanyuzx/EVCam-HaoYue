@@ -70,8 +70,9 @@ public class TransparentBootActivity extends Activity {
         // 仅用于日志记录
         DingTalkConfig dingTalkConfig = new DingTalkConfig(this);
         TelegramConfig telegramConfig = new TelegramConfig(this);
-        boolean hasRemoteService = (dingTalkConfig.isConfigured() && dingTalkConfig.isAutoStart()) ||
-                                   (telegramConfig.isConfigured() && telegramConfig.isAutoStart());
+        boolean hasRemoteService = RemoteFeatures.ENABLED && (
+                                   (dingTalkConfig.isConfigured() && dingTalkConfig.isAutoStart()) ||
+                                   (telegramConfig.isConfigured() && telegramConfig.isAutoStart()));
         
         if (hasRemoteService) {
             AppLog.d(TAG, "远程服务已在 CameraForegroundService 中启动，无需启动 MainActivity");

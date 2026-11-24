@@ -88,8 +88,12 @@ public class CameraForegroundService extends Service {
             AppConfig appConfig = new AppConfig(this);
             // 只有开启了开机自启动才启动远程服务和悬浮窗
             if (appConfig.isAutoStartOnBoot()) {
-                AppLog.d(TAG, "开机自启动已开启，从 Service 启动远程服务...");
-                RemoteServiceManager.getInstance().startRemoteServicesFromService(this);
+                if (RemoteFeatures.ENABLED) {
+                    AppLog.d(TAG, "开机自启动已开启，从 Service 启动远程服务...");
+                    RemoteServiceManager.getInstance().startRemoteServicesFromService(this);
+                } else {
+                    AppLog.d(TAG, "远程查看已停用，跳过远程服务启动");
+                }
                 
                 // 启动悬浮窗（如果已启用）
                 if (appConfig.isFloatingWindowEnabled()) {
@@ -244,10 +248,12 @@ public class CameraForegroundService extends Service {
             }
             
             // 检查并启动远程服务（如果未运行）
-            RemoteServiceManager serviceManager = RemoteServiceManager.getInstance();
-            if (!serviceManager.hasAnyServiceRunning()) {
-                AppLog.d(TAG, "远程服务未运行，重新启动...");
-                serviceManager.startRemoteServicesFromService(this);
+            if (RemoteFeatures.ENABLED) {
+                RemoteServiceManager serviceManager = RemoteServiceManager.getInstance();
+                if (!serviceManager.hasAnyServiceRunning()) {
+                    AppLog.d(TAG, "远程服务未运行，重新启动...");
+                    serviceManager.startRemoteServicesFromService(this);
+                }
             }
             
             // 检查并启动 MainActivity（如果启用了自动录制且 Activity 未运行）

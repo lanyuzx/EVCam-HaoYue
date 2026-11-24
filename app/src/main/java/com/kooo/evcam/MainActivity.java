@@ -358,7 +358,7 @@ public class MainActivity extends AppCompatActivity {
 
         // 如果启用了自动启动，启动远程查看服务
         // 【优化】先检查服务是否已在 CameraForegroundService 中启动或正在启动
-        if (dingTalkConfig.isConfigured() && dingTalkConfig.isAutoStart()) {
+        if (RemoteFeatures.ENABLED && dingTalkConfig.isConfigured() && dingTalkConfig.isAutoStart()) {
             if (RemoteServiceManager.getInstance().isDingTalkStartingOrRunning()) {
                 AppLog.d(TAG, "钉钉服务已在运行或正在启动（从 Service 启动），获取已有实例");
                 // 【重要】从 RemoteServiceManager 获取已有的 API 客户端，用于文件上传
@@ -393,7 +393,7 @@ public class MainActivity extends AppCompatActivity {
         }
         
         // 如果启用了 Telegram 自动启动，启动 Telegram 服务
-        if (telegramConfig.isConfigured() && telegramConfig.isAutoStart()) {
+        if (RemoteFeatures.ENABLED && telegramConfig.isConfigured() && telegramConfig.isAutoStart()) {
             if (RemoteServiceManager.getInstance().isTelegramStartingOrRunning()) {
                 AppLog.d(TAG, "Telegram 服务已在运行或正在启动（从 Service 启动），获取已有实例");
                 // 【重要】从 RemoteServiceManager 获取已有的 API 客户端，用于文件上传
@@ -427,7 +427,7 @@ public class MainActivity extends AppCompatActivity {
         }
 
         // 如果启用了飞书自动启动，启动飞书服务
-        if (feishuConfig.isConfigured() && feishuConfig.isAutoStart()) {
+        if (RemoteFeatures.ENABLED && feishuConfig.isConfigured() && feishuConfig.isAutoStart()) {
             if (RemoteServiceManager.getInstance().isFeishuStartingOrRunning()) {
                 AppLog.d(TAG, "飞书服务已在运行或正在启动（从 Service 启动），获取已有实例");
                 feishuApiClient = RemoteServiceManager.getInstance().getFeishuApiClient();
@@ -4593,6 +4593,7 @@ public class MainActivity extends AppCompatActivity {
      * 启动远程查看服务
      */
     public void startDingTalkService() {
+        if (!RemoteFeatures.ENABLED) return;
         if (!dingTalkConfig.isConfigured()) {
             Toast.makeText(this, "请先配置钉钉参数", Toast.LENGTH_SHORT).show();
             return;
@@ -4744,6 +4745,7 @@ public class MainActivity extends AppCompatActivity {
      * 启动 Telegram 远程服务
      */
     public void startTelegramService() {
+        if (!RemoteFeatures.ENABLED) return;
         if (!telegramConfig.isConfigured()) {
             Toast.makeText(this, "请先配置 Telegram Bot Token", Toast.LENGTH_SHORT).show();
             return;
@@ -4904,6 +4906,7 @@ public class MainActivity extends AppCompatActivity {
      * 启动飞书远程服务
      */
     public void startFeishuService() {
+        if (!RemoteFeatures.ENABLED) return;
         if (!feishuConfig.isConfigured()) {
             Toast.makeText(this, "请先配置飞书 App ID 和 App Secret", Toast.LENGTH_SHORT).show();
             return;
@@ -5719,6 +5722,7 @@ public class MainActivity extends AppCompatActivity {
      * 初始化心跳推图管理器
      */
     private void initHeartbeatManager() {
+        if (!RemoteFeatures.ENABLED) return;
         if (heartbeatManager == null) {
             heartbeatManager = new com.kooo.evcam.heartbeat.HeartbeatManager(this);
         }
