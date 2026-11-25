@@ -78,8 +78,7 @@ public class EvsRecordingManager {
         AppLog.i(TAG, "EVS recording stopped");
     }
 
-    private void onRawFrame(int cameraId, byte[] data, int size, int width,
-                            int height, int format, int stride, long timestampNs) {
+    private void onRawFrame(int cameraId, EvsFrame frame) {
         if (!running) return;
         // 首帧初始化 4 个 MediaCodec 很慢，不能占住 socket 读线程，
         // 否则 daemon 的 200ms 发送超时会把客户端踢掉。放到独立线程做。
@@ -96,7 +95,7 @@ public class EvsRecordingManager {
         if (cameraId < 0 || cameraId >= 4) return;
         EvsVideoRecorder recorder = recorders[cameraId];
         if (recorder != null) {
-            recorder.pushFrame(data, size, timestampNs);
+            recorder.pushFrame(frame);
         }
     }
 

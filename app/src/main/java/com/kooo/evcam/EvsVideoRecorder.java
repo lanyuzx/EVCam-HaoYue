@@ -30,8 +30,7 @@ public class EvsVideoRecorder {
     private static final String TAG = "EvsVideoRecorder";
 
     private static final String MIME = MediaFormat.MIMETYPE_VIDEO_AVC;
-    // 6 个缓冲给 4 路编码留出抖动余量；每路约 2MB，4 路共约 48MB。
-    private static final int POOL_SIZE = 6;
+    // 每路队列 6 帧吸收编码抖动；帧缓冲由共享 EvsFramePool 统一管理。
     private static final long MIN_VALID_FILE_SIZE = 1024;
 
     private static final int COLOR_NV12 = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar; // 21
@@ -42,12 +41,6 @@ public class EvsVideoRecorder {
     private int frameRate = 10;
     private int iFrameIntervalSec = 2;
     private long minFrameIntervalNs = 100_000_000L;
-
-    private static class Frame {
-        byte[] data;
-        int size;
-        long timestampNs;
-    }
 
     private final Context context;
     private final String position;
@@ -64,9 +57,11 @@ public class EvsVideoRecorder {
     private File currentFile;
     private long segmentStartNs;
 
-    private final ArrayBlockingQueue<Frame> queue = new ArrayBlockingQueue<>(6);
-    private final ArrayBlockingQueue<byte[]> freeBuffers = new ArrayBlockingQueue<>(POOL_SIZE);
+    private final ArrayBlockingQueue<EvsFrame> queue = new ArrayBlockingQueue<>(6);
     private byte[] nv12;
+    private final MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
+    private volatile long droppedFrames;
+    private volatile long lastDropLogAt;
     private int colorFormat = COLOR_NV12;
     private volatile boolean running;
     /** 固定 PTS：把每个编码帧量化到 1/frameRate 的时间槽，消除输入抖动。 */
@@ -79,9 +74,6 @@ public class EvsVideoRecorder {
         this.width = width;
         this.height = height;
         applyQualityConfig();
-        for (int i = 0; i < POOL_SIZE; i++) {
-            freeBuffers.offer(new byte[width * height * 2]);
-        }
         nv12 = new byte[width * height * 3 / 2];
     }
 
@@ -120,7 +112,7 @@ public class EvsVideoRecorder {
         if (running) return;
         running = true;
         thread = new HandlerThread("EvsRecorder-" + position,
-                Process.THREAD_PRIORITY_BACKGROUND);
+                Process.THREAD_PRIORITY_FOREGROUND);
         thread.start();
         handler = new Handler(thread.getLooper());
         handler.post(() -> openSegment(timestamp));
@@ -149,36 +141,31 @@ public class EvsVideoRecorder {
         }
         handler = null;
         thread = null;
-        queue.clear();
+        clearQueue();
     }
 
     /**
-     * 由 EvsRawClient 的读线程调用；这里只做一次内存拷贝，绝不阻塞读线程。
+     * 由 EvsRawClient 的读线程调用；共享帧池直接入队，不再拷贝。
      */
-    public void pushFrame(byte[] data, int size, long timestampNs) {
-        if (!running || data == null || size <= 0) return;
-        // 不再用严格时间阈值丢帧。让 6 个缓冲 + 队列吸收抖动，
-        // PTS 在 encodeFrame 里量化到固定时间槽，保证播放流畅。
-        byte[] buf = freeBuffers.poll();
-        if (buf == null || buf.length < size) {
-            // 编码跟不上，丢帧保读线程。
-            if (buf != null) freeBuffers.offer(buf);
-            return;
-        }
-        System.arraycopy(data, 0, buf, 0, size);
-        Frame frame = new Frame();
-        frame.data = buf;
-        frame.size = size;
-        frame.timestampNs = timestampNs;
+    public void pushFrame(EvsFrame frame) {
+        if (!running || frame == null) return;
+        // 共享帧池：队列直接持有 frame，不再拷贝 2MB。
+        frame.retain();
         if (!queue.offer(frame)) {
-            freeBuffers.offer(buf);
+            frame.release();
+            droppedFrames++;
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - lastDropLogAt > 10000) {
+                lastDropLogAt = now;
+                AppLog.w(TAG, position + " queue full, dropped=" + droppedFrames);
+            }
         }
     }
 
     private void clearQueue() {
-        Frame frame;
+        EvsFrame frame;
         while ((frame = queue.poll()) != null) {
-            freeBuffers.offer(frame.data);
+            frame.release();
         }
     }
 
@@ -212,6 +199,15 @@ public class EvsVideoRecorder {
             format.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
             format.setInteger(MediaFormat.KEY_FRAME_RATE, frameRate);
             format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iFrameIntervalSec);
+            // 实时录制提示：部分车机编码器会因此降低缓冲和延迟。
+            try {
+                format.setInteger(MediaFormat.KEY_PRIORITY, 0); // realtime
+            } catch (Throwable ignored) {
+            }
+            try {
+                format.setInteger(MediaFormat.KEY_OPERATING_RATE, 30);
+            } catch (Throwable ignored) {
+            }
             applyHighProfileIfSupported(encoder, format);
             // 低光/运动下 VBR 容易把码率压得太低，优先用 CBR 保住画面细节。
             try {
@@ -253,10 +249,13 @@ public class EvsVideoRecorder {
         try {
             drainEncoder(false);
 
-            Frame frame = queue.poll(20, TimeUnit.MILLISECONDS);
+            EvsFrame frame = queue.poll(20, TimeUnit.MILLISECONDS);
             if (frame != null) {
-                encodeFrame(frame);
-                freeBuffers.offer(frame.data);
+                try {
+                    encodeFrame(frame);
+                } finally {
+                    frame.release();
+                }
             }
 
             drainEncoder(false);
@@ -299,7 +298,7 @@ public class EvsVideoRecorder {
         }
     }
 
-    private void encodeFrame(Frame frame) {
+    private void encodeFrame(EvsFrame frame) {
         if (encoder == null) return;
 
         // 固定帧率：把帧时间量化到 1/frameRate 的时间槽。
@@ -339,12 +338,11 @@ public class EvsVideoRecorder {
 
     private void drainEncoder(boolean endOfStream) {
         if (encoder == null) return;
-        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         int guard = 0;
         while (guard++ < 64) {
             int outIndex;
             try {
-                outIndex = encoder.dequeueOutputBuffer(info, 0);
+                outIndex = encoder.dequeueOutputBuffer(bufferInfo, 0);
             } catch (Throwable t) {
                 return;
             }
@@ -362,18 +360,18 @@ public class EvsVideoRecorder {
             if (outIndex < 0) continue;
 
             ByteBuffer out = encoder.getOutputBuffer(outIndex);
-            if (out != null && info.size > 0) {
-                if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
-                    info.size = 0;
+            if (out != null && bufferInfo.size > 0) {
+                if ((bufferInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                    bufferInfo.size = 0;
                 }
-                if (info.size > 0 && muxerStarted && trackIndex >= 0) {
-                    out.position(info.offset);
-                    out.limit(info.offset + info.size);
-                    muxer.writeSampleData(trackIndex, out, info);
+                if (bufferInfo.size > 0 && muxerStarted && trackIndex >= 0) {
+                    out.position(bufferInfo.offset);
+                    out.limit(bufferInfo.offset + bufferInfo.size);
+                    muxer.writeSampleData(trackIndex, out, bufferInfo);
                 }
             }
             encoder.releaseOutputBuffer(outIndex, false);
-            if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+            if ((bufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                 return;
             }
         }

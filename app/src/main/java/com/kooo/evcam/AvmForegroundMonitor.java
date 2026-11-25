@@ -129,6 +129,11 @@ public final class AvmForegroundMonitor {
 
     private static long lastActiveLogAt = 0;
 
+    // 缓存 SystemProperties.get 反射，避免每 100ms 重新 Class.forName/getMethod。
+    private static volatile Method sPropGetMethod;
+    private static volatile boolean sPropGetInitialized;
+    private static final Object sPropGetLock = new Object();
+
     private static void logActive(String reason) {
         long now = SystemClock.uptimeMillis();
         if (now - lastActiveLogAt < 2000) return;
@@ -178,8 +183,8 @@ public final class AvmForegroundMonitor {
      */
     private static Boolean readAvmProperty() {
         try {
-            Class<?> sp = Class.forName("android.os.SystemProperties");
-            Method get = sp.getMethod("get", String.class, String.class);
+            Method get = getSystemPropertiesGetMethod();
+            if (get == null) return null;
             String value = (String) get.invoke(null, "VIDEO_REQUEST_AVM", "0");
             if (value == null) return null;
             value = value.trim();
@@ -191,6 +196,23 @@ public final class AvmForegroundMonitor {
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    private static Method getSystemPropertiesGetMethod() {
+        if (!sPropGetInitialized) {
+            synchronized (sPropGetLock) {
+                if (!sPropGetInitialized) {
+                    try {
+                        Class<?> sp = Class.forName("android.os.SystemProperties");
+                        sPropGetMethod = sp.getMethod("get", String.class, String.class);
+                    } catch (Throwable ignored) {
+                        sPropGetMethod = null;
+                    }
+                    sPropGetInitialized = true;
+                }
+            }
+        }
+        return sPropGetMethod;
     }
 
     private static Boolean isAvmTopTask(Context context) {

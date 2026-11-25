@@ -37,10 +37,9 @@ public class EvsRawClient {
         default void onConnectionChanged(boolean connected) {}
     }
 
-    /** 录制用：每帧原始数据回调，回调线程内必须立即拷贝，data 会被复用。 */
+    /** 录制用：每帧原始数据回调；frame 已 retain，消费完必须 release。 */
     public interface RawListener {
-        void onRawFrame(int cameraId, byte[] data, int size, int width,
-                        int height, int format, int stride, long timestampNs);
+        void onRawFrame(int cameraId, EvsFrame frame);
     }
 
     private static final String TAG = "EvsRawClient";
@@ -70,11 +69,11 @@ public class EvsRawClient {
     private volatile long lastFrameUptime;
     private volatile long connectedAtUptime;
 
-    /** 每机位一块待转换缓冲：读线程填，转换线程消费（避免读线程被转换阻塞）。 */
+    /** 每机位一块待转换帧：读线程 retain，转换线程 release。 */
     private final Object[] frameLocks = new Object[4];
-    private final byte[][] pendingBuf = new byte[4][];
-    private final int[][] pendingMeta = new int[4][];   // w,h,fmt,stride
+    private final EvsFrame[] pendingFrames = new EvsFrame[4];
     private final boolean[] pendingValid = new boolean[4];
+    private final EvsFramePool framePool = new EvsFramePool();
     private byte[] scratch = new byte[0];
     private volatile boolean converterRunning;
 
@@ -158,6 +157,10 @@ public class EvsRawClient {
         if (t != null) t.interrupt();
         for (int i = 0; i < 4; i++) {
             synchronized (frameLocks[i]) {
+                if (pendingFrames[i] != null) {
+                    pendingFrames[i].release();
+                    pendingFrames[i] = null;
+                }
                 pendingValid[i] = false;
                 frameLocks[i].notifyAll();
             }
@@ -165,6 +168,9 @@ public class EvsRawClient {
     }
 
     private void connectLoop() {
+        // socket 读线程优先于预览转换，避免 daemon 发送超时。
+        android.os.Process.setThreadPriority(
+                android.os.Process.THREAD_PRIORITY_DISPLAY);
         while (running) {
             LocalSocket local = null;
             try {
@@ -202,15 +208,28 @@ public class EvsRawClient {
                     if (size < 0 || size > MAX_FRAME_BYTES) {
                         throw new IOException("bad frame size " + size);
                     }
-                    byte[] data = null;
                     if (size > 0) {
-                        if (scratch.length < size) scratch = new byte[size];
-                        dis.readFully(scratch, 0, size);
-                        data = scratch;
-                    }
-                    if (data != null) {
-                        handleFrame(cameraId, width, height, format, stride,
-                                data, size, timestampNs);
+                        EvsFrame frame = framePool.obtain(size);
+                        if (frame != null) {
+                            boolean handedOff = false;
+                            try {
+                                dis.readFully(frame.data, 0, size);
+                                frame.size = size;
+                                frame.width = width;
+                                frame.height = height;
+                                frame.format = format;
+                                frame.stride = stride;
+                                frame.timestampNs = timestampNs;
+                                handedOff = true;
+                                handleFrame(cameraId, frame);
+                            } finally {
+                                if (!handedOff) frame.release();
+                            }
+                        } else {
+                            // 帧池耗尽：仍然把 socket 数据读掉，避免 daemon 阻塞。
+                            if (scratch.length < size) scratch = new byte[size];
+                            dis.readFully(scratch, 0, size);
+                        }
                     }
                 }
             } catch (EOFException eof) {
@@ -231,8 +250,7 @@ public class EvsRawClient {
         }
     }
 
-    private void handleFrame(int cameraId, int width, int height, int format,
-                             int stride, byte[] data, int size, long timestampNs) {
+    private void handleFrame(int cameraId, EvsFrame frame) {
         frameCounts[cameraId]++;
         long now = SystemClock.uptimeMillis();
         lastFrameUptime = now;
@@ -243,62 +261,58 @@ public class EvsRawClient {
                     + frameCounts[3]);
         }
 
-        // 录制回调必须先于预览节流，且调用方要在回调内立刻拷贝。
-        RawListener rl = rawListener;
-        if (rl != null) {
-            rl.onRawFrame(cameraId, data, size, width, height, format, stride,
-                    timestampNs);
-        }
-
-        // 没有预览订阅者时，只录制，不拷贝/转换。
-        if (!previewEnabled) return;
-        if (previewListener == null) return;
-
-        // 只在「该机位没有待转换帧」且到达预览节流间隔时才拷贝，
-        // 读线程绝不等待转换（否则 hook 发送会超时断链 → 画面像截图）。
-        if (now - lastPreviewAt[cameraId] < PREVIEW_INTERVAL_MS) return;
-        synchronized (frameLocks[cameraId]) {
-            if (pendingValid[cameraId]) return;
-            byte[] buf = pendingBuf[cameraId];
-            if (buf == null || buf.length < size) {
-                buf = new byte[size];
-                pendingBuf[cameraId] = buf;
+        try {
+            // 录制回调 retain 自己的引用；读线程最后统一 release。
+            RawListener rl = rawListener;
+            if (rl != null) {
+                rl.onRawFrame(cameraId, frame);
             }
-            if (pendingMeta[cameraId] == null) {
-                pendingMeta[cameraId] = new int[5];
+
+            // 没有预览订阅者时，只录制，不转换。
+            if (!previewEnabled) return;
+            if (previewListener == null) return;
+
+            // 只在「该机位没有待转换帧」且到达预览节流间隔时才 retain。
+            if (now - lastPreviewAt[cameraId] < PREVIEW_INTERVAL_MS) return;
+            synchronized (frameLocks[cameraId]) {
+                if (pendingValid[cameraId]) return;
+                frame.retain();
+                pendingFrames[cameraId] = frame;
+                pendingValid[cameraId] = true;
+                lastPreviewAt[cameraId] = now;
+                frameLocks[cameraId].notifyAll();
             }
-            System.arraycopy(data, 0, buf, 0, size);
-            int[] meta = pendingMeta[cameraId];
-            meta[0] = width;
-            meta[1] = height;
-            meta[2] = format;
-            meta[3] = stride;
-            meta[4] = size;
-            pendingValid[cameraId] = true;
-            lastPreviewAt[cameraId] = now;
-            frameLocks[cameraId].notifyAll();
+        } finally {
+            frame.release();
         }
     }
 
     /** 独立转换线程：逐个机位把最新待转换帧做成 Bitmap 回调。 */
     private void convertLoop() {
+        // 预览是“可丢”的，低优先级，让位给录制和 socket 读。
+        android.os.Process.setThreadPriority(
+                android.os.Process.THREAD_PRIORITY_BACKGROUND);
         while (running) {
             boolean didWork = false;
             for (int cam = 0; cam < 4; cam++) {
-                byte[] buf;
-                int[] meta;
+                EvsFrame frame;
                 synchronized (frameLocks[cam]) {
                     if (!pendingValid[cam]) continue;
-                    buf = pendingBuf[cam];
-                    meta = pendingMeta[cam];
+                    frame = pendingFrames[cam];
+                    pendingFrames[cam] = null;
                     pendingValid[cam] = false;
                 }
                 didWork = true;
-                long convertStart = System.nanoTime();
-                Bitmap bitmap = convertToBitmap(cam, meta[0], meta[1], meta[2],
-                        meta[3], buf, meta[4]);
-                previewConvertNanos += System.nanoTime() - convertStart;
-                previewFrames++;
+                Bitmap bitmap = null;
+                try {
+                    long convertStart = System.nanoTime();
+                    bitmap = convertToBitmap(cam, frame.width, frame.height,
+                            frame.format, frame.stride, frame.data, frame.size);
+                    previewConvertNanos += System.nanoTime() - convertStart;
+                    previewFrames++;
+                } finally {
+                    frame.release();
+                }
                 Listener sink = previewListener;
                 if (bitmap != null && sink != null) {
                     sink.onFrame(cam, bitmap);
