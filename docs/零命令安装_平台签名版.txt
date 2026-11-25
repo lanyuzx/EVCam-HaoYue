@@ -1,0 +1,98 @@
+EVCam 零命令安装（平台签名版）
+
+适用：VX11_A3 / 豪越 L，test-keys 车机，平台签名为 AOSP 公共 platform 证书。
+安装包：EVCam-evsrec-v1.7.3-platform-20261124-v141-release.apk
+版本号：versionCode 142
+SHA-256：a880b370681af5790a2885c6cf6fd505b5c226694c2d896d9f11e72ad961cd34
+签名证书 SHA-256：c8a2e9bc...（与车机平台签名一致）
+
+
+一、这个版本有什么不同
+
+1. 普通版：安装后需要在应用管家/甲壳虫终端执行一次
+   su 0 sh /sdcard/evcam_setup.sh
+   用来授权 App 的 ADB key。
+
+2. 平台签名版：App 与系统 shell 共享 uid（android.uid.shell），
+   进程本身就在 shell 组里，可以直接执行 su。
+   因此不需要 ADB key、不需要 5555 端口、不需要终端命令。
+   车主只需要：装 APK -> 打开 App。
+
+
+二、安装前准备
+
+1. 把 EVCam-evsrec-v1.7.3-platform-20261124-v141-release.apk 拷到 U 盘。
+2. U 盘插到车机。
+3. 车机上确认有应用管家。
+
+
+三、安装步骤
+
+1. 打开应用管家，先卸载旧的 EVCam。
+   注意：平台版和普通版签名不同，不能覆盖安装，必须先卸载。
+   /sdcard/DCIM 里的录像不会被卸载。
+
+2. 在应用管家里找到 U 盘中的
+   EVCam-evsrec-v1.7.3-platform-20261124-v141-release.apk
+   点安装。
+
+3. 回桌面打开 EVCam。
+   第一次会进入“应用激活”页。
+
+   3.1 点“复制安装码”，把安装码发给作者。
+   3.2 作者返回 6 位数字后，用数字键盘输入，再点“激活”。
+   3.3 显示“激活成功”会自动进入主界面。
+   3.4 如果弹出存储/文件权限，全部允许。
+   3.5 需要长授权码时，点“使用长授权码（旧版）”切换。
+
+4. 等 10 到 20 秒，顶部出现：
+   EVS 出流中  帧=...
+   说明已经直接通过 su 启动 daemon，不需要任何 ADB 授权。
+
+5. 按 Home 退到后台，通知栏出现：
+   EVCam EVS 录制
+   文件继续写入 /sdcard/DCIM/EVCam_Video/。
+
+
+四、验证（可选，有电脑时）
+
+adb shell dumpsys package com.kooo.evcam | grep userId
+期望：userId=2000
+
+adb logcat -s EvsCaptureStarter | grep "direct su"
+期望：direct su available=true
+
+
+五、以后怎么用
+
+这台车以后只需要打开 EVCam。
+不需要终端命令，不需要 ADB，不需要重启授权。
+推到后台也会继续录。
+
+
+六、常见问题
+
+1. 安装失败：INSTALL_FAILED_SHARED_USER_INCOMPATIBLE
+   说明车机平台签名不是 AOSP 公共 platform 证书，
+   或者没有先卸载旧 EVCam。先卸载旧版再试；
+   仍失败则改用普通版 + 短命令。
+
+2. 安装失败：签名冲突
+   先卸载旧 EVCam，再装平台版。
+
+3. 打开后提示 EVS 启动失败
+   看 logcat：
+   adb logcat -s EvsCaptureStarter EvsCameraDaemon
+   如果 direct su available=false，说明 App 没有拿到 shell uid，
+   检查是否真的安装的是 platform 版。
+
+4. 想换回普通版
+   先卸载平台版，再装普通版，然后重新执行一次：
+   su 0 sh /sdcard/evcam_setup.sh
+
+
+七、安全提醒
+
+平台版运行在 shell uid，权限比普通 App 大。
+只建议安装在自己的车或信任的车队。
+车辆转手或不用时，卸载 App 即可。

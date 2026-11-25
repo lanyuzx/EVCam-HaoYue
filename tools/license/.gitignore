@@ -1,0 +1,3 @@
+# 私钥只留在作者电脑，不要提交
+license_private.pem
+*.lic
