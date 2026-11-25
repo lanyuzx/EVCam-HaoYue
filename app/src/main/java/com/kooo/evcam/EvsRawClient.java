@@ -48,17 +48,25 @@ public class EvsRawClient {
     private static final int HEADER_SIZE = 40;
     private static final int MAGIC = 0x45564331;
     private static final int MAX_FRAME_BYTES = 64 * 1024 * 1024;
-    /** 预览限频：每机位 3fps，转换不占满 CPU（录制仍按 daemon 帧率）。 */
-    private static final long PREVIEW_INTERVAL_MS = 333;
+    /**
+     * 预览限频：daemon 是 10fps，这里每帧都取。
+     * 用 90ms 而不是 100ms，避免 daemon 的 99ms 抖动误丢一帧变成 5fps。
+     */
+    private static final long PREVIEW_INTERVAL_MS = 90;
     private static final long RETRY_DELAY_MS = 2000;
 
     private final Listener listener;
     /** 只录制时关闭预览拷贝/转换，省 CPU 和 GC（后台 24 小时很关键）。 */
     private final boolean previewEnabled;
     private volatile RawListener rawListener;
+    /** 动态预览订阅：Activity 可见时才转换，暂停时置空。 */
+    private volatile Listener previewListener;
     private final long[] lastPreviewAt = new long[4];
     private final int[] frameCounts = new int[4];
     private volatile long lastLogAt;
+    private volatile long previewFrames;
+    private volatile long previewConvertNanos;
+    private volatile long previewLogAt;
     private volatile long lastFrameUptime;
     private volatile long connectedAtUptime;
 
@@ -73,6 +81,7 @@ public class EvsRawClient {
     // 预览复用缓冲：避免每帧 new int[] / Bitmap 造成 GC 抖动。
     // 每个机位双缓冲，UI 显示一块时转换线程写另一块。
     private final int[][] previewPixels = new int[4][];
+    private final byte[][] preview565 = new byte[4][];
     private final Bitmap[][] previewBitmaps = new Bitmap[4][2];
     private final int[] previewToggle = new int[4];
 
@@ -116,6 +125,14 @@ public class EvsRawClient {
 
     public void setRawListener(RawListener listener) {
         this.rawListener = listener;
+    }
+
+    /** 动态订阅预览帧；传 null 表示 Activity 已暂停，停止拷贝/转换。 */
+    public void setPreviewListener(Listener listener) {
+        this.previewListener = listener;
+        if (listener != null) {
+            listener.onConnectionChanged(connected);
+        }
     }
 
     public synchronized void start() {
@@ -233,8 +250,9 @@ public class EvsRawClient {
                     timestampNs);
         }
 
-        // 只录制模式：不需要预览帧，直接跳过拷贝和转换。
+        // 没有预览订阅者时，只录制，不拷贝/转换。
         if (!previewEnabled) return;
+        if (previewListener == null) return;
 
         // 只在「该机位没有待转换帧」且到达预览节流间隔时才拷贝，
         // 读线程绝不等待转换（否则 hook 发送会超时断链 → 画面像截图）。
@@ -247,7 +265,7 @@ public class EvsRawClient {
                 pendingBuf[cameraId] = buf;
             }
             if (pendingMeta[cameraId] == null) {
-                pendingMeta[cameraId] = new int[4];
+                pendingMeta[cameraId] = new int[5];
             }
             System.arraycopy(data, 0, buf, 0, size);
             int[] meta = pendingMeta[cameraId];
@@ -255,6 +273,7 @@ public class EvsRawClient {
             meta[1] = height;
             meta[2] = format;
             meta[3] = stride;
+            meta[4] = size;
             pendingValid[cameraId] = true;
             lastPreviewAt[cameraId] = now;
             frameLocks[cameraId].notifyAll();
@@ -275,10 +294,22 @@ public class EvsRawClient {
                     pendingValid[cam] = false;
                 }
                 didWork = true;
+                long convertStart = System.nanoTime();
                 Bitmap bitmap = convertToBitmap(cam, meta[0], meta[1], meta[2],
-                        meta[3], buf);
-                if (bitmap != null && listener != null) {
-                    listener.onFrame(cam, bitmap);
+                        meta[3], buf, meta[4]);
+                previewConvertNanos += System.nanoTime() - convertStart;
+                previewFrames++;
+                Listener sink = previewListener;
+                if (bitmap != null && sink != null) {
+                    sink.onFrame(cam, bitmap);
+                }
+                long now = SystemClock.uptimeMillis();
+                if (now - previewLogAt >= 10000) {
+                    previewLogAt = now;
+                    AppLog.i(TAG, "preview frames=" + previewFrames
+                            + " avgConvert=" + (previewFrames == 0 ? 0
+                            : previewConvertNanos / 1_000_000L / previewFrames)
+                            + "ms");
                 }
             }
             if (!didWork) {
@@ -296,6 +327,8 @@ public class EvsRawClient {
         connected = value;
         if (value) connectedAtUptime = SystemClock.uptimeMillis();
         if (listener != null) listener.onConnectionChanged(value);
+        Listener pl = previewListener;
+        if (pl != null) pl.onConnectionChanged(value);
     }
 
     private void closeSocket() {
@@ -312,11 +345,11 @@ public class EvsRawClient {
     // ---------------- YUYV / RGBA 转 Bitmap ----------------
 
     private Bitmap convertToBitmap(int cameraId, int width, int height, int format,
-                                   int stride, byte[] data) {
+                                   int stride, byte[] data, int dataSize) {
         try {
             if (width <= 0 || height <= 0) return null;
             if (format == 0x56595559) {           // 'YUYV'
-                return yuyvToBitmap(cameraId, width, height, stride, data);
+                return yuyvToBitmap(cameraId, width, height, stride, data, dataSize);
             }
             if (format == 0x34325241 || format == 0x34325258) { // RGBA/RGBX
                 return rgbaToBitmap(width, height, stride, data);
@@ -330,9 +363,8 @@ public class EvsRawClient {
     }
 
     private Bitmap yuyvToBitmap(int cam, int width, int height, int stride,
-                                byte[] data) {
-        // 预览格子里只有很小的显示区域，直接隔行隔列采样到 1/4 分辨率：
-        // Bitmap 内存和转换 CPU 都降到 1/4，减少车机在 360 启动时的压力。
+                                byte[] data, int dataSize) {
+        // 预览格子不大，采样到 1/4 像素数：先降 CPU，再交给 RGB_565 显示。
         final int step = 2;
         int outW = Math.max(1, width / step);
         int outH = Math.max(1, height / step);
@@ -343,26 +375,64 @@ public class EvsRawClient {
             previewPixels[cam] = pixels;
         }
         int rowBytes = stride > 0 ? stride : width * 2;
-        for (int oy = 0; oy < outH; oy++) {
-            int y = oy * step;
-            int row = y * rowBytes;
-            int p = oy * outW;
-            for (int ox = 0; ox < outW; ox++) {
-                int x = ox * step;
-                int o = row + x * 2;
-                if (o + 3 >= data.length) break;
-                int y0 = data[o] & 0xff;
-                int u = (data[o + 1] & 0xff) - 128;
-                int v = (data[o + 3] & 0xff) - 128;
-                pixels[p + ox] = yuvToArgb(y0, u, v);
+
+        // 优先走 RGB565 原生路径：直接 copyPixelsFromBuffer，省掉 int[] + setPixels。
+        if (EvsYuvNative.isAvailable()) {
+            int bytes = size * 2;
+            byte[] packed = preview565[cam];
+            if (packed == null || packed.length < bytes) {
+                packed = new byte[bytes];
+                preview565[cam] = packed;
+            }
+            int written = EvsYuvNative.yuyvToRgb565(data, dataSize, packed,
+                    width, height, rowBytes, step);
+            if (written == size) {
+                int idx565 = previewToggle[cam];
+                Bitmap bmp565 = previewBitmaps[cam][idx565];
+                if (bmp565 == null || bmp565.getWidth() != outW
+                        || bmp565.getHeight() != outH
+                        || bmp565.getConfig() != Bitmap.Config.RGB_565) {
+                    bmp565 = Bitmap.createBitmap(outW, outH, Bitmap.Config.RGB_565);
+                    previewBitmaps[cam][idx565] = bmp565;
+                }
+                bmp565.copyPixelsFromBuffer(
+                        java.nio.ByteBuffer.wrap(packed, 0, bytes));
+                previewToggle[cam] = 1 - idx565;
+                return bmp565;
+            }
+        }
+
+        boolean converted = false;
+        if (EvsYuvNative.isAvailable()) {
+            int written = EvsYuvNative.yuyvToArgb(data, dataSize, pixels,
+                    width, height, rowBytes, step);
+            converted = written == size;
+        }
+
+        if (!converted) {
+            // Native 不可用/失败时回退 Java，保证预览不黑屏。
+            for (int oy = 0; oy < outH; oy++) {
+                int y = oy * step;
+                int row = y * rowBytes;
+                int p = oy * outW;
+                for (int ox = 0; ox < outW; ox++) {
+                    int x = ox * step;
+                    int o = row + x * 2;
+                    if (o + 3 >= dataSize) break;
+                    int y0 = data[o] & 0xff;
+                    int u = (data[o + 1] & 0xff) - 128;
+                    int v = (data[o + 3] & 0xff) - 128;
+                    pixels[p + ox] = yuvToArgb(y0, u, v);
+                }
             }
         }
 
         // 双缓冲复用 Bitmap，避免每帧 new Bitmap / int[] 引起 GC 抖动。
         int idx = previewToggle[cam];
         Bitmap bmp = previewBitmaps[cam][idx];
-        if (bmp == null || bmp.getWidth() != outW || bmp.getHeight() != outH) {
-            bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
+        if (bmp == null || bmp.getWidth() != outW || bmp.getHeight() != outH
+                || bmp.getConfig() != Bitmap.Config.RGB_565) {
+            bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.RGB_565);
             previewBitmaps[cam][idx] = bmp;
         }
         bmp.setPixels(pixels, 0, outW, 0, 0, outW, outH);

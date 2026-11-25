@@ -95,7 +95,10 @@ public class MainActivity extends AppCompatActivity {
     private FisheyeCorrectionFloatingWindow fisheyeCorrectionFloatingWindow;
 
     /** 原始四路 EVS 实时预览（叠加在现有四路格子之上）。 */
-    private EvsRawClient evsRawClient;
+    private boolean evsPreviewSubscribed = false;
+    /** 每路只保留最新预览帧，避免 UI 线程排队。 */
+    private java.util.concurrent.atomic.AtomicReference<Bitmap>[] evsPendingBitmaps;
+    private java.util.concurrent.atomic.AtomicBoolean[] evsPreviewScheduled;
     private boolean nativeAvmRequested = false;
     private boolean evsAutoStartAttempted = false;
     private boolean evsSetupDialogShown = false;
@@ -112,14 +115,13 @@ public class MainActivity extends AppCompatActivity {
             new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable evsKeepAliveRunnable = new Runnable() {
         @Override public void run() {
-            EvsRawClient client = evsRawClient;
-            if (client != null) {
+            if (evsPreviewSubscribed) {
                 long since = android.os.SystemClock.uptimeMillis()
-                        - client.getLastFrameUptime();
-                if (client.isConnected() && since > 3000) {
+                        - EvsRecordingService.getEvsLastFrameUptime();
+                if (EvsRecordingService.isEvsConnected() && since > 3000) {
                     AppLog.w(TAG, "EVS no frame for " + since + "ms");
                 }
-                updateEvsStatus(client);
+                updateEvsStatus();
                 // 同步录制按钮状态（通知栏停止录制时也能反映到界面）
                 if (isEvsMode()) {
                     boolean running = EvsRecordingService.isRunning();
@@ -161,7 +163,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean isEvsMode() {
         if (android.os.Process.myUid() == 2000) return true;
         if (appConfig != null && appConfig.isEvsModeEnabled()) return true;
-        return evsRawClient != null || EvsRecordingService.isRunning();
+        return evsPreviewSubscribed || EvsRecordingService.isRunning();
     }
     private ImageAdjustManager imageAdjustManager;  // 亮度/降噪调节管理器
     private ImageAdjustFloatingWindow imageAdjustFloatingWindow;  // 亮度/降噪调节悬浮窗
@@ -1043,11 +1045,20 @@ public class MainActivity extends AppCompatActivity {
      * EVS 帧到达时覆盖显示；无 hook 时保持透明，不影响原功能。
      */
     private void setupEvsRawPreview() {
-        if (evsRawClient != null) return;
+        if (evsPreviewSubscribed) return;
         if (textureFront == null && textureBack == null
                 && textureLeft == null && textureRight == null) {
             return;
         }
+        if (evsPendingBitmaps == null) {
+            evsPendingBitmaps = new java.util.concurrent.atomic.AtomicReference[4];
+            evsPreviewScheduled = new java.util.concurrent.atomic.AtomicBoolean[4];
+            for (int i = 0; i < 4; i++) {
+                evsPendingBitmaps[i] = new java.util.concurrent.atomic.AtomicReference<>();
+                evsPreviewScheduled[i] = new java.util.concurrent.atomic.AtomicBoolean(false);
+            }
+        }
+
         // EVS 通道到 EVCam 格子的映射（2026-11-14 实车：1=右 2=左，
         // 0/3 前后与旧记录相反，所以 0=后 3=前）
         AutoFitTextureView[] textures = {
@@ -1059,17 +1070,26 @@ public class MainActivity extends AppCompatActivity {
             android.view.ViewParent parent = tv.getParent();
             if (!(parent instanceof android.view.ViewGroup)) continue;
             android.view.ViewGroup group = (android.view.ViewGroup) parent;
-            ImageView overlay = new ImageView(this);
-            overlay.setLayoutParams(new android.view.ViewGroup.LayoutParams(
-                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                    android.view.ViewGroup.LayoutParams.MATCH_PARENT));
-            overlay.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            overlay.setVisibility(View.GONE);
-            group.addView(overlay);
-            evsOverlays[cam] = overlay;
+            ImageView overlay = evsOverlays[cam];
+            if (overlay == null) {
+                overlay = new ImageView(this);
+                overlay.setLayoutParams(new android.view.ViewGroup.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+                overlay.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                overlay.setVisibility(View.GONE);
+                evsOverlays[cam] = overlay;
+            }
+            if (overlay.getParent() != group) {
+                android.view.ViewParent oldParent = overlay.getParent();
+                if (oldParent instanceof android.view.ViewGroup) {
+                    ((android.view.ViewGroup) oldParent).removeView(overlay);
+                }
+                group.addView(overlay);
+            }
         }
 
-        evsRawClient = new EvsRawClient(new EvsRawClient.Listener() {
+        EvsRawClient.Listener listener = new EvsRawClient.Listener() {
             @Override public void onFrame(int cameraId, Bitmap bitmap) {
                 // 收到 EVS 帧后记住本车走 EVS，下次启动不再打开 Camera2。
                 if (!evsModePersisted) {
@@ -1078,11 +1098,21 @@ public class MainActivity extends AppCompatActivity {
                         appConfig.setEvsModeEnabled(true);
                     }
                 }
-                ImageView view = cameraId >= 0 && cameraId < 4
-                        ? evsOverlays[cameraId] : null;
+                if (cameraId < 0 || cameraId > 3) return;
+                ImageView view = evsOverlays[cameraId];
                 if (view == null) return;
+
+                // 只保留最新一帧：UI 忙的时候丢掉旧帧，不再排队。
+                evsPendingBitmaps[cameraId].set(bitmap);
+                if (!evsPreviewScheduled[cameraId].compareAndSet(false, true)) {
+                    return;
+                }
+                final int cam = cameraId;
                 view.post(() -> {
-                    view.setImageBitmap(bitmap);
+                    evsPreviewScheduled[cam].set(false);
+                    Bitmap latest = evsPendingBitmaps[cam].getAndSet(null);
+                    if (latest == null) return;
+                    view.setImageBitmap(latest);
                     view.invalidate();
                     if (view.getVisibility() != View.VISIBLE) {
                         view.setVisibility(View.VISIBLE);
@@ -1094,7 +1124,7 @@ public class MainActivity extends AppCompatActivity {
                 AppLog.i(TAG, "EVS raw stream connected=" + connected);
                 if (connected) evsLastError = null;
                 if (evsStatusView != null) {
-                    evsStatusView.post(() -> updateEvsStatus(evsRawClient));
+                    evsStatusView.post(() -> updateEvsStatus());
                 }
                 if (!connected) {
                     for (ImageView overlay : evsOverlays) {
@@ -1103,9 +1133,11 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
             }
-        });
-        evsRawClient.start();
-        // 录制由前台服务负责；Activity 只保留预览连接。
+        };
+
+        // 方案 C：不再新建第二路 EVS 客户端，直接订阅录制 Service 的唯一客户端。
+        EvsRecordingService.setPreviewListener(listener);
+        evsPreviewSubscribed = true;
         EvsRecordingService.start(this);
         isRecording = true;
         startBlinkAnimation();
@@ -1114,7 +1146,7 @@ public class MainActivity extends AppCompatActivity {
         evsKeepAliveHandler.postDelayed(evsKeepAliveRunnable, 1500);
         // 直接 EVS 客户端由 EvsCaptureStarter 启动，不再请求原生 360。
         tryAutoStartEvsCapture();
-        AppLog.i(TAG, "EVS raw preview attached, recording auto-started");
+        AppLog.i(TAG, "EVS raw preview subscribed to service client");
     }
 
     /**
@@ -1129,8 +1161,7 @@ public class MainActivity extends AppCompatActivity {
                 Thread.sleep(2500);
             } catch (InterruptedException ignored) {
             }
-            EvsRawClient client = evsRawClient;
-            if (client == null || client.isConnected()) {
+            if (!evsPreviewSubscribed || EvsRecordingService.isEvsConnected()) {
                 return;
             }
             if (EvsRecordingService.isAvmPaused()
@@ -1284,7 +1315,7 @@ public class MainActivity extends AppCompatActivity {
         // 失败时点状态条可以重新打开授权/诊断弹窗
         evsStatusView.setOnClickListener(v -> {
             boolean failed = evsLastError != null
-                    || (evsRawClient != null && !evsRawClient.isConnected())
+                    || !EvsRecordingService.isEvsConnected()
                     || EvsRecordingService.isAvmPaused();
             if (failed) {
                 evsSetupDialogShown = false;
@@ -1320,15 +1351,15 @@ public class MainActivity extends AppCompatActivity {
             if (recordingLayout.getVisibility() != View.VISIBLE) {
                 evsStatusView.setVisibility(View.GONE);
                 if (evsErrorView != null) evsErrorView.setVisibility(View.GONE);
-            } else if (evsRawClient != null) {
-                updateEvsStatus(evsRawClient);
+            } else if (evsPreviewSubscribed) {
+                updateEvsStatus();
             }
         });
         AppLog.i(TAG, "EVS status view created");
     }
 
-    private void updateEvsStatus(EvsRawClient client) {
-        if (evsStatusView == null || client == null) return;
+    private void updateEvsStatus() {
+        if (evsStatusView == null || !evsPreviewSubscribed) return;
         // 设置/回放界面不显示 EVS 浮层，避免盖住设置项
         if (recordingLayout != null && recordingLayout.getVisibility() != View.VISIBLE) {
             evsStatusView.setVisibility(View.GONE);
@@ -1337,11 +1368,11 @@ public class MainActivity extends AppCompatActivity {
         }
         evsStatusView.setVisibility(View.VISIBLE);
         String status;
-        long last = client.getLastFrameUptime();
+        long last = EvsRecordingService.getEvsLastFrameUptime();
         long since = android.os.SystemClock.uptimeMillis() - last;
         if (EvsRecordingService.isAvmPaused()) {
             status = "360 占用摄像头，EVS 录制已暂停";
-        } else if (!client.isConnected()) {
+        } else if (!EvsRecordingService.isEvsConnected()) {
             if (evsLastError != null && !evsLastError.isEmpty()) {
                 status = "EVS 启动失败：" + shortError(evsLastError);
             } else {
@@ -1352,7 +1383,7 @@ public class MainActivity extends AppCompatActivity {
         } else if (since > 3000) {
             status = "EVS 已连接，相机未出流（自动重试中…）";
         } else {
-            status = "EVS 出流中  帧=" + client.getFrameCountSummary();
+            status = "EVS 出流中  帧=" + EvsRecordingService.getEvsFrameCountSummary();
         }
         evsStatusView.setText(status);
         if (evsErrorView != null) {
@@ -1406,9 +1437,10 @@ public class MainActivity extends AppCompatActivity {
             if (parent != null) parent.removeView(evsErrorView);
             evsErrorView = null;
         }
-        if (evsRawClient != null) {
-            evsRawClient.stop();
-            evsRawClient = null;
+        EvsRecordingService.setPreviewListener(null);
+        evsPreviewSubscribed = false;
+        for (ImageView overlay : evsOverlays) {
+            if (overlay != null) overlay.setVisibility(View.GONE);
         }
     }
 

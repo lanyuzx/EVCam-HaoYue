@@ -42,4 +42,30 @@ public final class EvsYuvNative {
     public static native int yuyvToNv12(byte[] src, int srcSize, byte[] dst,
                                         int width, int height,
                                         boolean semiPlanar);
+
+    /**
+     * YUYV 隔行隔列降采样为 ARGB int[]，供预览 Bitmap.setPixels 使用。
+     *
+     * @param src         YUYV 源数据
+     * @param srcSize     有效字节数
+     * @param dst         输出 int[]，长度至少 (width/step)*(height/step)
+     * @param width       源宽
+     * @param height      源高
+     * @param stride      源每行字节数（通常 width*2）
+     * @param step        采样步长，2 表示 1/2 宽高
+     * @return 写入像素数，失败返回 -1
+     */
+    public static native int yuyvToArgb(byte[] src, int srcSize, int[] dst,
+                                        int width, int height, int stride,
+                                        int step);
+
+    /**
+     * YUYV 隔行隔列降采样为 RGB_565 字节流，供 Bitmap.copyPixelsFromBuffer 使用。
+     *
+     * @param dst 输出缓冲，长度至少 (width/step)*(height/step)*2
+     * @return 写入像素数，失败返回 -1
+     */
+    public static native int yuyvToRgb565(byte[] src, int srcSize, byte[] dst,
+                                          int width, int height, int stride,
+                                          int step);
 }

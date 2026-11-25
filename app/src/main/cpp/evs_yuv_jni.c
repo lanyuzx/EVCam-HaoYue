@@ -162,3 +162,138 @@ Java_com_kooo_evcam_EvsYuvNative_yuyvToNv12(JNIEnv *env, jclass clazz,
     (*env)->ReleasePrimitiveArrayCritical(env, src_arr, src, JNI_ABORT);
     return result;
 }
+
+/*
+ * YUYV -> ARGB preview conversion.
+ *
+ * The preview only needs 1/2 or 1/3 resolution, so we sample every `step`
+ * pixels and write directly into an int[] used by Bitmap.setPixels().
+ * Integer math avoids the old Java float loop and the per-pixel JNI calls.
+ */
+JNIEXPORT jint JNICALL
+Java_com_kooo_evcam_EvsYuvNative_yuyvToArgb(JNIEnv *env, jclass clazz,
+                                            jbyteArray src_arr, jint src_size,
+                                            jintArray dst_arr, jint width,
+                                            jint height, jint stride,
+                                            jint step) {
+    (void) clazz;
+    if (src_arr == NULL || dst_arr == NULL || width <= 0 || height <= 0
+            || stride <= 0 || step <= 0) {
+        return -1;
+    }
+
+    const int out_w = width / step;
+    const int out_h = height / step;
+    if (out_w <= 0 || out_h <= 0) return -1;
+
+    const jsize src_len = (*env)->GetArrayLength(env, src_arr);
+    const jsize dst_len = (*env)->GetArrayLength(env, dst_arr);
+    if (src_len < src_size || dst_len < out_w * out_h) return -1;
+
+    uint8_t *src = (uint8_t *) (*env)->GetPrimitiveArrayCritical(env, src_arr, NULL);
+    if (src == NULL) return -1;
+    jint *dst = (jint *) (*env)->GetPrimitiveArrayCritical(env, dst_arr, NULL);
+    if (dst == NULL) {
+        (*env)->ReleasePrimitiveArrayCritical(env, src_arr, src, JNI_ABORT);
+        return -1;
+    }
+
+    int written = 0;
+    for (int oy = 0; oy < out_h; oy++) {
+        const int y = oy * step;
+        const int row = y * stride;
+        const int drow = oy * out_w;
+        for (int ox = 0; ox < out_w; ox++) {
+            const int o = row + ox * step * 2;
+            if (o + 3 >= src_size) break;
+
+            const int yy = src[o] & 0xff;
+            const int u = (src[o + 1] & 0xff) - 128;
+            const int v = (src[o + 3] & 0xff) - 128;
+
+            int r = yy + ((91881 * v) >> 16);
+            int g = yy - ((22554 * u + 46802 * v) >> 16);
+            int b = yy + ((116130 * u) >> 16);
+
+            if (r < 0) r = 0; else if (r > 255) r = 255;
+            if (g < 0) g = 0; else if (g > 255) g = 255;
+            if (b < 0) b = 0; else if (b > 255) b = 255;
+
+            dst[drow + ox] = (jint) (0xff000000u | ((uint32_t) r << 16)
+                    | ((uint32_t) g << 8) | (uint32_t) b);
+            written++;
+        }
+    }
+
+    (*env)->ReleasePrimitiveArrayCritical(env, dst_arr, dst, 0);
+    (*env)->ReleasePrimitiveArrayCritical(env, src_arr, src, JNI_ABORT);
+    return written;
+}
+
+/*
+ * YUYV -> RGB_565 preview conversion.
+ *
+ * Writes packed little-endian RGB565 directly, so Java can use
+ * Bitmap.copyPixelsFromBuffer() and avoid an int[] + setPixels pass.
+ */
+JNIEXPORT jint JNICALL
+Java_com_kooo_evcam_EvsYuvNative_yuyvToRgb565(JNIEnv *env, jclass clazz,
+                                              jbyteArray src_arr, jint src_size,
+                                              jbyteArray dst_arr, jint width,
+                                              jint height, jint stride,
+                                              jint step) {
+    (void) clazz;
+    if (src_arr == NULL || dst_arr == NULL || width <= 0 || height <= 0
+            || stride <= 0 || step <= 0) {
+        return -1;
+    }
+
+    const int out_w = width / step;
+    const int out_h = height / step;
+    if (out_w <= 0 || out_h <= 0) return -1;
+    const int need_dst = out_w * out_h * 2;
+
+    const jsize src_len = (*env)->GetArrayLength(env, src_arr);
+    const jsize dst_len = (*env)->GetArrayLength(env, dst_arr);
+    if (src_len < src_size || dst_len < need_dst) return -1;
+
+    uint8_t *src = (uint8_t *) (*env)->GetPrimitiveArrayCritical(env, src_arr, NULL);
+    if (src == NULL) return -1;
+    uint8_t *dst = (uint8_t *) (*env)->GetPrimitiveArrayCritical(env, dst_arr, NULL);
+    if (dst == NULL) {
+        (*env)->ReleasePrimitiveArrayCritical(env, src_arr, src, JNI_ABORT);
+        return -1;
+    }
+
+    int written = 0;
+    for (int oy = 0; oy < out_h; oy++) {
+        const int y = oy * step;
+        const int row = y * stride;
+        const int drow = oy * out_w * 2;
+        for (int ox = 0; ox < out_w; ox++) {
+            const int o = row + ox * step * 2;
+            if (o + 3 >= src_size) break;
+
+            const int yy = src[o] & 0xff;
+            const int u = (src[o + 1] & 0xff) - 128;
+            const int v = (src[o + 3] & 0xff) - 128;
+
+            int r = yy + ((91881 * v) >> 16);
+            int g = yy - ((22554 * u + 46802 * v) >> 16);
+            int b = yy + ((116130 * u) >> 16);
+            if (r < 0) r = 0; else if (r > 255) r = 255;
+            if (g < 0) g = 0; else if (g > 255) g = 255;
+            if (b < 0) b = 0; else if (b > 255) b = 255;
+
+            const uint16_t c = (uint16_t) (((r & 0xf8) << 8)
+                    | ((g & 0xfc) << 3) | (b >> 3));
+            dst[drow + ox * 2] = (uint8_t) (c & 0xff);
+            dst[drow + ox * 2 + 1] = (uint8_t) (c >> 8);
+            written++;
+        }
+    }
+
+    (*env)->ReleasePrimitiveArrayCritical(env, dst_arr, dst, 0);
+    (*env)->ReleasePrimitiveArrayCritical(env, src_arr, src, JNI_ABORT);
+    return written;
+}

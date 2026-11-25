@@ -41,9 +41,38 @@ public class EvsRecordingService extends Service {
     /** 供 Activity 判断 EVS 是否正在录制。 */
     private static volatile boolean sRunning = false;
     private static volatile boolean sAvmPaused = false;
+    private static volatile EvsRecordingService sInstance = null;
+    /** Activity 预览订阅；Service 持有唯一 EVS 客户端，预览从这里取帧。 */
+    private static volatile EvsRawClient.Listener sPreviewListener = null;
 
     public static boolean isRunning() {
         return sRunning;
+    }
+
+    /** Activity 订阅预览帧；传 null 表示 Activity 暂停/销毁。 */
+    public static void setPreviewListener(EvsRawClient.Listener listener) {
+        sPreviewListener = listener;
+        EvsRecordingService service = sInstance;
+        EvsRawClient c = service != null ? service.client : null;
+        if (c != null) c.setPreviewListener(listener);
+    }
+
+    public static boolean isEvsConnected() {
+        EvsRecordingService service = sInstance;
+        EvsRawClient c = service != null ? service.client : null;
+        return c != null && c.isConnected();
+    }
+
+    public static long getEvsLastFrameUptime() {
+        EvsRecordingService service = sInstance;
+        EvsRawClient c = service != null ? service.client : null;
+        return c != null ? c.getLastFrameUptime() : 0;
+    }
+
+    public static String getEvsFrameCountSummary() {
+        EvsRecordingService service = sInstance;
+        EvsRawClient c = service != null ? service.client : null;
+        return c != null ? c.getFrameCountSummary() : "";
     }
 
     /** 供 Activity 显示：是否因为 360/倒车占用而暂停。 */
@@ -106,6 +135,7 @@ public class EvsRecordingService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        sInstance = this;
         destroyed = false;
         notificationManager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         createChannel();
@@ -177,7 +207,7 @@ public class EvsRecordingService extends Service {
             if (destroyed) return;
             EvsRawClient newClient = new EvsRawClient(new EvsRawClient.Listener() {
                 @Override public void onFrame(int cameraId, Bitmap bitmap) {
-                    // 预览由 Activity 自己连接；这里只录制。
+                    // 预览帧通过 setPreviewListener 动态分发。
                 }
 
                 @Override public void onConnectionChanged(boolean connected) {
@@ -194,7 +224,8 @@ public class EvsRecordingService extends Service {
                         updateNotification(NOTIF_STALL);
                     }
                 }
-            }, false);
+            }, true);
+            newClient.setPreviewListener(sPreviewListener);
             EvsRecordingManager newManager = new EvsRecordingManager(this);
 
             // 与 onDestroy 串行化，避免“服务已销毁又开始录”的幽灵录制。
@@ -495,6 +526,7 @@ public class EvsRecordingService extends Service {
     @Override
     public void onDestroy() {
         AppLog.i(TAG, "service destroy");
+        if (sInstance == this) sInstance = null;
         destroyed = true;
         running = false;
         sRunning = false;
