@@ -1,0 +1,241 @@
+# 架构参考
+
+> 依据：2026-11 源码实测（156 个 Java 文件 / 77,066 行，含空行）。行号会随改动漂移，优先按类名与方法名定位。
+> 完整类清单见 `file-index.md`。
+
+## 1. 运行模型
+
+```text
+MainActivity  ──预览──→ EvsRawClient ──┐
+                                       ├── @evcam_evs (抽象 socket)
+EvsRecordingService ──录制──→ EvsRawClient ──┘
+        └─ EvsRecordingManager → 4 × EvsVideoRecorder → MP4
+```
+
+- daemon 支持多客户端：**预览与录制各持有一条 socket 连接**。
+- Activity 只负责预览与 UI；退后台/被回收不影响录制。
+- Camera2 链路（`camera/`）保留但不在豪越 L 启用：`MainActivity.initCamera()` 在 `isEvsMode()` 时直接 return。
+
+`isEvsMode()` 判定（`MainActivity.java:161`）满足任一：
+1. `Process.myUid() == 2000`（platform 版 shell uid）；
+2. `AppConfig.isEvsModeEnabled()`；
+3. 已有 `evsRawClient` 或 `EvsRecordingService.isRunning()`。
+
+## 2. EVS 主链路
+
+### 2.1 启动
+
+`EvsCaptureStarter`（23.7KB）：
+
+| 方法 | 行为 |
+|---|---|
+| `ensure(ctx)` | 先查 AVM → 正常启动 → 失败再「强制启动」（停 `evsapp`/`evsrenderengine`） |
+| `ensureOrUpgrade(ctx)` | 比对 `DAEMON_VERSION`（当前 `v113-10fps`）与 SharedPreferences `evs_daemon/daemon_version`，不一致就重启 daemon |
+| `restartDaemon(ctx)` | 只杀/拉起 daemon，不动原车 EVS 服务；AVM 活跃时拒绝 |
+| `stopDaemon(ctx)` | `killall evs_camera_daemon`，给原生 360 让出摄像头 |
+
+启动优先级：
+1. 直接 `su 0 sh <script>`（platform 版 / 有 root）；
+2. uid=2000 时直接 `setsid` 起二进制（绕过 su/SELinux 限制）；
+3. 本地 ADB `127.0.0.1:5555`（standard 版，adblib，key 落 `files/adb/adbkey.pub`）。
+
+判定成功的标准不是脚本输出，而是 **socket 真的能连上**（`waitSocket(15000)`）。
+
+### 2.2 协议
+
+`EvsRawClient`：抽象 socket 名 `evcam_evs`，连接失败每 2 s 静默重试。
+
+40 字节小端头：
+
+| 偏移 | 字段 |
+|---|---|
+| 0 | magic `0x45564331` ('EVC1') |
+| 4 | cameraId (0..3) |
+| 8/12 | width / height |
+| 16 | format（`0x56595559`='YUYV'，`0x34325241/58`=RGBA/RGBX） |
+| 20 | stride（字节/行，YUYV 1280 像素 = 2560） |
+| 24 | size（≤ 64 MB） |
+| 28 | flags |
+| 32 | timestamp_ns (long) |
+
+读线程规则：**只做一次拷贝，绝不阻塞**。daemon 有发送超时，读线程卡住会像"截图"。
+预览：3 fps 节流（`PREVIEW_INTERVAL_MS=333`）、1/4 分辨率隔行隔列采样、每路双缓冲 Bitmap。
+录制：`RawListener.onRawFrame()` 先于预览节流回调。
+
+### 2.3 预览
+
+`MainActivity.setupEvsRawPreview()`：在四个 `TextureView` 父容器上叠 `ImageView`（`FIT_CENTER`），
+`cam→格子` 映射 `{textureBack, textureRight, textureLeft, textureFront}`。
+首次收到帧即持久化 `setEvsModeEnabled(true)`，此后不再打开 Camera2。
+状态条 `updateEvsStatus()` 显示：未连接 / 等待出流 / `EVS 出流中 帧=a/b/c/d` / 360 占用暂停。
+
+### 2.4 录制
+
+`EvsRecordingService`（前台服务，`foregroundServiceType="dataSync"`）：
+
+| 机制 | 参数 |
+|---|---|
+| 看门狗 | 6 s 巡检；15 s 无帧；连续 2 次判 stale；30 s 冷却 |
+| AVM 轮询 | 100 ms（`AVM_WATCH_INTERVAL_MS`） |
+| 首帧初始化 | 4 个 MediaCodec 放独立线程 `EvsRecInit`，避免阻塞 socket 读线程 |
+| 生命周期锁 | `lifecycleLock` 串行化 start/stop，防"幽灵录制" |
+
+`EvsRecordingManager`：`POSITIONS = {back, right, left, front}`，`CAM_WIDTH/HEIGHT = 1280×800`。
+换段时调用 `StorageCleanupManager.cleanupNow(currentTimestamp)`。
+
+`EvsVideoRecorder` 单路管线：
+
+```text
+YUYV → NV12/I420（偶数行采样 UV）→ MediaCodec H.264 → MediaMuxer
+```
+
+- 缓冲：`ArrayBlockingQueue<Frame>(2)` + `freeBuffers(3)`；拿不到缓冲就丢帧，保读线程。
+- 落盘：先写 `yyyyMMdd_HHmmss_<pos>.mp4.tmp`，关闭时改名；<1 KB 直接删；启动时清 10 分钟前的 `.tmp`。
+- 画质（每段重新读 `AppConfig.getEvsQuality()`）：标准 2 Mbps / 清晰 4 Mbps / 证据 6 Mbps，均 10 fps；
+  优先 CBR，支持则开 H.264 High Profile（Level 4.1）。
+- 分段时长：`AppConfig.getSegmentDurationMs()`，默认 5 分钟。
+
+### 2.5 360 / 倒车避让
+
+`AvmForegroundMonitor.isAvmConfirmed()` 四重判定（任一命中即暂停）：
+
+1. `VIDEO_REQUEST_AVM` **0→1 边沿**（反射 `SystemProperties`，只认边沿并锁存，避免属性常驻 1 导致永久暂停）；
+2. 无障碍窗口包名/类名（`com.ecarx.parking`、`com.geely.avm_app`、`com.ecarx.avm`）；
+3. `getRunningTasks(1)` 顶层 Activity（需 `REAL_GET_TASKS`）；
+4. UsageStats 事件（2 s 缓存）。
+
+暂停顺序：`stopDaemon()`（先让摄像头）→ `manager.stop()`（保证 moov 完整）。
+恢复：静默 4 s → 复查 → `restartDaemon()` → `manager.start(client)`。
+`ensure()` / `restartDaemon()` 在 AVM 确认活跃时直接拒绝启动。
+
+## 3. 包职责
+
+| 包 | 职责 |
+|---|---|
+| `camera/` | Camera2 封装（`SingleCamera` 157KB、`MultiCameraManager` 105KB）、`VideoRecorder`、`CodecVideoRecorder`、`EglSurfaceEncoder`、`FisheyeCorrector`、`ImageAdjustManager`、`CameraManagerHolder` |
+| `config/` | `RecordingConfig`、`BlindSpotConfig`（独立 SharedPreferences） |
+| `dingtalk/` `telegram/` `feishu/` | 三平台机器人（协议、API、上传） |
+| `heartbeat/` | 心跳推图（拼图、压缩、HMAC 签名） |
+| `remote/` | 统一命令分发 + 平台 handler + 上传适配 + 文件查找 |
+| `playback/` | 视频/图片分组与播放（`PlaybackFragmentNew` 等） |
+| `recording/` | `RecordingController` 状态机（Camera2 链路用） |
+| `service/` | `CameraRecordingService`、`BlindSpotOverlayService`、`RecordingFloatingService`（"yuan 重构"新链路） |
+| `stream/` | MJPEG / TCP / UDP / RTP 推流，ESP32 发现 |
+| `transfer/` | NanoHTTPD 文件互传、二维码 |
+| `panoramic/` | `PanoramicEngine`（OpenGL 全景渲染） |
+| `view/` | `MacOSToggleButton` 等自定义控件 |
+
+顶层高频类：`MainActivity`、`AppConfig`、`Evs*`、`BlindSpotService`、`StorageHelper`、`StorageCleanupManager`、`FloatingWindowService`、`CameraForegroundService`、`KeepAlive*`、`VhalSignalObserver`。
+
+## 4. 存储
+
+| 项 | 规则 |
+|---|---|
+| 视频目录 | `<DCIM>/EVCam_Video`，U 盘为 `<根>/DCIM/EVCam_Video` |
+| 照片目录 | `<DCIM>/EVCam_Photo` |
+| 日志目录 | `<Downloads>/EVCam_Log` |
+| 中转写入 | `cache/temp_video` → `FileTransferManager` 搬到最终目录 |
+| 上限 | 视频 10 GB 硬顶（`AppConfig.set/getVideoStorageLimitGb` 都夹到 ≤10）；图片默认 10 GB |
+| 清理触发 | 冷启动 30 s + 每 1 h；EVS 换段时也会清一次 |
+| 清理算法 | 按时间戳整段删；保护当前段、最近 2 段、60 s 内仍在写的段；超限删到 80% |
+| 低空间 | 内部存储可用 <3 GB 时各删 20% 已用空间 |
+
+U 盘探测顺序：自定义路径 → 缓存路径 → `/proc/mounts` 中 `/storage/XXXX-XXXX` → `getExternalFilesDirs()`。
+失败回退内部存储，5 s 内存缓存。
+
+## 5. 远程控制
+
+```text
+钉钉 Stream / Telegram 长轮询 / 飞书 WebSocket
+        │  文本指令
+        ├─ Activity 在：Callback → RemoteCommandDispatcher.startXxxRecording()
+        └─ 仅服务在：WakeUpHelper → Intent(remote_action/...) → MainActivity 解析
+                                                      └→ RemoteCommandDispatcher
+RemoteCommandHandler（模板方法）
+        └─ 平台 Handler（DingTalk/Telegram/Feishu）
+                └─ MediaUploadService 适配器 → *UploadService → *ApiClient
+```
+
+指令（钉钉为准，其余平台近似）：`拍照/photo`、`状态/status`、`录制 N`/`record N`（5–600 s，
+默认 60）、`开始录制/启动录制/start`、`结束录制/停止录制/stop`、`前台/foreground`、
+`后台/background`、`退出/exit`（需 `确认退出`）、`帮助/help`。
+Telegram 额外支持 `/record` 等斜杠命令。
+
+配置存 SharedPreferences：`dingtalk_config`、`telegram_config`、`feishu_config`、`heartbeat_config`。
+
+> **已知缺陷（改功能前必看）**：EVS 模式下远程录制/拍照**不可用**。
+> `MainActivity.initCamera()` 提前 return，`cameraManager == null`，`RemoteCommandHandler` 没有 EVS 分支，
+> 只会回「没有可用的相机」；心跳推图同样依赖 `SingleCamera` 抓图，在 EVS 模式只会 `notifyFailed`。
+
+## 6. 补盲与车辆信号
+
+`BlindSpotService`（104KB，主补盲服务）：
+
+- 信号源三选一：`VhalSignalObserver`（gRPC 默认）、`CarSignalManagerObserver`（反射 `ecarxcar_service`）、
+  `LogcatSignalObserver`（`logcat -e` 解析，可自定义关键字）。
+- 车门：VHAL 复用同一观察者；CarSignalManager 走 `DoorSignalObserver`。
+- 转向灯优先级高于车门；触发延迟默认 10 s。
+- 显示：`BlindSpotFloatingWindowView`（独立浮层）/ `MainFloatingWindowView`（复用主悬浮窗）/ 副屏 Presentation。
+- 配置：`config/BlindSpotConfig`（裁剪区、鱼眼 K1–K4、尺寸位置、圆角）。
+
+补盲画面**仍走 Camera2**，豪越 L 的 Camera2 为 0 路时信号联动可用、画面需实车确认。
+
+## 7. 回放 / 推流 / 互传
+
+- 回放：`PlaybackFragmentNew`、`PhotoPlaybackFragmentNew` 是当前入口；只扫 `.mp4` 与 `.jpg/.jpeg/.png`，
+  所以 `.mp4.tmp` 天然不可见。先按时间戳聚成 `VideoGroup`/`PhotoGroup`，再按日期聚成 `DateSection`（"今天"默认展开）。
+- 推流：`MjpegStreamManager` 统一生命周期；`MjpegStreamServer`（`/stream` multipart、`/snapshot`）、
+  `RawTcpStreamServer`（`[4B len][JPEG]`）、`UdpStreamServer`（16B 头 + ≤1400B）、`StreamClient`（连 ESP32，含 RTP/JPEG）。
+- 互传：`FileTransferServer`（NanoHTTPD，端口 0 自动分配）+ `QrTransferDialog`。
+- 全景：`PanoramicEngine` 仅服务 Camera2 新链路（`CameraRecordingService`）。
+
+## 8. 服务与保活
+
+| 服务/类 | 触发 | 职责 |
+|---|---|---|
+| `EvsRecordingService` | App 启动、开机、远程 | EVS 录制主服务 |
+| `CameraForegroundService` | 开机、Provider、保活广播 | 保活 + 远程服务自启 + 相机修复循环（10 s） |
+| `FloatingWindowService` | 设置开启 | 录制状态悬浮按钮 |
+| `BlindSpotService` | 补盲开关/定制键 | 补盲浮层与副屏 |
+| `service.RecordingFloatingService` → `CameraRecordingService` → `BlindSpotOverlayService` | 新链路 | Camera2 后台录制 + 补盲 overlay |
+| `KeepAliveProvider` | `initOrder=2147483647` | 最早时机拉起前台服务、注册 TIME_TICK |
+| `KeepAliveReceiver` | 屏幕/电源/蓝牙/USB/网络/时间广播 | 任一系统动静即检查服务 |
+| `KeepAliveAccessibilityService` | 用户开启 | 保活 + 只读窗口包名给 `AvmForegroundMonitor` |
+| `KeepAliveWorker` | WorkManager 15 min | 心跳式存活检查 |
+| `BootReceiver` / `TransparentBootActivity` | 开机 | 拉起服务；配置允许时再拉 Activity |
+
+## 9. 线程模型
+
+| 场景 | 方式 |
+|---|---|
+| socket 读 | `new Thread(..., "EvsRawClient")` + daemon 线程 |
+| 预览转换 | 独立 `EvsRawConvert` 线程，读线程只 `notifyAll` |
+| 编码 | 每路 `HandlerThread("EvsRecorder-<pos>")` + 自调度 `encodeLoop` |
+| 看门狗 / AVM | 两个独立线程（`EvsWatchdog`、`EvsAvmWatch`） |
+| UI 更新 | `view.post()`（149 处）/ `mainHandler.post()`（122 处）/ `runOnUiThread()`（51 处） |
+| 批量后台任务 | `Executors.newSingleThreadExecutor()`（清理、心跳、文件搬运） |
+| 并发保护 | `synchronized`（106 处）+ 16 个 `static volatile` 状态位 |
+
+## 10. 车型相关硬编码（做 26 款适配时改这些）
+
+| 位置 | 内容 |
+|---|---|
+| `AppConfig.CAR_MODEL_HAOYUE_L` / `getCarModel()` | 单一车型常量 |
+| `AppConfig.isEvsModeEnabled()` | 依赖 Build 字符串含 `vx11`/`haoyue` |
+| `AppConfig.getCameraCount()` | 固定 4 |
+| `EvsRecordingManager` | `1280×800` + 机位顺序 |
+| `EvsCaptureStarter.DAEMON_VERSION` | daemon 版本标记 |
+| `AvmForegroundMonitor` | 360 包名/Activity |
+| `MainActivity` | `activity_main` 四宫格 + cam 映射 + 原生 360 intent |
+| `SettingsFragment` | 按机型隐藏 Camera2 设置 |
+
+## 11. 已知技术债
+
+1. `MainActivity` 6000 行，`onCreate` ~300 行、`initCamera` ~370 行。
+2. `AppConfig` 151KB、`SettingsFragment` 116KB，配置域高度集中。
+3. 两套补盲/悬浮体系并存（`BlindSpotService` 与 `service/*`）。
+4. 钉钉存在死代码：`DingTalkStreamClient`、`DingTalkStreamClientV2`、`DingTalkCommandReceiver`、`DingTalkBotMessageListener`。
+5. 指令解析逻辑在 4 处重复（钉钉两个旧类 + Telegram + 飞书）。
+6. 6 个 `*UploadService` 结构近似，仅 API 不同。
+7. EVS 模式远程录制/拍照、心跳推图不可用（见 §5）。
+8. 零单元测试；验证依赖真机 logcat。
