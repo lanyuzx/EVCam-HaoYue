@@ -191,6 +191,7 @@ public class EvsCaptureStarter {
      * 供 360/倒车避让时调用，避免原生 AVM 打开同一个摄像头时卡死。
      */
     public static Result stopDaemon(Context context) {
+        if (HOOK_MODE) return stopHook(context);
         sLastStatus = "stop: starting";
         try {
             String command = "killall evs_camera_daemon 2>/dev/null; echo DAEMON_STOPPED";
@@ -233,12 +234,113 @@ public class EvsCaptureStarter {
         return sForceUsed;
     }
 
+    // ==================== hook 模式（26 款 VX11-A5 / Android 9）====================
+    // 本分支固定走 hook：注入 evsengine（LD_PRELOAD=evs9_hook.so），把 5120x800 横幅
+    // 镜像到 @evcam_evs。原生 360 是帧源，因此不需要 AVM 避让（避让反而会杀掉帧源）。
+    public static final boolean HOOK_MODE = true;
+
+    /** hook 二进制版本标记，替换 assets/evs_hook/evs9_hook.so 时递增。 */
+    public static final String HOOK_VERSION = "v1-10fps-hook";
+    private static final String HOOK_ASSET = "evs_hook/evs9_hook.so";
+    private static final String HOOK_TMP = "/data/local/tmp/evs9_hook.so";
+
+    public static Result ensureHook(Context context) {
+        sLastStatus = "hook: starting";
+        try {
+            if (isSocketAvailable()) {
+                sLastStatus = "hook: already running";
+                return new Result(true, "hook already running");
+            }
+            File dir = new File(context.getExternalFilesDir(null), "evs_hook");
+            if (!dir.exists() && !dir.mkdirs()) {
+                return new Result(false, "无法创建 evs_hook 目录");
+            }
+            File hook = new File(dir, "evs9_hook.so");
+            copyAsset(context, HOOK_ASSET, hook);
+            File script = new File(dir, "start_evs9_hook.sh");
+            writeHookScript(script, dir.getAbsolutePath());
+
+            String output = runRootScript(context, script);
+            AppLog.i(TAG, "hook start output: " + output);
+            if (!waitSocket(15000)) {
+                sLastStatus = "hook: socket timeout " + output.trim();
+                return new Result(false, "hook socket timeout: " + output.trim());
+            }
+            sLastStatus = "hook: ok " + output.trim();
+            return new Result(true, output.trim());
+        } catch (Throwable t) {
+            sLastStatus = "hook: error " + t;
+            AppLog.e(TAG, "ensureHook failed", t);
+            return new Result(false, t.toString());
+        }
+    }
+
+    /** 停掉 hook 注入，恢复原生 evsengine / evsapp。 */
+    public static Result stopHook(Context context) {
+        sLastStatus = "hook: stopping";
+        try {
+            String command = "killall evsengine evsapp 2>/dev/null; "
+                    + "start evsapp; start evsengine; echo HOOK_STOPPED";
+            String output = runRootCommand(context, command);
+            sLastStatus = "hook: stop " + output.trim();
+            return new Result(output.contains("HOOK_STOPPED"), output.trim());
+        } catch (Throwable t) {
+            sLastStatus = "hook: stop error " + t;
+            AppLog.e(TAG, "stopHook failed", t);
+            return new Result(false, t.toString());
+        }
+    }
+
+    /** 重新注入 hook（看门狗在断流时调用）。 */
+    public static Result restartHook(Context context) {
+        sLastStatus = "hook: restarting";
+        try {
+            stopHook(context);
+            Thread.sleep(800);
+            return ensureHook(context);
+        } catch (Throwable t) {
+            sLastStatus = "hook: restart error " + t;
+            AppLog.e(TAG, "restartHook failed", t);
+            return new Result(false, t.toString());
+        }
+    }
+
+    private static String runRootScript(Context context, File script) throws Exception {
+        if (canExecuteSu()) {
+            return runDirectRoot(script.getAbsolutePath());
+        }
+        return AdbLocalShell.runRoot(context, "su 0 sh " + script.getAbsolutePath());
+    }
+
+    private static void writeHookScript(File script, String dir) throws Exception {
+        String text =
+                "#!/system/bin/sh\n" +
+                "D=" + dir + "\n" +
+                "cp $D/evs9_hook.so " + HOOK_TMP + "\n" +
+                "chmod 755 " + HOOK_TMP + "\n" +
+                "stop evsapp\n" +
+                "stop evsengine\n" +
+                "sleep 1\n" +
+                "killall evsengine evsapp 2>/dev/null\n" +
+                "sleep 1\n" +
+                "cd /data/local/tmp\n" +
+                "setsid env LD_PRELOAD=" + HOOK_TMP + " /system/bin/evsengine " +
+                ">/data/local/tmp/evs9_engine.log 2>&1 </dev/null &\n" +
+                "sleep 2\n" +
+                "start evsapp\n" +
+                "echo HOOK_OK\n";
+        try (FileOutputStream out = new FileOutputStream(script)) {
+            out.write(text.getBytes("UTF-8"));
+        }
+    }
+
     /**
      * 先正常启动；如果 EVS camera 被原生 360 占用导致失败，
      * 自动“强制启动”：临时停掉 evsapp/evsrenderengine，把摄像头让出来。
      * 代价是原生 360 会暂停，重启车机后恢复。
      */
     public static Result ensure(Context context) {
+        if (HOOK_MODE) return ensureHook(context);
         sForceUsed = false;
         // 360/倒车已经确认在前台时绝不启动 daemon，避免和原车引擎抢 avm 摄像头。
         if (AvmForegroundMonitor.isAvmConfirmed(context)) {
@@ -272,6 +374,20 @@ public class EvsCaptureStarter {
      * 用于覆盖安装后旧 daemon 仍在运行、socket 仍可连的情况。
      */
     public static Result ensureOrUpgrade(Context context) {
+        if (HOOK_MODE) {
+            String hv = context.getSharedPreferences(PREF_DAEMON, Context.MODE_PRIVATE)
+                    .getString(KEY_DAEMON_VERSION, "");
+            if (HOOK_VERSION.equals(hv) && isSocketAvailable()) {
+                sLastStatus = "hook up to date " + HOOK_VERSION;
+                return new Result(true, "hook up to date");
+            }
+            Result r = restartHook(context);
+            if (r.ok) {
+                context.getSharedPreferences(PREF_DAEMON, Context.MODE_PRIVATE)
+                        .edit().putString(KEY_DAEMON_VERSION, HOOK_VERSION).apply();
+            }
+            return r;
+        }
         String installed = context.getSharedPreferences(PREF_DAEMON, Context.MODE_PRIVATE)
                 .getString(KEY_DAEMON_VERSION, "");
         if (DAEMON_VERSION.equals(installed) && isSocketAvailable()) {
@@ -424,6 +540,7 @@ public class EvsCaptureStarter {
      * 供录制服务看门狗在 daemon 崩溃或断流时调用。
      */
     public static Result restartDaemon(Context context) {
+        if (HOOK_MODE) return restartHook(context);
         sLastStatus = "restart: starting";
         // 看门狗/恢复流程也不能在 360 活跃时重启 daemon。
         if (AvmForegroundMonitor.isAvmConfirmed(context)) {

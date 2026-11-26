@@ -1164,8 +1164,9 @@ public class MainActivity extends AppCompatActivity {
             if (!evsPreviewSubscribed || EvsRecordingService.isEvsConnected()) {
                 return;
             }
-            if (EvsRecordingService.isAvmPaused()
-                    || AvmForegroundMonitor.isAvmActive(MainActivity.this)) {
+            if (!EvsCaptureStarter.HOOK_MODE
+                    && (EvsRecordingService.isAvmPaused()
+                    || AvmForegroundMonitor.isAvmActive(MainActivity.this))) {
                 AppLog.i(TAG, "AVM active, skip EVS auto start");
                 return;
             }
@@ -1238,8 +1239,9 @@ public class MainActivity extends AppCompatActivity {
                         .setNeutralButton("重试", (d, w) -> {
                             evsSetupDialogShown = false;
                             new Thread(() -> {
-                                if (EvsRecordingService.isAvmPaused()
-                                        || AvmForegroundMonitor.isAvmActive(MainActivity.this)) {
+                                if (!EvsCaptureStarter.HOOK_MODE
+                                        && (EvsRecordingService.isAvmPaused()
+                                        || AvmForegroundMonitor.isAvmActive(MainActivity.this))) {
                                     AppLog.i(TAG, "AVM active, retry deferred");
                                     return;
                                 }

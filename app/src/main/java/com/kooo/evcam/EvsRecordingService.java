@@ -184,7 +184,7 @@ public class EvsRecordingService extends Service {
             } catch (Throwable t) {
                 AppLog.w(TAG, "startup AVM check failed: " + t.getMessage());
             }
-            if (avmAtStart) {
+            if (avmAtStart && !EvsCaptureStarter.HOOK_MODE) {
                 avmPaused = true;
                 sAvmPaused = true;
                 updateNotification(NOTIF_AVM);
@@ -279,6 +279,8 @@ public class EvsRecordingService extends Service {
     /** 360/倒车检测要快（100ms），不能等 6 秒的录制看门狗。 */
     private void startAvmWatch() {
         if (avmWatchRunning) return;
+        // hook 模式：原生 360 就是帧源，不做避让（避让反而会杀掉帧源）。
+        if (EvsCaptureStarter.HOOK_MODE) return;
         avmWatchRunning = true;
         avmWatchThread = new Thread(() -> {
             while (avmWatchRunning) {
