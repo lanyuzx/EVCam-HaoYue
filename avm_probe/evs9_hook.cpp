@@ -95,7 +95,8 @@ static bool safe_read(const void* remote, void* out, size_t bytes) {
 
 // ---------- client socket ----------
 static pthread_mutex_t g_client_mutex = PTHREAD_MUTEX_INITIALIZER;
-static int g_client_fd = -1;
+static int g_clients[8];
+static int g_client_count = 0;
 
 // ---------- pending frame (single slot, newest wins) ----------
 static pthread_mutex_t g_queue_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -168,11 +169,15 @@ static int camera_index_for(void* self) {
     return idx;
 }
 
-static void close_client_locked() {
-    if (g_client_fd >= 0) {
-        LOGI("client closed fd=%d", g_client_fd);
-        close(g_client_fd);
-        g_client_fd = -1;
+static void remove_client_locked(int fd) {
+    for (int i = 0; i < g_client_count; i++) {
+        if (g_clients[i] == fd) {
+            close(fd);
+            g_clients[i] = g_clients[g_client_count - 1];
+            g_client_count--;
+            LOGI("client closed fd=%d", fd);
+            return;
+        }
     }
 }
 
@@ -228,16 +233,18 @@ static void* queue_sender_thread(void*) {
         pthread_mutex_unlock(&g_queue_mutex);
 
         pthread_mutex_lock(&g_client_mutex);
-        if (g_client_fd < 0) {
-            pthread_mutex_unlock(&g_client_mutex);
-            if (frame.data != nullptr) free(frame.data);
-            continue;
+        for (int i = 0; i < g_client_count; ) {
+            int fd = g_clients[i];
+            bool ok = send_all(fd, &frame.header, sizeof(frame.header));
+            if (ok && frame.header.size > 0 && frame.data != nullptr) {
+                ok = send_all(fd, frame.data, frame.header.size);
+            }
+            if (ok) {
+                i++;
+            } else {
+                remove_client_locked(fd);
+            }
         }
-        bool ok = send_all(g_client_fd, &frame.header, sizeof(frame.header));
-        if (ok && frame.header.size > 0 && frame.data != nullptr) {
-            ok = send_all(g_client_fd, frame.data, frame.header.size);
-        }
-        if (!ok) close_client_locked();
         pthread_mutex_unlock(&g_client_mutex);
         if (frame.data != nullptr) free(frame.data);
     }
@@ -280,10 +287,16 @@ static void* server_thread(void*) {
         setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
         pthread_mutex_lock(&g_client_mutex);
-        close_client_locked();
-        g_client_fd = client;
+        if (g_client_count < 8) {
+            g_clients[g_client_count++] = client;
+        } else {
+            close(client);   // 客户端过多，拒绝新连接
+            client = -1;
+        }
         pthread_mutex_unlock(&g_client_mutex);
-        LOGI("EVS client connected fd=%d", client);
+        if (client >= 0) {
+            LOGI("EVS client connected fd=%d clients=%d", client, g_client_count);
+        }
     }
     return nullptr;
 }

@@ -1059,10 +1059,10 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
-        // EVS 通道到 EVCam 格子的映射（2026-11-14 实车：1=右 2=左，
-        // 0/3 前后与旧记录相反，所以 0=后 3=前）
+        // EVS 通道到 EVCam 格子的映射（2026-11-26 实车校准：cam0=前、cam1=后、
+        // cam2=左、cam3=右）
         AutoFitTextureView[] textures = {
-                textureBack, textureRight, textureLeft, textureFront
+                textureFront, textureBack, textureLeft, textureRight
         };
         for (int cam = 0; cam < textures.length; cam++) {
             AutoFitTextureView tv = textures[cam];
@@ -4542,8 +4542,8 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
             // evsOverlays 的索引与 EvsRecordingManager.POSITIONS 一致：
-            // 0=back, 1=right, 2=left, 3=front
-            final String[] positions = {"back", "right", "left", "front"};
+            // 0=front, 1=back, 2=left, 3=right
+            final String[] positions = {"front", "back", "left", "right"};
             final String ts = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss",
                     java.util.Locale.US).format(new java.util.Date());
 

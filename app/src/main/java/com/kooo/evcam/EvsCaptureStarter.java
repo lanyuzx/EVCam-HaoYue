@@ -240,7 +240,7 @@ public class EvsCaptureStarter {
     public static final boolean HOOK_MODE = true;
 
     /** hook 二进制版本标记，替换 assets/evs_hook/evs9_hook.so 时递增。 */
-    public static final String HOOK_VERSION = "v1-10fps-hook";
+    public static final String HOOK_VERSION = "v2-10fps-hook-multiclient";
     private static final String HOOK_ASSET = "evs_hook/evs9_hook.so";
     private static final String HOOK_TMP = "/data/local/tmp/evs9_hook.so";
 

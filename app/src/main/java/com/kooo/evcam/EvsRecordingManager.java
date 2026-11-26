@@ -24,9 +24,9 @@ public class EvsRecordingManager {
     private static final int CAM_WIDTH = 1280;
     private static final int CAM_HEIGHT = 800;
 
-    // 2026-11-14 实车确认：cam1/2 左右正确，cam0/3 前后相反。
-    // 因此 cam0=后、cam3=前。
-    private static final String[] POSITIONS = {"back", "right", "left", "front"};
+    // 2026-11-26 实车校准（VX11-A5）：前→右、后→前、右→后（左不变）。
+    // 因此 cam0=前、cam1=后、cam2=左、cam3=右。
+    private static final String[] POSITIONS = {"front", "back", "left", "right"};
 
     private final Context context;
     private final AppConfig appConfig;
