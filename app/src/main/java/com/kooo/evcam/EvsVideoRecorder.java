@@ -9,6 +9,7 @@ import android.media.MediaMuxer;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Process;
+import android.os.SystemClock;
 
 import java.io.File;
 import java.io.IOException;
@@ -20,7 +21,10 @@ import java.util.concurrent.TimeUnit;
  * 把 EVS 的一路 YUYV 原始帧编码成 MP4。
  *
  * 不依赖 Camera2，也不依赖 SurfaceTexture：
- *   YUYV -> NV12/I420 -> MediaCodec(H.264) -> MediaMuxer
+ *   YUYV -> NV12/I420 -> MediaCodec(H.265/H.264) -> MediaMuxer
+ *
+ * 编码优先 H.265（HEVC），不支持时自动回退 H.264。
+ * HEVC 同画质约用 AVC 70% 码率，文件更小；画质档位仍由 AppConfig 控制。
  *
  * 分段、目录、命名由 {@link EvsRecordingManager} 统一控制，
  * 存储清理复用 EVCam 现有的 {@link StorageCleanupManager}。
@@ -29,7 +33,12 @@ public class EvsVideoRecorder {
 
     private static final String TAG = "EvsVideoRecorder";
 
-    private static final String MIME = MediaFormat.MIMETYPE_VIDEO_AVC;
+    private static final String MIME_AVC = MediaFormat.MIMETYPE_VIDEO_AVC;
+    private static final String MIME_HEVC = MediaFormat.MIMETYPE_VIDEO_HEVC;
+    /** HEVC 同画质约需 AVC 的 70% 码率；不支持 HEVC 时回退 AVC 原码率。 */
+    private static final float HEVC_BITRATE_SCALE = 0.70f;
+    private static final String PREF_ENCODER = "evs_encoder";
+    private static final String KEY_HEVC_DISABLED = "hevc_disabled";
     // 每路队列 6 帧吸收编码抖动；帧缓冲由共享 EvsFramePool 统一管理。
     private static final long MIN_VALID_FILE_SIZE = 1024;
 
@@ -38,6 +47,8 @@ public class EvsVideoRecorder {
 
     // 画质参数在 applyQualityConfig() 中按设置刷新，下个分段生效。
     private int bitrate = 4_000_000;
+    private int effectiveBitrate = 4_000_000;
+    private String mime = MIME_AVC;
     private int frameRate = 10;
     private int iFrameIntervalSec = 2;
     private long minFrameIntervalNs = 100_000_000L;
@@ -56,6 +67,11 @@ public class EvsVideoRecorder {
     private boolean muxerStarted = false;
     private File currentFile;
     private long segmentStartNs;
+    private String currentTimestamp;
+    private long segmentOpenAtMs;
+    private int receivedFrames;
+    /** HEVC 运行时资源不足时置位，后续分段直接用 AVC，避免重复失败。 */
+    private boolean forceAvc;
 
     private final ArrayBlockingQueue<EvsFrame> queue = new ArrayBlockingQueue<>(6);
     private byte[] nv12;
@@ -73,6 +89,10 @@ public class EvsVideoRecorder {
         this.position = position;
         this.width = width;
         this.height = height;
+        // This unit's MTK HEVC encoder cannot run 4 lanes concurrently; remember
+        // one runtime failure so later segments/launches go straight to AVC.
+        forceAvc = this.context.getSharedPreferences(PREF_ENCODER, Context.MODE_PRIVATE)
+                .getBoolean(KEY_HEVC_DISABLED, false);
         applyQualityConfig();
         nv12 = new byte[width * height * 3 / 2];
     }
@@ -184,44 +204,14 @@ public class EvsVideoRecorder {
             // 正在写入、没有 moov 的半成品 mp4。
             cleanupStaleTemp(dir);
             currentFile = new File(dir, timestamp + "_" + position + ".mp4.tmp");
+            currentTimestamp = timestamp;
+            segmentOpenAtMs = SystemClock.uptimeMillis();
+            receivedFrames = 0;
 
-            encoder = MediaCodec.createEncoderByType(MIME);
-            colorFormat = chooseColorFormat(encoder.getCodecInfo(), width, height);
-            if (colorFormat < 0) {
-                AppLog.e(TAG, "no supported YUV color format for " + MIME);
-                encoder.release();
-                encoder = null;
+            if (!createEncoder()) {
+                AppLog.e(TAG, "no usable AVC/HEVC encoder");
                 return;
             }
-
-            MediaFormat format = MediaFormat.createVideoFormat(MIME, width, height);
-            format.setInteger(MediaFormat.KEY_COLOR_FORMAT, colorFormat);
-            format.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
-            format.setInteger(MediaFormat.KEY_FRAME_RATE, frameRate);
-            format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iFrameIntervalSec);
-            // 实时录制提示：部分车机编码器会因此降低缓冲和延迟。
-            try {
-                format.setInteger(MediaFormat.KEY_PRIORITY, 0); // realtime
-            } catch (Throwable ignored) {
-            }
-            try {
-                format.setInteger(MediaFormat.KEY_OPERATING_RATE, 30);
-            } catch (Throwable ignored) {
-            }
-            applyHighProfileIfSupported(encoder, format);
-            // 低光/运动下 VBR 容易把码率压得太低，优先用 CBR 保住画面细节。
-            try {
-                MediaCodecInfo.CodecCapabilities caps =
-                        encoder.getCodecInfo().getCapabilitiesForType(MIME);
-                MediaCodecInfo.EncoderCapabilities ec = caps.getEncoderCapabilities();
-                int cbr = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR;
-                if (ec != null && ec.isBitrateModeSupported(cbr)) {
-                    format.setInteger(MediaFormat.KEY_BITRATE_MODE, cbr);
-                }
-            } catch (Throwable ignored) {
-            }
-            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-            encoder.start();
 
             muxer = new MediaMuxer(currentFile.getAbsolutePath(),
                     MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
@@ -232,7 +222,8 @@ public class EvsVideoRecorder {
             firstPtsSlot = -1;
 
             AppLog.i(TAG, "segment open " + currentFile.getAbsolutePath()
-                    + " fmt=" + colorFormat + " bitrate=" + bitrate
+                    + " fmt=" + colorFormat + " codec=" + mime
+                    + " bitrate=" + effectiveBitrate
                     + " fps=" + frameRate + " gop=" + iFrameIntervalSec + "s");
 
             if (handler != null) {
@@ -246,11 +237,28 @@ public class EvsVideoRecorder {
 
     private void encodeLoop() {
         if (!running || encoder == null) return;
+        // HEVC 在本车 4 路并发时可能报资源不足（0x80001005）且无输出。
+        // 3 秒内没有输出格式/关键帧就自动切 AVC，保证录制不中断。
+        if (!forceAvc && muxer != null && !muxerStarted
+                && SystemClock.uptimeMillis() - segmentOpenAtMs > 3000
+                && receivedFrames >= 10) {
+            AppLog.w(TAG, "HEVC no output in 3s, fallback to AVC: " + position);
+            forceAvc = true;
+            context.getSharedPreferences(PREF_ENCODER, Context.MODE_PRIVATE)
+                    .edit().putBoolean(KEY_HEVC_DISABLED, true).apply();
+            String ts = currentTimestamp;
+            closeSegment();
+            if (running && ts != null) {
+                openSegment(ts);
+            }
+            return;
+        }
         try {
             drainEncoder(false);
 
             EvsFrame frame = queue.poll(20, TimeUnit.MILLISECONDS);
             if (frame != null) {
+                receivedFrames++;
                 try {
                     encodeFrame(frame);
                 } finally {
@@ -271,13 +279,100 @@ public class EvsVideoRecorder {
     }
 
     /**
-     * 在编码器支持时启用 H.264 High Profile（CABAC），提升运动/低光压缩效率。
-     * 不支持则保持默认 profile，避免 configure 失败。
+     * HEVC 优先、AVC 回退；设置码率/帧率/GOP/CBR/profile 并启动编码器。
+     * HEVC 码率取 AVC 预设的 70%，在相近画质下减小文件。
      */
-    private void applyHighProfileIfSupported(MediaCodec encoder, MediaFormat format) {
+    private boolean createEncoder() {
+        String[] candidates = forceAvc
+                ? new String[]{MIME_AVC}
+                : new String[]{MIME_HEVC, MIME_AVC};
+        for (String candidate : candidates) {
+            MediaCodec enc = null;
+            try {
+                enc = MediaCodec.createEncoderByType(candidate);
+                int fmt = chooseColorFormat(enc.getCodecInfo(), width, height, candidate);
+                if (fmt < 0) {
+                    AppLog.w(TAG, "no supported YUV color format for " + candidate);
+                    enc.release();
+                    continue;
+                }
+                int target = MIME_HEVC.equals(candidate)
+                        ? Math.max(500_000, (int) (bitrate * HEVC_BITRATE_SCALE))
+                        : bitrate;
+                MediaFormat format = MediaFormat.createVideoFormat(candidate, width, height);
+                format.setInteger(MediaFormat.KEY_COLOR_FORMAT, fmt);
+                format.setInteger(MediaFormat.KEY_BIT_RATE, target);
+                format.setInteger(MediaFormat.KEY_FRAME_RATE, frameRate);
+                format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iFrameIntervalSec);
+                // 实时录制提示：部分车机编码器会因此降低缓冲和延迟。
+                try {
+                    format.setInteger(MediaFormat.KEY_PRIORITY, 0); // realtime
+                } catch (Throwable ignored) {
+                }
+                try {
+                    format.setInteger(MediaFormat.KEY_OPERATING_RATE, 30);
+                } catch (Throwable ignored) {
+                }
+                applyCodecProfileIfSupported(enc, format, candidate);
+                // 低光/运动下 VBR 容易把码率压得太低，优先用 CBR 保住画面细节。
+                try {
+                    MediaCodecInfo.CodecCapabilities caps =
+                            enc.getCodecInfo().getCapabilitiesForType(candidate);
+                    MediaCodecInfo.EncoderCapabilities ec = caps.getEncoderCapabilities();
+                    int cbr = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR;
+                    if (ec != null && ec.isBitrateModeSupported(cbr)) {
+                        format.setInteger(MediaFormat.KEY_BITRATE_MODE, cbr);
+                    }
+                } catch (Throwable ignored) {
+                }
+                enc.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                enc.start();
+                encoder = enc;
+                mime = candidate;
+                colorFormat = fmt;
+                effectiveBitrate = target;
+                AppLog.i(TAG, "encoder " + candidate + " bitrate=" + target
+                        + " (preset=" + bitrate + ")");
+                return true;
+            } catch (Throwable t) {
+                AppLog.w(TAG, "encoder " + candidate + " unavailable: " + t.getMessage());
+                if (enc != null) {
+                    try {
+                        enc.release();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * HEVC 用 Main profile；AVC 用 High profile。不支持则保持默认，避免 configure 失败。
+     */
+    private void applyCodecProfileIfSupported(MediaCodec encoder, MediaFormat format,
+                                              String mimeType) {
         try {
             MediaCodecInfo.CodecCapabilities caps =
-                    encoder.getCodecInfo().getCapabilitiesForType(MIME);
+                    encoder.getCodecInfo().getCapabilitiesForType(mimeType);
+            if (MIME_HEVC.equals(mimeType)) {
+                boolean main = false;
+                boolean level41 = false;
+                for (MediaCodecInfo.CodecProfileLevel pl : caps.profileLevels) {
+                    if (pl.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain) main = true;
+                    if (pl.level >= MediaCodecInfo.CodecProfileLevel.HEVCMainTierLevel41) level41 = true;
+                }
+                if (main) {
+                    format.setInteger(MediaFormat.KEY_PROFILE,
+                            MediaCodecInfo.CodecProfileLevel.HEVCProfileMain);
+                    if (level41) {
+                        format.setInteger(MediaFormat.KEY_LEVEL,
+                                MediaCodecInfo.CodecProfileLevel.HEVCMainTierLevel41);
+                    }
+                    AppLog.i(TAG, "encoder profile=HEVC Main level41=" + level41);
+                }
+                return;
+            }
             boolean high = false;
             boolean level41 = false;
             for (MediaCodecInfo.CodecProfileLevel pl : caps.profileLevels) {
@@ -510,10 +605,11 @@ public class EvsVideoRecorder {
         return ySize + uvSize * 2;
     }
 
-    private static int chooseColorFormat(MediaCodecInfo info, int width, int height) {
+    private static int chooseColorFormat(MediaCodecInfo info, int width, int height,
+                                         String mimeType) {
         try {
             MediaCodecInfo.CodecCapabilities caps =
-                    info.getCapabilitiesForType(MIME);
+                    info.getCapabilitiesForType(mimeType);
             boolean hasNv12 = false;
             boolean hasI420 = false;
             for (int fmt : caps.colorFormats) {

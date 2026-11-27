@@ -8,13 +8,12 @@
 //   magic=0x45564331, camera_id, width, height, format, stride, size, flags,
 //   timestamp_ns, then size bytes of YUYV.
 //
-// Camera mapping (EVCam convention: cam0=back, cam1=right, cam2=left,
-// cam3=front) from vendor CAMERA_SEQ (lane0=rear, lane1=front, lane2=right,
-// lane3=left):
+// Camera mapping (2026-11-27: front->right, right->left, left->front;
+// back unchanged). EVCam ids: cam0=back, cam1=right, cam2=left, cam3=front.
 //   lane 0 -> cam 0 (back)
-//   lane 2 -> cam 1 (right)
-//   lane 3 -> cam 2 (left)
-//   lane 1 -> cam 3 (front)
+//   lane 1 -> cam 1 (right)   [old front]
+//   lane 2 -> cam 2 (left)    [old right]
+//   lane 3 -> cam 3 (front)   [old left]
 //
 // The hook only copies frames; the original return value is passed through
 // untouched, so native 360 rendering keeps working.
@@ -123,6 +122,14 @@ pthread_mutex_t g_client_mutex = PTHREAD_MUTEX_INITIALIZER;
 int g_clients[kMaxClients];
 int g_client_count = 0;
 
+// Preallocated frame buffers: the camera thread only copies, never allocates.
+// If all buffers are busy (slow client), frames are dropped instead of
+// blocking the AVM camera thread.
+constexpr int kPoolBuffers = 4;
+pthread_mutex_t g_pool_mutex = PTHREAD_MUTEX_INITIALIZER;
+uint8_t* g_pool[kPoolBuffers] = {};
+bool g_pool_busy[kPoolBuffers] = {};
+
 int g_total_frames = 0;
 int64_t g_last_send_ms = 0;
 int g_streaming_started = 0;
@@ -155,6 +162,9 @@ bool send_all(int fd, const void* data, size_t len) {
     }
     return true;
 }
+
+uint8_t* acquire_buffer();
+void release_buffer(uint8_t* buffer);
 
 void close_client_locked(int fd) {
     close(fd);
@@ -206,7 +216,7 @@ void* sender_thread(void*) {
             }
         }
         pthread_mutex_unlock(&g_client_mutex);
-        free(packet.data);
+        release_buffer(packet.data);
     }
     return nullptr;
 }
@@ -258,9 +268,43 @@ void* server_thread(void*) {
 void start_streaming_locked() {
     if (g_streaming_started) return;
     g_streaming_started = 1;
+    pthread_mutex_lock(&g_pool_mutex);
+    for (int i = 0; i < kPoolBuffers; i++) {
+        if (!g_pool[i]) {
+            g_pool[i] = static_cast<uint8_t*>(malloc(4 * kFrameBytes));
+        }
+    }
+    pthread_mutex_unlock(&g_pool_mutex);
+    LOGI("frame pool ready: %d x %d bytes", kPoolBuffers, 4 * kFrameBytes);
     pthread_t tid;
     pthread_create(&tid, nullptr, server_thread, nullptr);
     pthread_create(&tid, nullptr, sender_thread, nullptr);
+}
+
+uint8_t* acquire_buffer() {
+    uint8_t* result = nullptr;
+    pthread_mutex_lock(&g_pool_mutex);
+    for (int i = 0; i < kPoolBuffers; i++) {
+        if (g_pool[i] && !g_pool_busy[i]) {
+            g_pool_busy[i] = true;
+            result = g_pool[i];
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_pool_mutex);
+    return result;
+}
+
+void release_buffer(uint8_t* buffer) {
+    if (!buffer) return;
+    pthread_mutex_lock(&g_pool_mutex);
+    for (int i = 0; i < kPoolBuffers; i++) {
+        if (g_pool[i] == buffer) {
+            g_pool_busy[i] = false;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_pool_mutex);
 }
 
 int client_count() {
@@ -287,7 +331,7 @@ void enqueue_banner(const ImgBuffer& buffer) {
 
     g_last_send_ms = now;
 
-    uint8_t* data = static_cast<uint8_t*>(malloc(4 * kFrameBytes));
+    uint8_t* data = acquire_buffer();
     if (!data) return;
 
     // stride is reported in pixels on this unit (5120), but tolerate bytes.
@@ -322,7 +366,7 @@ void enqueue_banner(const ImgBuffer& buffer) {
 
     pthread_mutex_lock(&g_queue_mutex);
     if (g_queue_count == kQueueCapacity) {
-        free(g_queue[g_queue_head].data);
+        release_buffer(g_queue[g_queue_head].data);
         g_queue_head = (g_queue_head + 1) % kQueueCapacity;
         g_queue_count--;
     }

@@ -76,8 +76,11 @@ adb reboot
 
 - hook 只拦截 `LiteCameraFrame::getImgBuffer()` 并复制帧，原返回值不变。
 - 模块用 Magisk overlay 增加文件，不修改 /vendor 分区本身。
+- `service.sh` 只通过 init `stop/start` 重启 AVM，绝不 `kill -9`；
+  stop 超时/发现重复实例时拒绝再起第二个，避免相机争抢。
+- 模块日志：`/data/local/tmp/evcam_avm_module.log`。
 - 进入 Magisk 安全模式时 wrapper 不生效，原生 AVM 正常，但 EVCam 会等待 hook。
 - 手动 `killall ecarx_avm` 可能导致 MTK ISP pipe 卡住（需重启车机）；
-  正常 `stop/start` 未复现。
+  安全重启用 `avm_probe/restart_avm_safe.sh`。
 - 详细原理、探测数据与 EVCam 改动见
   [`docs/23款VF11-A2_AVM_HOOK.md`](../../docs/23款VF11-A2_AVM_HOOK.md)。

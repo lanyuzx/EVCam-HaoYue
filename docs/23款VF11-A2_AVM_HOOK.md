@@ -1,7 +1,7 @@
 # 23 款 VF11-A2（IHU518G）AVM 摄像头接入 EVCam
 
 > 适用：23 款吉利豪越 L，车机 `IHU518G / VF11_A2`，Android 9，无 EVS。
-> 验证版本：EVCam `1.7.3-test-11272231`（versionCode 142）+ Magisk 模块 `evcam_avm_hook`。
+> 验证版本：EVCam `1.7.3-test-11272305`（versionCode 142）+ Magisk 模块 `evcam_avm_hook`。
 > 结论：**Camera2 不可用；四路原始帧由 `ecarx_avm` 独占。通过 LD_PRELOAD hook
 > `liblitecamdev.so` 的 `LiteCameraFrame::getImgBuffer()`，把 5120×800 YUY2 横幅
 > 切成四路 1280×800，经 `@evcam_avm` 输出给 EVCam。**
@@ -82,30 +82,34 @@ anon_inode:dmabuf × 8（8,192,000 B）
 
 ### 1.3 机位映射
 
-vendor 通道顺序（banner 从左到右）：
+2026-11-27 实车要求重排：**前→右、右→左、左→前，后不变**。
+banner 的 vendor lane 顺序不变：
 
 ```text
-lane0 = rear
-lane1 = front
-lane2 = right
-lane3 = left
+lane0 = rear（后）
+lane1 = front（旧前）
+lane2 = right（旧右）
+lane3 = left（旧左）
 ```
 
-EVCam 约定（`EvsRecordingManager.POSITIONS`）：
+EVCam 约定（`EvsRecordingManager.POSITIONS`）+ 新映射：
 
 ```text
-cam0 = back
-cam1 = right
-cam2 = left
-cam3 = front
+cam0 = back  <- lane0
+cam1 = right <- lane1（旧前）
+cam2 = left  <- lane2（旧右）
+cam3 = front <- lane3（旧左）
 ```
 
-所以 hook 内重排：
+hook 内重排：
 
 ```cpp
-// cam -> banner lane
-static const int LANE_FOR_CAM[4] = {0, 2, 3, 1};
+// cam -> banner lane（2026-11-27 前→右、右→左、左→前）
+static const int LANE_FOR_CAM[4] = {0, 1, 2, 3};
 ```
+
+> 录像文件名 `_back/right/left/front.mp4` 跟随新标签；
+> 物理相机和 MAX9286 通道没有变，只是 UI/文件名映射旋转。
 
 ---
 
@@ -259,7 +263,7 @@ public String getEvsSocketName() {
 `MainActivity`：
 
 - 不再自动拉起 EVS daemon
-- 未连上时显示“等待 AVM hook 出流…”；已连上则不覆盖状态条（v11272231 修复）
+- 未连上时显示“等待 AVM hook 出流…”；已连上则不覆盖状态条（v11272305 修复）
 
 ### 4.4 实测结果
 
@@ -270,11 +274,44 @@ EvsRecordingManager: EVS recorders started, segment=20261127_221532
 EvsVideoRecorder: segment open .../back.mp4.tmp fmt=21 bitrate=4000000 fps=10 gop=2s
 ```
 
-- 四路预览：前/右/左/后 与画面一致
-- 四路 MP4：H.264 High Profile、4Mbps、10fps、5 分钟分段
+- 四路预览：右/左/前 已按 2026-11-27 新映射旋转
+- 四路 MP4：**H.265 优先**；本车 4 路并发 HEVC 资源不足，自动回退
+  **H.264 High Profile 4Mbps**、10fps、5 分钟分段
 - 测试段文件约 15–50MB/路（随时长增长）
 
-### 4.5 安装注意
+### 4.5 H.265（HEVC）压缩
+
+`EvsVideoRecorder` 的编码选择：
+
+```text
+优先 video/hevc（Main profile，CBR）
+  -> 码率 = 画质预设 × 0.70
+     标准 2.0 -> 1.4 Mbps
+     清晰 4.0 -> 2.8 Mbps
+     证据 6.0 -> 4.2 Mbps
+  -> 失败/不支持则回退 video/avc（原码率、High profile）
+```
+
+- 文件仍为 `.mp4`，`MediaMuxer` 写 HEVC track；
+- 回放需要设备/车机支持 HEVC 解码（MTK Android 9 硬件解码）；
+- 日志：`EvsVideoRecorder: encoder video/hevc bitrate=...`、
+  `segment open ... codec=video/hevc`；
+- 如果 HEVC 编码器存在但配置失败，会自动回退，不会中断录制。
+
+**本车实测限制**：VF11 的 MTK HEVC 编码器在 **4 路 1280×800@10fps 并发**时
+报 `MediaCodec err 0x80001005`（资源不足），没有输出。App 会在 3 秒无输出后
+自动切回 AVC，并把 `hevc_disabled=true` 持久化；之后启动/分段直接使用 AVC，
+避免反复产生空段。因此**这台车实际写的是 H.264 4Mbps**；HEVC 在支持 4 路
+并发的设备上才会真正生效。
+
+如需重新尝试 HEVC（例如系统升级后）：
+
+```bash
+adb shell 'su -c "rm -f /data/data/com.kooo.evcam/shared_prefs/evs_encoder.xml"'
+# 重启 App
+```
+
+### 4.6 安装注意
 
 - 首次安装需授予 **存储权限**，否则 `EvsVideoRecorder` 报
   `EACCES (Permission denied)`、文件不生成：
@@ -286,6 +323,20 @@ adb shell pm grant com.kooo.evcam android.permission.READ_EXTERNAL_STORAGE
 
 - 离线授权：作者通用短码 `687465`（见 `tools/license/README.md`），
   仅测试用，勿公开传播。
+
+### 4.7 防卡死 / 安全重启
+
+- hook 使用 **4 块预分配帧缓冲（4 × 8MB）**：相机线程只做拷贝，不在
+  `getImgBuffer()` 里 malloc；缓冲耗尽/队列满时直接丢帧，不阻塞 AVM。
+- 发送线程独立；慢客户端 200ms 发送超时后断开，不影响相机线程。
+- Magisk `service.sh` 只通过 init `stop/start`，**绝不 kill -9**；
+  stop 超时就拒绝再起第二个实例；启动失败只重试一次并提示重启。
+- 新增：
+  - `avm_probe/avm_guard.sh`：只读体检（pid/exe/socket/service/module log）；
+  - `avm_probe/restart_avm_safe.sh`：安全 stop/start，拒绝重复实例。
+- **不要** `killall ecarx_avm`；如果 ISP pipe 已经卡住
+  （`configPipe fail / attach IRQ failed`），只能重启车机。
+- App 的 hook 模式不 pause、不杀 daemon（见 4.2/4.3）。
 
 ---
 
@@ -380,7 +431,8 @@ wrapper 不生效，原生 AVM 正常，但 EVCam 会等待 hook。
 | 诊断 root 弹窗 | hook 模式下 `CameraDiagnostics` 仍会执行 `su` 检测，触发一次 Magisk 授权弹窗；可改为跳过 |
 | 存储权限 | 首次安装必须授予读写存储，否则录制 `EACCES`；可在 App 内补引导 |
 | 长时间运行 | 尚未做 24 小时长跑/高温测试；建议观察 CPU 温度与断流 |
-| 机位确认 | 当前映射按 vendor `CAMERA_SEQ` + 画面验证；若实车左右相反，只需改 `LANE_FOR_CAM` |
+| HEVC 4 路并发 | VF11 的 MTK HEVC 编码器资源不足（`0x80001005`），App 3 秒无输出后回退 AVC 并持久化；本车实际为 H.264 4Mbps |
+| 机位确认 | 2026-11-27 已按 **前→右、右→左、左→前** 重排；如实车不符只改 `LANE_FOR_CAM` |
 | 模块依赖 | 需要 Magisk；卸载 Magisk 后回到原厂 AVM，EVCam 无流 |
 
 ---

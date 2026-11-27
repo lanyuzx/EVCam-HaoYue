@@ -28,8 +28,13 @@ constexpr uint32_t kYuyv = 0x56595559;               // 'YUYV'
 constexpr uint32_t kYuy2 = 20;                       // HAL_PIXEL_FORMAT_YCbCr_422_I
 constexpr int kSendIntervalMs = 100;                 // 10 fps
 
-// EVCam camera id -> banner lane (vendor CAMERA_SEQ: rear/front/right/left).
-constexpr int kLaneForCam[4] = {0, 2, 3, 1};
+// EVCam camera id -> banner lane. 2026-11-27 机位重排：
+// 前→右、右→左、左→前，后不变。
+//   cam0 back  <- lane0 (rear)
+//   cam1 right <- lane1 (old front)
+//   cam2 left  <- lane2 (old right)
+//   cam3 front <- lane3 (old left)
+constexpr int kLaneForCam[4] = {0, 1, 2, 3};
 
 // LiteCameraFrame::getImgBuffer() return value (0x40 bytes).
 constexpr size_t kImgBufferSize = 0x40;
