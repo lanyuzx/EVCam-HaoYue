@@ -1,0 +1,8 @@
+#!/system/bin/sh
+# Init entry for ecarx_avm (overlaid by the EVCam Magisk module).
+# Loads the frame-capture hook (if present) and then execs the original
+# vendor binary kept as ecarx_avm.real.
+if [ -f /vendor/lib64/evcam_avm_hook.so ]; then
+    export LD_PRELOAD=/vendor/lib64/evcam_avm_hook.so
+fi
+exec /vendor/bin/ecarx_avm.real "$@"

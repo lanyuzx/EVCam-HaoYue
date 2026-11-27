@@ -1,0 +1,3 @@
+# Keep shell entry points LF even on Windows checkouts (Magisk/init execve).
+*.sh text eol=lf
+magisk/evcam_avm_hook/system/vendor/bin/ecarx_avm text eol=lf

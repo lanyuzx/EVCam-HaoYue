@@ -1164,6 +1164,14 @@ public class MainActivity extends AppCompatActivity {
             if (!evsPreviewSubscribed || EvsRecordingService.isEvsConnected()) {
                 return;
             }
+            if (AppConfig.isAvmHookDevice()) {
+                // 23 款没有 EVS daemon，采集由外部注入 ecarx_avm 的 hook 提供。
+                AppLog.i(TAG, "AVM hook mode: wait for external @evcam_avm hook");
+                if (evsStatusView != null) {
+                    evsStatusView.post(() -> evsStatusView.setText("等待 AVM hook 出流…"));
+                }
+                return;
+            }
             if (EvsRecordingService.isAvmPaused()
                     || AvmForegroundMonitor.isAvmActive(MainActivity.this)) {
                 AppLog.i(TAG, "AVM active, skip EVS auto start");
@@ -1204,6 +1212,24 @@ public class MainActivity extends AppCompatActivity {
 
     /** EVS 启动失败时显示可操作的引导，并生成 /sdcard/evcam_setup.sh。 */
     private void showEvsSetupDialog(String reason) {
+        if (AppConfig.isAvmHookDevice()) {
+            if (evsSetupDialogShown) return;
+            evsSetupDialogShown = true;
+            runOnUiThread(() -> {
+                try {
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle("EVCam 等待 AVM hook")
+                            .setMessage("23 款车机没有 EVS，需要先加载 ecarx_avm hook。\n\n"
+                                    + (reason == null ? "" : "原因：" + shortError(reason) + "\n\n")
+                                    + "重启车机后重新加载 hook，或联系作者。")
+                            .setPositiveButton("关闭", null)
+                            .show();
+                } catch (Throwable t) {
+                    AppLog.w(TAG, "hook dialog failed: " + t.getMessage());
+                }
+            });
+            return;
+        }
         if (evsSetupDialogShown) return;
         evsSetupDialogShown = true;
         runOnUiThread(() -> {

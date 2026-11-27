@@ -178,11 +178,14 @@ public class EvsRecordingService extends Service {
             // 启动时先确认 360/倒车是否已经在前台。
             // 只有“已确认”的 AVM 才避让；单纯 VIDEO_REQUEST_AVM=1 不会触发，
             // 避免属性常驻 1 的车辆被误判成永久暂停、界面空白。
+            final boolean hookMode = AppConfig.isAvmHookDevice();
             boolean avmAtStart = false;
-            try {
-                avmAtStart = AvmForegroundMonitor.isAvmConfirmed(this);
-            } catch (Throwable t) {
-                AppLog.w(TAG, "startup AVM check failed: " + t.getMessage());
+            if (!hookMode) {
+                try {
+                    avmAtStart = AvmForegroundMonitor.isAvmConfirmed(this);
+                } catch (Throwable t) {
+                    AppLog.w(TAG, "startup AVM check failed: " + t.getMessage());
+                }
             }
             if (avmAtStart) {
                 avmPaused = true;
@@ -224,7 +227,8 @@ public class EvsRecordingService extends Service {
                         updateNotification(NOTIF_STALL);
                     }
                 }
-            }, true);
+            }, true, AppConfig.isAvmHookDevice()
+                    ? EvsRawClient.SOCKET_AVM : EvsRawClient.SOCKET_EVS);
             newClient.setPreviewListener(sPreviewListener);
             EvsRecordingManager newManager = new EvsRecordingManager(this);
 
@@ -278,6 +282,12 @@ public class EvsRecordingService extends Service {
 
     /** 360/倒车检测要快（100ms），不能等 6 秒的录制看门狗。 */
     private void startAvmWatch() {
+        if (AppConfig.isAvmHookDevice()) {
+            // 23 款 hook 跑在 ecarx_avm 内部，与本车 360 共用相机，不存在抢占；
+            // 不要因为 360 在前台就暂停录制。
+            AppLog.i(TAG, "AVM hook mode: skip AVM pause monitor");
+            return;
+        }
         if (avmWatchRunning) return;
         avmWatchRunning = true;
         avmWatchThread = new Thread(() -> {
@@ -324,6 +334,7 @@ public class EvsRecordingService extends Service {
      * 不杀 daemon 的话它会一直占着 avm 摄像头，原生 360 打开就会卡死。
      */
     private void pauseForAvm() {
+        if (AppConfig.isAvmHookDevice()) return;
         avmPaused = true;
         sAvmPaused = true;
         staleChecks = 0;
@@ -348,6 +359,7 @@ public class EvsRecordingService extends Service {
     }
 
     private void resumeAfterAvm() {
+        if (AppConfig.isAvmHookDevice()) return;
         avmPaused = false;
         sAvmPaused = false;
         avmResuming = true;
@@ -393,6 +405,10 @@ public class EvsRecordingService extends Service {
         try {
             // 首轮 ensure() 可能还在执行（本地 ADB 最坏 20 多秒），先别抢着重启。
             if (!initialStartDone || avmPaused || avmResuming) return;
+            if (AppConfig.isAvmHookDevice()) {
+                // hook 进程由外部维护，App 不重启；EvsRawClient 会自己重连。
+                return;
+            }
             EvsRawClient c = client;
             boolean connected = c != null && c.isConnected();
             long now = SystemClock.uptimeMillis();

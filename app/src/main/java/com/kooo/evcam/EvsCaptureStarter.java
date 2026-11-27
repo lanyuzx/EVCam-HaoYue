@@ -191,6 +191,10 @@ public class EvsCaptureStarter {
      * 供 360/倒车避让时调用，避免原生 AVM 打开同一个摄像头时卡死。
      */
     public static Result stopDaemon(Context context) {
+        if (AppConfig.isAvmHookDevice()) {
+            sLastStatus = "hook: keep running";
+            return new Result(true, "AVM hook untouched");
+        }
         sLastStatus = "stop: starting";
         try {
             String command = "killall evs_camera_daemon 2>/dev/null; echo DAEMON_STOPPED";
@@ -213,12 +217,17 @@ public class EvsCaptureStarter {
         }
     }
 
-    /** 检查 @evcam_evs 是否已有 daemon 在监听；有就不要再重启。 */
+    /** 检查当前数据源 socket 是否已在监听（EVS daemon 或 23 款 AVM hook）。 */
     public static boolean isSocketAvailable() {
+        return isSocketAvailable(AppConfig.isAvmHookDevice()
+                ? EvsRawClient.SOCKET_AVM : EvsRawClient.SOCKET_EVS);
+    }
+
+    private static boolean isSocketAvailable(String name) {
         android.net.LocalSocket socket = new android.net.LocalSocket();
         try {
             socket.connect(new android.net.LocalSocketAddress(
-                    "evcam_evs", android.net.LocalSocketAddress.Namespace.ABSTRACT));
+                    name, android.net.LocalSocketAddress.Namespace.ABSTRACT));
             return true;
         } catch (Throwable t) {
             return false;
@@ -240,6 +249,12 @@ public class EvsCaptureStarter {
      */
     public static Result ensure(Context context) {
         sForceUsed = false;
+        // 23 款：AVM hook 由外部加载，App 不启动/重启任何采集进程。
+        if (AppConfig.isAvmHookDevice()) {
+            boolean ok = isSocketAvailable();
+            sLastStatus = ok ? "hook: running" : "hook: waiting";
+            return new Result(ok, ok ? "AVM hook running" : "AVM hook not running");
+        }
         // 360/倒车已经确认在前台时绝不启动 daemon，避免和原车引擎抢 avm 摄像头。
         if (AvmForegroundMonitor.isAvmConfirmed(context)) {
             sLastStatus = "ensure: AVM active, skipped";
@@ -272,6 +287,11 @@ public class EvsCaptureStarter {
      * 用于覆盖安装后旧 daemon 仍在运行、socket 仍可连的情况。
      */
     public static Result ensureOrUpgrade(Context context) {
+        if (AppConfig.isAvmHookDevice()) {
+            boolean ok = isSocketAvailable();
+            sLastStatus = ok ? "hook: running" : "hook: waiting";
+            return new Result(ok, ok ? "AVM hook running" : "AVM hook not running");
+        }
         String installed = context.getSharedPreferences(PREF_DAEMON, Context.MODE_PRIVATE)
                 .getString(KEY_DAEMON_VERSION, "");
         if (DAEMON_VERSION.equals(installed) && isSocketAvailable()) {
@@ -424,6 +444,11 @@ public class EvsCaptureStarter {
      * 供录制服务看门狗在 daemon 崩溃或断流时调用。
      */
     public static Result restartDaemon(Context context) {
+        if (AppConfig.isAvmHookDevice()) {
+            boolean ok = isSocketAvailable();
+            sLastStatus = ok ? "hook: running" : "hook: waiting";
+            return new Result(ok, ok ? "AVM hook running" : "AVM hook not running");
+        }
         sLastStatus = "restart: starting";
         // 看门狗/恢复流程也不能在 360 活跃时重启 daemon。
         if (AvmForegroundMonitor.isAvmConfirmed(context)) {

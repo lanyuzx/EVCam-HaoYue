@@ -43,7 +43,8 @@ public class EvsRawClient {
     }
 
     private static final String TAG = "EvsRawClient";
-    private static final String SOCKET_NAME = "evcam_evs";
+    public static final String SOCKET_EVS = "evcam_evs";
+    public static final String SOCKET_AVM = "evcam_avm";
     private static final int HEADER_SIZE = 40;
     private static final int MAGIC = 0x45564331;
     private static final int MAX_FRAME_BYTES = 64 * 1024 * 1024;
@@ -57,6 +58,8 @@ public class EvsRawClient {
     private final Listener listener;
     /** 只录制时关闭预览拷贝/转换，省 CPU 和 GC（后台 24 小时很关键）。 */
     private final boolean previewEnabled;
+    /** 数据来源 socket：EVS daemon @evcam_evs 或 23 款 AVM hook @evcam_avm。 */
+    private final String socketName;
     private volatile RawListener rawListener;
     /** 动态预览订阅：Activity 可见时才转换，暂停时置空。 */
     private volatile Listener previewListener;
@@ -90,15 +93,23 @@ public class EvsRawClient {
     private volatile LocalSocket socket;
 
     public EvsRawClient(Listener listener) {
-        this(listener, true);
+        this(listener, true, SOCKET_EVS);
     }
 
     /**
      * @param previewEnabled false 时只跑 RawListener(录制)，不拷贝/转换预览帧。
      */
     public EvsRawClient(Listener listener, boolean previewEnabled) {
+        this(listener, previewEnabled, SOCKET_EVS);
+    }
+
+    /**
+     * @param socketName {@link #SOCKET_EVS} 或 {@link #SOCKET_AVM}
+     */
+    public EvsRawClient(Listener listener, boolean previewEnabled, String socketName) {
         this.listener = listener;
         this.previewEnabled = previewEnabled;
+        this.socketName = socketName != null ? socketName : SOCKET_EVS;
         for (int i = 0; i < 4; i++) frameLocks[i] = new Object();
     }
 
@@ -175,11 +186,11 @@ public class EvsRawClient {
             LocalSocket local = null;
             try {
                 local = new LocalSocket();
-                local.connect(new LocalSocketAddress(SOCKET_NAME,
+                local.connect(new LocalSocketAddress(socketName,
                         LocalSocketAddress.Namespace.ABSTRACT));
                 socket = local;
                 setConnected(true);
-                AppLog.i(TAG, "connected to @" + SOCKET_NAME);
+                AppLog.i(TAG, "connected to @" + socketName);
 
                 DataInputStream dis = new DataInputStream(
                         local.getInputStream());

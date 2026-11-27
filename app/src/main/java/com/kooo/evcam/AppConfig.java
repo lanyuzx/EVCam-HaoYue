@@ -611,7 +611,7 @@ public class AppConfig {
      * VX11 / 豪越 L 默认开启；其他车型默认关闭。
      */
     public boolean isEvsModeEnabled() {
-        return prefs.getBoolean(KEY_EVS_MODE_ENABLED, detectVx11());
+        return prefs.getBoolean(KEY_EVS_MODE_ENABLED, detectVx11() || isAvmHookDevice());
     }
 
     public void setEvsModeEnabled(boolean enabled) {
@@ -625,6 +625,22 @@ public class AppConfig {
         String s = (android.os.Build.PRODUCT + "|" + android.os.Build.DEVICE
                 + "|" + android.os.Build.MODEL).toLowerCase(java.util.Locale.US);
         return s.contains("vx11") || s.contains("haoyue");
+    }
+
+    /**
+     * 23 款 VF11-A2 / IHU518G（Android 9，无 EVS）。
+     * 该车机由 ecarx_avm 独占相机，EVCam 通过注入 AVM 的 LD_PRELOAD hook
+     * 从 @evcam_avm 取四路帧；不需要也不应该再启动 evs_camera_daemon。
+     */
+    public static boolean isAvmHookDevice() {
+        String s = (android.os.Build.PRODUCT + "|" + android.os.Build.DEVICE
+                + "|" + android.os.Build.MODEL).toLowerCase(java.util.Locale.US);
+        return s.contains("vf11") || s.contains("ihu518");
+    }
+
+    /** EVS 原始帧 socket：EVS 车机 @evcam_evs，23 款 AVM hook @evcam_avm。 */
+    public String getEvsSocketName() {
+        return isAvmHookDevice() ? "evcam_avm" : "evcam_evs";
     }
     
     /**

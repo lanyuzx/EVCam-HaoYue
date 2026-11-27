@@ -1,0 +1,83 @@
+# EVCam AVM Hook Magisk module (23 款 VF11-A2 / IHU518G)
+
+开机自动把 EVCam 的帧捕获 hook 加载进 `ecarx_avm`，通过抽象 socket
+`@evcam_avm` 输出四路 1280×800 YUYV，原生 360 不受影响。
+
+## 结构
+
+```text
+module.prop
+customize.sh
+service.sh
+system/vendor/bin/ecarx_avm              # wrapper：设置 LD_PRELOAD 后 exec .real
+system/vendor/bin/ecarx_avm.real         # 原厂 ecarx_avm 二进制
+system/vendor/lib64/evcam_avm_hook.so    # hook（新增文件，不覆盖原库）
+```
+
+## 启动时序
+
+这台车机的 `ecarx_avm` 启动早于 Magisk 挂载模块 overlay，第一次运行的是
+原厂二进制。因此 `service.sh` 会在 `sys.boot_completed` 后执行一次：
+
+```sh
+stop ecarx_avm
+sleep 2
+start ecarx_avm
+```
+
+第二次启动由 init 执行到模块 wrapper：
+
+```sh
+export LD_PRELOAD=/vendor/lib64/evcam_avm_hook.so
+exec /vendor/bin/ecarx_avm.real "$@"
+```
+
+hook 监听 `@evcam_avm`，原生 360 正常。原生 360 会因此中断约 3–5 秒。
+
+## 安装
+
+```bash
+adb push evcam_avm_hook.zip /data/local/tmp/
+adb shell 'su -c "magisk --install-module /data/local/tmp/evcam_avm_hook.zip"'
+adb reboot
+```
+
+## 验证
+
+```bash
+adb shell 'su -c "ps -A | grep ecarx_avm"'
+# 期望：ecarx_avm.real
+
+adb logcat -d -s AvmHook | tail
+# 期望：patched LiteCameraFrame vtable slot 9 -> ...
+#       listening @evcam_avm
+
+adb logcat -d -s EvsRawClient | tail
+# 期望：connected to @evcam_avm，frames cam0/1/2/3 持续增长
+```
+
+## 回退
+
+AVM 起不来或 360 异常时：
+
+```bash
+adb shell 'su -c "touch /data/adb/modules/evcam_avm_hook/disable"'
+adb reboot
+```
+
+或删除模块目录：
+
+```bash
+adb shell 'su -c "rm -rf /data/adb/modules/evcam_avm_hook"'
+adb reboot
+```
+
+## 注意
+
+- hook 只拦截 `LiteCameraFrame::getImgBuffer()` 并复制帧，原返回值不变。
+- 模块用 Magisk overlay 增加文件，不修改 /vendor 分区本身。
+- 进入 Magisk 安全模式时 wrapper 不生效，原生 AVM 正常，但 EVCam 会等待 hook。
+- 手动 `killall ecarx_avm` 可能导致 MTK ISP pipe 卡住（需重启车机）；
+  正常 `stop/start` 未复现。
+- 详细原理、探测数据与 EVCam 改动见
+  [`docs/23款VF11-A2_AVM_HOOK.md`](../../docs/23款VF11-A2_AVM_HOOK.md)。
