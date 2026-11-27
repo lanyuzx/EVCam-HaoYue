@@ -6,7 +6,7 @@ This file provides guidance to Claude Code when working with code in this reposi
 
 EVCam is an Android dashcam app for the 2026 Geely Haoyue L (ECARX VX11-A5 / IHU631G, Android 9). The surround-view cameras are not exposed through Camera2, and the vendor EVS HAL is single-client, so the primary capture path is an `LD_PRELOAD` hook inside the native `evsengine` renderer: it mirrors the 5120x800 YUYV banner into four 1280x800 lanes over abstract socket `@evcam_evs`. Camera2 code is retained internally as a development fallback but is not used on Haoyue L. It supports four-lane segmented recording, photo capture, playback, blind-spot overlays, and an offline license. Licensed under GPL-3.0.
 
-Current release line: v1.7.3 / versionCode 152 (`standard` and `platform` product flavors).
+Current release line: v1.7.3 / versionCode 153 (`standard` and `platform` product flavors).
 
 ## Build Commands
 
@@ -117,6 +117,17 @@ Single-module Android project (`app/`). Package: `com.kooo.evcam`.
   5/10/15 GB (default 10 GB), 5-minute segments.
 - Design/evolution details: `docs/VX11A5_CAMERA_SUBSYSTEM.md`,
   `docs/EVS_VX11A5_ANDROID9_NOTES.md`, `docs/EVS_VX11A5_ENGINE_PROBE.md`.
+
+### License / Activation
+
+- `LicenseManager` is the single entry point: 24-hour trial on first launch, then a
+  6-digit short code or ECDSA long code bound to the 9-digit install code.
+- The old universal code (`687465`) was removed in v153. Do not reintroduce a
+  code that bypasses the install-code binding.
+- Trial markers are written to prefs, public storage and `/data/local/tmp`; keep this
+  behavior when refactoring. Clock rollback over 5 minutes ends the trial.
+- `MainActivity`, `EvsRecordingService`, `BootReceiver` and `CameraForegroundService`
+  use `LicenseManager.isUsable()` (activated OR trial active), not `isActivated()`.
 
 ### Remote Control Architecture
 

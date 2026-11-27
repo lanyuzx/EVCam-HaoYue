@@ -3,9 +3,15 @@ package com.kooo.evcam;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.os.Environment;
 import android.provider.Settings;
 import android.util.Base64;
 
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
 import java.security.MessageDigest;
@@ -41,6 +47,13 @@ import javax.crypto.spec.SecretKeySpec;
  *    payload = v1|安装码|到期秒（0=永久）
  *
  * 两种都只保存在 App 私有目录。卸载或清除数据后 installId 变化，旧授权失效。
+ *
+ * v153 起：
+ * - 首次启动自动开始 24 小时试用，试用结束必须输入与安装码匹配的授权码；
+ * - 移除固定通用码，任何授权码都必须绑定当前安装码；
+ * - 试用开始时间同时写入 prefs、公共存储和 /data/local/tmp（可写时），
+ *   清除应用数据不会重新获得一天试用；
+ * - 记录 last_seen，发现系统时间回拨超过 5 分钟则结束试用。
  */
 public final class LicenseManager {
 
@@ -61,11 +74,18 @@ public final class LicenseManager {
     private static final String SHORT_SECRET_HEX =
             "6f652a6e6ee35a4f447607e9be093e56dda2c06349943a44af00a0b537aef4a9";
 
-    /**
-     * 固定通用短码：任何安装码都可以用它激活。
-     * 仅用于作者/测试，注意不要公开传播。
-     */
-    private static final String MASTER_SHORT_CODE = "687465";
+    // ==================== 一天试用 ====================
+    /** 首次启动开始计时，固定 24 小时；不提供“重置试用”入口。 */
+    private static final long TRIAL_DURATION_MS = 24L * 60L * 60L * 1000L;
+    /** 发现时钟回拨超过 5 分钟就判定试用失效。 */
+    private static final long CLOCK_ROLLBACK_TOLERANCE_MS = 5L * 60L * 1000L;
+    /** 早于 2020 年的时间视为车机时间未校准。 */
+    private static final long MIN_VALID_TIME_MS = 1_577_836_800_000L;
+    private static final String KEY_TRIAL_START = "trial_start";
+    private static final String KEY_TRIAL_LAST_SEEN = "trial_last_seen";
+    private static final String KEY_TRIAL_DEVICE = "trial_device";
+    private static final String TRIAL_MARKER_NAME = ".evcam_trial";
+    private static final String TRIAL_MARKER_TMP = "/data/local/tmp/.evcam_trial";
 
     private static final String VERSION = "v1";
     private static final String SHORT_PREFIX = "evcam-short-v1|";
@@ -135,6 +155,210 @@ public final class LicenseManager {
 
         String shortCode = prefs.getString(KEY_SHORT, null);
         return shortCode != null && verifyShortCode(context, shortCode);
+    }
+
+    /** 已激活或仍在 24 小时试用期内，才允许进入主界面和录制。 */
+    public static boolean isUsable(Context context) {
+        return isActivated(context) || isTrialActive(context);
+    }
+
+    /**
+     * 首次启动开始 24 小时试用。可重复调用；从 prefs、公共存储、
+     * /data/local/tmp 三处标记中取最早开始时间，避免清除数据重置试用。
+     */
+    public static void ensureTrialStarted(Context context) {
+        try {
+            SharedPreferences prefs = prefs(context);
+            long now = System.currentTimeMillis();
+            if (now < MIN_VALID_TIME_MS) return;
+
+            String device = deviceTag(context);
+            long start = prefs.getLong(KEY_TRIAL_START, 0);
+            long lastSeen = prefs.getLong(KEY_TRIAL_LAST_SEEN, 0);
+            String oldDevice = prefs.getString(KEY_TRIAL_DEVICE, "");
+            if (!device.equals(oldDevice)) {
+                // prefs 来自别的设备：不沿用其试用开始时间。
+                start = 0;
+                lastSeen = 0;
+            }
+
+            TrialMarker marker = readTrialMarker(context, device);
+            if (marker != null) {
+                if (marker.start > 0 && (start == 0 || marker.start < start)) {
+                    start = marker.start;
+                }
+                if (marker.lastSeen > lastSeen) lastSeen = marker.lastSeen;
+            }
+            if (start <= 0) start = now;
+            if (lastSeen < start) lastSeen = start;
+            if (now > lastSeen) lastSeen = now;
+
+            long oldStart = prefs.getLong(KEY_TRIAL_START, 0);
+            long oldSeen = prefs.getLong(KEY_TRIAL_LAST_SEEN, 0);
+            boolean changed = start != oldStart || lastSeen != oldSeen || !device.equals(oldDevice);
+            if (changed) {
+                prefs.edit()
+                        .putLong(KEY_TRIAL_START, start)
+                        .putLong(KEY_TRIAL_LAST_SEEN, lastSeen)
+                        .putString(KEY_TRIAL_DEVICE, device)
+                        .commit();
+                writeTrialMarker(context, device, start, lastSeen);
+                AppLog.i(TAG, "trial start=" + start + " lastSeen=" + lastSeen);
+            }
+        } catch (Throwable t) {
+            AppLog.w(TAG, "ensureTrialStarted failed: " + t.getMessage());
+        }
+    }
+
+    /** 试用是否仍然有效；每次检查时钟回拨。 */
+    public static boolean isTrialActive(Context context) {
+        SharedPreferences prefs = prefs(context);
+        long start = prefs.getLong(KEY_TRIAL_START, 0);
+        long lastSeen = prefs.getLong(KEY_TRIAL_LAST_SEEN, 0);
+        String storedDevice = prefs.getString(KEY_TRIAL_DEVICE, "");
+        String device = deviceTag(context);
+        if (start > 0 && !device.equals(storedDevice)) {
+            // prefs 被从别的设备恢复：本机重新按标记/首次启动计算。
+            start = 0;
+            lastSeen = 0;
+        }
+        if (start <= 0) {
+            ensureTrialStarted(context);
+            start = prefs.getLong(KEY_TRIAL_START, 0);
+            lastSeen = prefs.getLong(KEY_TRIAL_LAST_SEEN, 0);
+        }
+
+        long now = System.currentTimeMillis();
+        if (!isTrialWindowActive(now, start, lastSeen)) return false;
+
+        // last_seen 最多每分钟落盘一次，避免看门狗频繁写存储。
+        if (now > lastSeen + 60_000L) {
+            prefs.edit().putLong(KEY_TRIAL_LAST_SEEN, now).commit();
+            String markerDevice = prefs.getString(KEY_TRIAL_DEVICE, device);
+            writeTrialMarker(context, markerDevice, start, now);
+        }
+        return true;
+    }
+
+    /** 纯时间判断，便于单元测试；不依赖 Android。 */
+    static boolean isTrialWindowActive(long now, long start, long lastSeen) {
+        if (start <= 0 || now < MIN_VALID_TIME_MS) return false;
+        if (start > now + CLOCK_ROLLBACK_TOLERANCE_MS) return false;
+        if (lastSeen > 0 && now + CLOCK_ROLLBACK_TOLERANCE_MS < lastSeen) return false;
+        return now < start + TRIAL_DURATION_MS;
+    }
+
+    /** 纯时间计算，便于单元测试；不依赖 Android。 */
+    static long trialRemaining(long now, long start) {
+        long remaining = start + TRIAL_DURATION_MS - now;
+        if (remaining < 0) return 0;
+        if (remaining > TRIAL_DURATION_MS) return TRIAL_DURATION_MS;
+        return remaining;
+    }
+
+    /** 剩余试用毫秒数；不在试用返回 0。 */
+    public static long getTrialRemainingMs(Context context) {
+        if (!isTrialActive(context)) return 0;
+        long start = prefs(context).getLong(KEY_TRIAL_START, 0);
+        return trialRemaining(System.currentTimeMillis(), start);
+    }
+
+    /** 给授权页显示的文字。 */
+    public static String describeTrial(Context context) {
+        if (isActivated(context)) return "已激活";
+        if (System.currentTimeMillis() < MIN_VALID_TIME_MS) {
+            return "系统时间未校准，请先联网校时";
+        }
+        long remaining = getTrialRemainingMs(context);
+        if (remaining <= 0) return "试用已结束，请输入授权码";
+        long totalMinutes = Math.max(1, remaining / 60_000L);
+        long hours = totalMinutes / 60;
+        long minutes = totalMinutes % 60;
+        if (hours > 0) return "试用剩余 " + hours + " 小时 " + minutes + " 分钟";
+        return "试用剩余 " + minutes + " 分钟";
+    }
+
+    private static final class TrialMarker {
+        final String device;
+        final long start;
+        final long lastSeen;
+
+        TrialMarker(String device, long start, long lastSeen) {
+            this.device = device;
+            this.start = start;
+            this.lastSeen = lastSeen;
+        }
+    }
+
+    private static String deviceTag(Context context) {
+        byte[] hash = deviceHash(context);
+        return Base64.encodeToString(hash, B64_FLAGS);
+    }
+
+    private static File[] trialMarkerFiles(Context context) {
+        File publicFile = null;
+        File dcimFile = null;
+        File downloadFile = null;
+        try {
+            File root = Environment.getExternalStorageDirectory();
+            publicFile = new File(root, TRIAL_MARKER_NAME);
+            dcimFile = new File(new File(root, Environment.DIRECTORY_DCIM),
+                    TRIAL_MARKER_NAME);
+            downloadFile = new File(new File(root, Environment.DIRECTORY_DOWNLOADS),
+                    TRIAL_MARKER_NAME);
+        } catch (Throwable ignored) {
+        }
+        File appExt = null;
+        try {
+            File dir = context.getExternalFilesDir(null);
+            if (dir != null) appExt = new File(dir, TRIAL_MARKER_NAME);
+        } catch (Throwable ignored) {
+        }
+        return new File[]{publicFile, dcimFile, downloadFile, appExt,
+                new File(TRIAL_MARKER_TMP)};
+    }
+
+    private static TrialMarker readTrialMarker(Context context, String device) {
+        TrialMarker best = null;
+        for (File file : trialMarkerFiles(context)) {
+            if (file == null || !file.isFile()) continue;
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    new FileInputStream(file), StandardCharsets.UTF_8))) {
+                String line = reader.readLine();
+                if (line == null) continue;
+                String[] parts = line.trim().split("\\|");
+                if (parts.length != 3) continue;
+                if (!device.equals(parts[0])) continue;
+                long start = Long.parseLong(parts[1]);
+                long lastSeen = Long.parseLong(parts[2]);
+                if (start <= 0) continue;
+                if (best == null || start < best.start) {
+                    long mergedSeen = best == null ? lastSeen : Math.max(lastSeen, best.lastSeen);
+                    best = new TrialMarker(parts[0], start, mergedSeen);
+                } else if (lastSeen > best.lastSeen) {
+                    best = new TrialMarker(best.device, best.start, lastSeen);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return best;
+    }
+
+    private static void writeTrialMarker(Context context, String device,
+                                         long start, long lastSeen) {
+        String text = device + "|" + start + "|" + lastSeen + "\n";
+        for (File file : trialMarkerFiles(context)) {
+            if (file == null) continue;
+            try {
+                File parent = file.getParentFile();
+                if (parent != null && !parent.exists() && !parent.mkdirs()) continue;
+                try (FileOutputStream out = new FileOutputStream(file)) {
+                    out.write(text.getBytes(StandardCharsets.UTF_8));
+                }
+            } catch (Throwable ignored) {
+                // 公共存储/root 目录不可写时忽略，prefs 仍然有效。
+            }
+        }
     }
 
     /** 当前授权码（用于“授权”页展示；短码优先返回短码）。 */
@@ -211,18 +435,6 @@ public final class LicenseManager {
     private static Result activateShort(Context context, String code) {
         SharedPreferences prefs = prefs(context);
 
-        // 固定通用码：不受安装码和失败锁定影响。
-        if (MASTER_SHORT_CODE.equals(code)) {
-            prefs.edit()
-                    .putString(KEY_SHORT, code)
-                    .remove(KEY_LICENSE)
-                    .putInt(KEY_SHORT_FAILS, 0)
-                    .putLong(KEY_SHORT_LOCK_UNTIL, 0)
-                    .commit();
-            AppLog.i(TAG, "master short code activated");
-            return new Result(true, "激活成功");
-        }
-
         long now = System.currentTimeMillis();
         long lockUntil = prefs.getLong(KEY_SHORT_LOCK_UNTIL, 0);
         if (lockUntil > now) {
@@ -262,7 +474,6 @@ public final class LicenseManager {
     /** 校验 6 位短码（兼容 v128 及以前的安装码）。 */
     public static boolean verifyShortCode(Context context, String code) {
         if (!isShortCodeFormat(code)) return false;
-        if (MASTER_SHORT_CODE.equals(code.trim())) return true;
         try {
             byte[] input = code.trim().getBytes(StandardCharsets.US_ASCII);
             String current = computeShortCode(normalizeCode(getInstallCode(context)));
@@ -278,7 +489,7 @@ public final class LicenseManager {
         }
     }
 
-    private static String computeShortCode(String normalizedInstallCode) {
+    static String computeShortCode(String normalizedInstallCode) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(hexToBytes(SHORT_SECRET_HEX), "HmacSHA256"));

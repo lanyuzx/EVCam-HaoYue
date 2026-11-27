@@ -37,7 +37,14 @@ public class BootReceiver extends BroadcastReceiver {
             "android.intent.action.QUICKBOOT_POWERON".equals(action)) {
             
             AppLog.d(TAG, "系统开机完成！");
-            
+
+            // 试用到期且未激活时，不启动任何后台服务。
+            LicenseManager.ensureTrialStarted(context);
+            if (!LicenseManager.isUsable(context)) {
+                AppLog.w(TAG, "未激活且试用已结束，跳过开机服务");
+                return;
+            }
+
             // 立即启动前台服务（最重要！参考应用0的做法）
             startForegroundServiceImmediately(context);
             
@@ -77,11 +84,11 @@ public class BootReceiver extends BroadcastReceiver {
         // 开机时 adbd / su 可能还没就绪，服务内的看门狗会自动重试。
         try {
             AppConfig appConfig = new AppConfig(context);
-            if (appConfig.isEvsAutoRecordOnBoot() && LicenseManager.isActivated(context)) {
+            if (appConfig.isEvsAutoRecordOnBoot() && LicenseManager.isUsable(context)) {
                 EvsRecordingService.start(context);
                 AppLog.d(TAG, "EVS 录制服务启动请求已发送");
-            } else if (!LicenseManager.isActivated(context)) {
-                AppLog.w(TAG, "未激活，跳过开机 EVS 录制");
+            } else if (!LicenseManager.isUsable(context)) {
+                AppLog.w(TAG, "未激活且试用已结束，跳过开机 EVS 录制");
             }
         } catch (Exception e) {
             AppLog.e(TAG, "启动 EVS 录制服务失败: " + e.getMessage(), e);

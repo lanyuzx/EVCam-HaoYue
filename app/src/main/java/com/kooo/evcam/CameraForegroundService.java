@@ -188,6 +188,19 @@ public class CameraForegroundService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        // 试用到期且未激活时，不再运行后台保活服务。
+        if (!LicenseManager.isUsable(this)) {
+            AppLog.w(TAG, "未激活且试用已结束，前台服务退出");
+            createNotificationChannel();
+            try {
+                startForeground(NOTIFICATION_ID,
+                        createNotification("试用已结束", "请打开应用输入授权码"));
+            } catch (Throwable ignored) {
+            }
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
         AppLog.d(TAG, "Service started");
         
         // 每次启动时检查并注册 TIME_TICK

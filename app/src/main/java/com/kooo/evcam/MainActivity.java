@@ -247,6 +247,23 @@ public class MainActivity extends AppCompatActivity {
     // 远程录制相关
     private android.os.Handler autoStopHandler;  // 自动停止录制的 Handler
     private Runnable autoStopRunnable;  // 自动停止录制的 Runnable
+
+    // 试用到期巡检：Activity 在前台也必须在 1 分钟内退出
+    private final android.os.Handler licenseCheckHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable licenseCheckRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (isFinishing() || isDestroyed()) return;
+            if (!LicenseManager.isUsable(MainActivity.this)) {
+                AppLog.w(TAG, "试用/授权到期，退出主界面");
+                startActivity(new Intent(MainActivity.this, LicenseActivity.class));
+                finish();
+                return;
+            }
+            licenseCheckHandler.postDelayed(this, 60_000L);
+        }
+    };
     private String remoteRecordingTimestamp;  // 远程录制统一时间戳（用于文件命名和查找）
     private boolean isRemoteRecording = false;  // 是否正在进行远程录制
     private boolean wasManualRecordingBeforeRemote = false;  // 远程录制前是否有手动录制在进行
@@ -288,13 +305,25 @@ public class MainActivity extends AppCompatActivity {
         instance = this;  // 设置静态实例引用
         AppLog.init(this);
 
-        // 离线授权：未激活时不允许进入主界面，也不启动 EVS/录制。
-        if (!LicenseManager.isActivated(this)) {
-            AppLog.w(TAG, "未激活，跳转授权激活页");
+        // 离线授权：首次启动开始 24 小时试用；试用结束必须激活。
+        LicenseManager.ensureTrialStarted(this);
+        if (!LicenseManager.isUsable(this)) {
+            AppLog.w(TAG, "未激活且试用已结束，跳转授权激活页");
             startActivity(new Intent(this, LicenseActivity.class));
             finish();
             return;
         }
+        if (!LicenseManager.isActivated(this)) {
+            long remain = LicenseManager.getTrialRemainingMs(this);
+            long hour = 60L * 60L * 1000L;
+            if (remain > 23 * hour || remain < 2 * hour) {
+                Toast.makeText(this, LicenseManager.describeTrial(this),
+                        Toast.LENGTH_LONG).show();
+            }
+        }
+        // 试用到期巡检：即使 Activity 一直前台，也会在 1 分钟内退出。
+        licenseCheckHandler.removeCallbacks(licenseCheckRunnable);
+        licenseCheckHandler.postDelayed(licenseCheckRunnable, 60_000L);
 
         // 启动即抓取一份设备/权限/Camera2 能力清单：
         // 即使后续摄像头初始化失败或界面卡住，这份日志也已经进入 AppLog。
@@ -5432,6 +5461,13 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        // 试用到期后即使 Activity 还活着，也立刻退出主界面。
+        if (!LicenseManager.isUsable(this)) {
+            AppLog.w(TAG, "授权/试用已失效，退出主界面");
+            startActivity(new Intent(this, LicenseActivity.class));
+            finish();
+            return;
+        }
         setupEvsRawPreview();
         startSystemMonitor();
         boolean wasInBackground = isInBackground;
@@ -5518,6 +5554,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        licenseCheckHandler.removeCallbacks(licenseCheckRunnable);
 
         // 无论是 recreate 还是 finishing，都清掉 Holder 中的旧引用。
         // isFinishing()=true 时（如从最近任务划掉），release() 会清空 cameras map，

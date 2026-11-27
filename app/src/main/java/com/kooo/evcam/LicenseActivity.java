@@ -52,8 +52,10 @@ public class LicenseActivity extends AppCompatActivity {
 
         manageMode = getIntent().getBooleanExtra(EXTRA_MANAGE, false);
 
-        // 正常启动且已激活：不显示激活页，直接进主界面。
-        if (!manageMode && LicenseManager.isActivated(this)) {
+        LicenseManager.ensureTrialStarted(this);
+
+        // 正常启动且已激活/试用中：不显示激活页，直接进主界面。
+        if (!manageMode && LicenseManager.isUsable(this)) {
             openMain();
             return;
         }
@@ -96,18 +98,28 @@ public class LicenseActivity extends AppCompatActivity {
 
         if (manageMode && LicenseManager.isActivated(this)) {
             btnActivate.setText("重新激活");
+        } else if (manageMode && LicenseManager.isTrialActive(this)) {
+            btnActivate.setText("立即激活");
         }
     }
 
     private void refreshStatus() {
         boolean activated = LicenseManager.isActivated(this);
+        boolean trial = !activated && LicenseManager.isTrialActive(this);
+        String trialText = LicenseManager.describeTrial(this);
         if (activated) {
             tvStatus.setTextColor(Color.parseColor("#2E7D32"));
             tvStatus.setText("状态：已激活\n" + LicenseManager.describeLicense(this));
             etLicense.setHint(longMode ? "粘贴长授权码" : "输入 6 位数字授权码");
+        } else if (trial) {
+            tvStatus.setTextColor(Color.parseColor("#EF6C00"));
+            tvStatus.setText("状态：未激活\n" + trialText
+                    + "\n试用结束后需输入与安装码匹配的授权码。");
+            etLicense.setHint(longMode ? "粘贴长授权码" : "输入 6 位数字授权码");
         } else {
             tvStatus.setTextColor(Color.parseColor("#C62828"));
-            tvStatus.setText("状态：未激活\n请把上方安装码发给作者，获取 6 位数字授权码后输入到下方。");
+            tvStatus.setText("状态：未激活\n" + trialText
+                    + "\n请把上方安装码发给作者，获取授权码后输入到下方。");
             etLicense.setHint(longMode ? "粘贴长授权码" : "输入 6 位数字授权码");
         }
     }
