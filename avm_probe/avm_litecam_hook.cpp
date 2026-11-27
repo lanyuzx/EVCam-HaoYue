@@ -41,26 +41,29 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "avm_hook_points.h"
+
 #define LOG_TAG "AvmHook"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 namespace {
 
-constexpr const char* kSocketName = "evcam_avm";
-constexpr uint32_t kMagic = 0x45564331;
-constexpr uint32_t kCamW = 1280;
-constexpr uint32_t kCamH = 800;
-constexpr uint32_t kBannerW = 5120;
-constexpr uint32_t kBannerH = 800;
-constexpr uint32_t kYuyv = 0x56595559;  // 'YUYV'
+constexpr const char* kSocketName = evcam_avm::kClientSocket;
+constexpr uint32_t kMagic = evcam_avm::kMagic;
+constexpr uint32_t kCamW = evcam_avm::kCamWidth;
+constexpr uint32_t kCamH = evcam_avm::kCamHeight;
+constexpr uint32_t kBannerW = evcam_avm::kBannerWidth;
+constexpr uint32_t kBannerH = evcam_avm::kBannerHeight;
+constexpr uint32_t kYuyv = evcam_avm::kYuyv;
 constexpr int kFrameBytes = kCamW * kCamH * 2;
-constexpr int kSendIntervalMs = 100;    // 10 fps
+constexpr int kSendIntervalMs = evcam_avm::kSendIntervalMs;
 constexpr int kQueueCapacity = 8;
 constexpr int kMaxClients = 4;
 
-// EVCam cam index -> banner lane index (see header comment).
-constexpr int kLaneForCam[4] = {0, 2, 3, 1};
+// EVCam cam index -> banner lane index (vendor CAMERA_SEQ).
+constexpr int kLaneForCam[4] = {evcam_avm::kLaneForCam[0], evcam_avm::kLaneForCam[1],
+                                evcam_avm::kLaneForCam[2], evcam_avm::kLaneForCam[3]};
 
 struct WireHeader {
     uint32_t magic;
@@ -93,6 +96,13 @@ struct ImgBuffer {
     void* va;          // 0x38
 };
 static_assert(sizeof(ImgBuffer) == 0x40, "ImgBuffer ABI must stay 0x40");
+static_assert(offsetof(ImgBuffer, width) == evcam_avm::kImgOffWidth, "width offset");
+static_assert(offsetof(ImgBuffer, height) == evcam_avm::kImgOffHeight, "height offset");
+static_assert(offsetof(ImgBuffer, stride) == evcam_avm::kImgOffStride, "stride offset");
+static_assert(offsetof(ImgBuffer, format) == evcam_avm::kImgOffFormat, "format offset");
+static_assert(offsetof(ImgBuffer, mID) == evcam_avm::kImgOffMid, "mID offset");
+static_assert(offsetof(ImgBuffer, size) == evcam_avm::kImgOffSize, "size offset");
+static_assert(offsetof(ImgBuffer, va) == evcam_avm::kImgOffVa, "va offset");
 
 using GetImgBufferFn = ImgBuffer (*)(void* self);
 GetImgBufferFn g_orig = nullptr;
