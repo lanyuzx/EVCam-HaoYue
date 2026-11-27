@@ -89,10 +89,11 @@ public class EvsVideoRecorder {
         this.position = position;
         this.width = width;
         this.height = height;
-        // This unit's MTK HEVC encoder cannot run 4 lanes concurrently; remember
-        // one runtime failure so later segments/launches go straight to AVC.
-        forceAvc = this.context.getSharedPreferences(PREF_ENCODER, Context.MODE_PRIVATE)
-                .getBoolean(KEY_HEVC_DISABLED, false);
+        // 23 款 VF11 的 MTK HEVC 编码器不支持 4 路并发，默认直接用 AVC；
+        // 其它车型仍 HEVC 优先，运行期失败会回退并持久化 hevc_disabled。
+        forceAvc = AppConfig.isAvmHookDevice()
+                || this.context.getSharedPreferences(PREF_ENCODER, Context.MODE_PRIVATE)
+                        .getBoolean(KEY_HEVC_DISABLED, false);
         applyQualityConfig();
         nv12 = new byte[width * height * 3 / 2];
     }

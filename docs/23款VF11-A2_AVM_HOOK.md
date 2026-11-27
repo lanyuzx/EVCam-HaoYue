@@ -1,7 +1,7 @@
 # 23 款 VF11-A2（IHU518G）AVM 摄像头接入 EVCam
 
 > 适用：23 款吉利豪越 L，车机 `IHU518G / VF11_A2`，Android 9，无 EVS。
-> 验证版本：EVCam `1.7.3-test-11272305`（versionCode 142）+ Magisk 模块 `evcam_avm_hook`。
+> 验证版本：EVCam `1.7.3-test-11272318`（versionCode 142）+ Magisk 模块 `evcam_avm_hook`。
 > 结论：**Camera2 不可用；四路原始帧由 `ecarx_avm` 独占。通过 LD_PRELOAD hook
 > `liblitecamdev.so` 的 `LiteCameraFrame::getImgBuffer()`，把 5120×800 YUY2 横幅
 > 切成四路 1280×800，经 `@evcam_avm` 输出给 EVCam。**
@@ -275,41 +275,29 @@ EvsVideoRecorder: segment open .../back.mp4.tmp fmt=21 bitrate=4000000 fps=10 go
 ```
 
 - 四路预览：右/左/前 已按 2026-11-27 新映射旋转
-- 四路 MP4：**H.265 优先**；本车 4 路并发 HEVC 资源不足，自动回退
-  **H.264 High Profile 4Mbps**、10fps、5 分钟分段
+- 四路 MP4：**H.264 High Profile 4Mbps**、10fps、5 分钟分段（VF11 默认 AVC）
 - 测试段文件约 15–50MB/路（随时长增长）
 
-### 4.5 H.265（HEVC）压缩
+### 4.5 视频编码（H.264 / H.265）
+
+本车（23 款 VF11）默认使用 **H.264 High Profile 4Mbps**，稳定可靠。
 
 `EvsVideoRecorder` 的编码选择：
 
 ```text
-优先 video/hevc（Main profile，CBR）
-  -> 码率 = 画质预设 × 0.70
-     标准 2.0 -> 1.4 Mbps
-     清晰 4.0 -> 2.8 Mbps
-     证据 6.0 -> 4.2 Mbps
+VF11 / IHU518G（AppConfig.isAvmHookDevice()）
+  -> 直接 video/avc（High profile，CBR，4Mbps/10fps）
+
+其它车型
+  -> 优先 video/hevc（Main profile，CBR，码率=预设×0.70）
   -> 失败/不支持则回退 video/avc（原码率、High profile）
 ```
 
-- 文件仍为 `.mp4`，`MediaMuxer` 写 HEVC track；
-- 回放需要设备/车机支持 HEVC 解码（MTK Android 9 硬件解码）；
-- 日志：`EvsVideoRecorder: encoder video/hevc bitrate=...`、
-  `segment open ... codec=video/hevc`；
-- 如果 HEVC 编码器存在但配置失败，会自动回退，不会中断录制。
-
-**本车实测限制**：VF11 的 MTK HEVC 编码器在 **4 路 1280×800@10fps 并发**时
-报 `MediaCodec err 0x80001005`（资源不足），没有输出。App 会在 3 秒无输出后
-自动切回 AVC，并把 `hevc_disabled=true` 持久化；之后启动/分段直接使用 AVC，
-避免反复产生空段。因此**这台车实际写的是 H.264 4Mbps**；HEVC 在支持 4 路
-并发的设备上才会真正生效。
-
-如需重新尝试 HEVC（例如系统升级后）：
-
-```bash
-adb shell 'su -c "rm -f /data/data/com.kooo.evcam/shared_prefs/evs_encoder.xml"'
-# 重启 App
-```
+- VF11 的 MTK HEVC 编码器不支持 4 路 1280×800@10fps 并发
+  （`MediaCodec err 0x80001005`），所以本车直接走 AVC，避免启动时
+  3 秒空段和编码器报错。
+- 文件仍为 `.mp4`；H.264 解码兼容性最好，车机/手机/微信预览都能放。
+- 日志：`EvsVideoRecorder: encoder video/avc bitrate=4000000 ...`。
 
 ### 4.6 安装注意
 
@@ -431,7 +419,7 @@ wrapper 不生效，原生 AVM 正常，但 EVCam 会等待 hook。
 | 诊断 root 弹窗 | hook 模式下 `CameraDiagnostics` 仍会执行 `su` 检测，触发一次 Magisk 授权弹窗；可改为跳过 |
 | 存储权限 | 首次安装必须授予读写存储，否则录制 `EACCES`；可在 App 内补引导 |
 | 长时间运行 | 尚未做 24 小时长跑/高温测试；建议观察 CPU 温度与断流 |
-| HEVC 4 路并发 | VF11 的 MTK HEVC 编码器资源不足（`0x80001005`），App 3 秒无输出后回退 AVC 并持久化；本车实际为 H.264 4Mbps |
+| H.264 默认 | VF11 的 MTK HEVC 编码器不支持 4 路并发，App 直接走 H.264 4Mbps；其它车型仍 HEVC 优先 |
 | 机位确认 | 2026-11-27 已按 **前→右、右→左、左→前** 重排；如实车不符只改 `LANE_FOR_CAM` |
 | 模块依赖 | 需要 Magisk；卸载 Magisk 后回到原厂 AVM，EVCam 无流 |
 

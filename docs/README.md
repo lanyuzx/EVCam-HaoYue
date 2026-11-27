@@ -60,7 +60,7 @@
 
 | 文档 | 内容 | 状态 |
 |---|---|---|
-| [`23款VF11-A2_AVM_HOOK.md`](23款VF11-A2_AVM_HOOK.md) | 23 款 IHU518G：Camera2/AVM 探测、LiteCamera hook、`@evcam_avm` 四路流、EVCam 接入、Magisk 开机自启 | ✅ 实车验证（`1.7.3-test-11272305`，HEVC 优先/AVC 回退） |
+| [`23款VF11-A2_AVM_HOOK.md`](23款VF11-A2_AVM_HOOK.md) | 23 款 IHU518G：Camera2/AVM 探测、LiteCamera hook、`@evcam_avm` 四路流、EVCam 接入、Magisk 开机自启 | ✅ 实车验证（`1.7.3-test-11272318`，H.264） |
 | [`23款_车机信息与冲突分析.md`](23款_车机信息与冲突分析.md) | 23 款全量信息盘点：启动/服务/相机/VHAL 信号、360/倒挡冲突矩阵、Hook 点目录、排障恢复 | ✅ 信息盘点 + 冲突分析 |
 | [`../magisk/evcam_avm_hook/README.md`](../magisk/evcam_avm_hook/README.md) | Magisk 模块结构、安装、验证、回退 | ✅ 实车验证 |
 
