@@ -280,8 +280,12 @@ public final class LicenseManager {
         if (code == null) return false;
         String text = code.trim();
         if (isShortCodeFormat(text)) {
-            if (MASTER_SHORT_CODE.equals(text)
-                    || LEGACY_MASTER_SHORT_CODE_9.equals(text)) return true;
+            if (MASTER_SHORT_CODE.equals(text)) return true;
+            if (LEGACY_MASTER_SHORT_CODE_9.equals(text)) {
+                // 旧通用码仅用于“已经激活过”的设备：必须与本地已保存授权一致，
+                // 不能拿来激活新的安装。
+                return text.equals(prefs(context).getString(KEY_SHORT, null));
+            }
             try {
                 byte[] input = text.getBytes(StandardCharsets.US_ASCII);
                 String current = computeShortCode(normalizeCode(getInstallCode(context)));
@@ -297,7 +301,10 @@ public final class LicenseManager {
             }
         }
         if (isLegacyShortCodeFormat(text)) {
-            if (LEGACY_MASTER_SHORT_CODE_6.equals(text)) return true;
+            if (LEGACY_MASTER_SHORT_CODE_6.equals(text)) {
+                // 同上：只保留已激活设备的旧授权，不接受新安装用它激活。
+                return text.equals(prefs(context).getString(KEY_SHORT, null));
+            }
             try {
                 byte[] input = text.getBytes(StandardCharsets.US_ASCII);
                 String current = computeLegacyShortCode(normalizeCode(getInstallCode(context)));

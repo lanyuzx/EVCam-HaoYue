@@ -46,6 +46,8 @@ public final class TrialManager {
     public static final long CHECK_INTERVAL_MS = 30_000L;
 
     private static volatile long lastExternalWriteAt = 0;
+    /** 高水位 last_seen 的落盘节流，避免每次 isActive 都写盘。 */
+    private static volatile long lastHighWaterWriteAt = 0;
     private static final ExecutorService WRITER = Executors.newSingleThreadExecutor();
 
     private TrialManager() {
@@ -92,21 +94,6 @@ public final class TrialManager {
 
     public static long getExpiresAt(Context context) {
         return getStartAt(context) + TRIAL_MS;
-    }
-
-    /** 用 last_seen 作为“当前时间”，防止把系统时间调回去续期。 */
-    private static long effectiveNow(Context context) {
-        SharedPreferences prefs = prefs(context);
-        ensureStarted(context);
-        long now = System.currentTimeMillis();
-        long last = prefs.getLong(KEY_LAST_SEEN, 0);
-        long start = prefs.getLong(KEY_START, now);
-        long effective = Math.max(now, Math.max(last, start));
-        if (effective > last) {
-            prefs.edit().putLong(KEY_LAST_SEEN, effective).apply();
-            persistExternal(context, start, effective, false);
-        }
-        return effective;
     }
 
     public static boolean isExpired(Context context) {
@@ -156,6 +143,7 @@ public final class TrialManager {
             }
         }
         lastExternalWriteAt = 0;
+        lastHighWaterWriteAt = 0;
     }
 
     // ==================== 多位置持久化 ====================
@@ -182,8 +170,22 @@ public final class TrialManager {
         if (bestStart == Long.MAX_VALUE) return null;
         // 时间被调到未来：不要让它延长试用。
         bestStart = Math.min(bestStart, now);
+        // 墙上时钟高水位：每次读取都推进 last_seen。
+        // 不推进的话，把系统时间调回试用期内就能重新拿回完整 1 天。
+        if (now > bestLast) {
+            bestLast = now;
+            persistHighWater(context, bestStart, now);
+        }
         bestLast = Math.max(bestLast, bestStart);
         return new long[]{bestStart, bestLast};
+    }
+
+    /** 高水位最多 60 秒落盘一次；返回的记录本身已经用 now 参与判断。 */
+    private static void persistHighWater(Context context, long start, long now) {
+        if (now - lastHighWaterWriteAt < 60_000) return;
+        lastHighWaterWriteAt = now;
+        prefs(context).edit().putLong(KEY_LAST_SEEN, now).apply();
+        persistExternal(context, start, now, false);
     }
 
     private static List<File> candidateFiles(Context context) {

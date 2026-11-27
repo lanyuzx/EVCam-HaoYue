@@ -59,6 +59,50 @@ public class TrialAndLicenseTest {
     }
 
     @Test
+    public void trialHighWaterPreventsClockRollback() {
+        Context c = context();
+        TrialManager.clearForTest(c);
+        long now = System.currentTimeMillis();
+        SharedPreferences trial = c.getSharedPreferences("trial", Context.MODE_PRIVATE);
+        // 已使用 18 小时，正常还剩约 6 小时。
+        trial.edit()
+                .putLong("start_at", now - 18L * 60 * 60 * 1000)
+                .putLong("last_seen", now - 18L * 60 * 60 * 1000)
+                .commit();
+        assertTrue(TrialManager.isActive(c));
+        // 读取一次后 last_seen 必须推进到当前时间，而不是停在 18 小时前。
+        assertTrue("last_seen 未推进: " + trial.getLong("last_seen", 0),
+                trial.getLong("last_seen", 0) >= now - 2000);
+
+        // 模拟“把系统时间调回 6 小时前”：高水位已经记录到未来 6 小时，
+        // 应按高水位直接到期，不能重新拿回 24 小时。
+        trial.edit().putLong("last_seen", now + 6L * 60 * 60 * 1000).commit();
+        assertTrue(TrialManager.isExpired(c));
+        assertEquals(0, TrialManager.remainingMs(c));
+        TrialManager.clearForTest(c);
+    }
+
+    @Test
+    public void legacyMasterCodesOnlyWorkWhenAlreadyActivated() {
+        Context c = context();
+        SharedPreferences license = c.getSharedPreferences("license", Context.MODE_PRIVATE);
+        license.edit().clear().commit();
+
+        // 新安装：旧通用码不能再激活。
+        assertFalse(LicenseManager.activate(c, "687465").ok);
+        assertFalse(LicenseManager.activate(c, "687465687").ok);
+        assertFalse(LicenseManager.isActivated(c));
+
+        // 已经用旧码激活过的设备：本地保存的旧码继续有效。
+        license.edit().putString("short_license", "687465").commit();
+        assertTrue(LicenseManager.isActivated(c));
+        license.edit().putString("short_license", "687465687").commit();
+        assertTrue(LicenseManager.isActivated(c));
+
+        license.edit().clear().commit();
+    }
+
+    @Test
     public void nineDigitMasterActivates() {
         Context c = context();
         c.getSharedPreferences("license", Context.MODE_PRIVATE).edit().clear().commit();
