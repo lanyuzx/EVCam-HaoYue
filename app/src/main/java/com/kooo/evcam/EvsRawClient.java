@@ -76,6 +76,8 @@ public class EvsRawClient {
     private final EvsFramePool framePool = new EvsFramePool();
     private byte[] scratch = new byte[0];
     private volatile boolean converterRunning;
+    /** 预览待转换信号的锁：没有预览时转换线程真正休眠，不再 8ms 空转。 */
+    private final Object convertLock = new Object();
 
     // 预览复用缓冲：避免每帧 new int[] / Bitmap 造成 GC 抖动。
     // 每个机位双缓冲，UI 显示一块时转换线程写另一块。
@@ -132,6 +134,10 @@ public class EvsRawClient {
         if (listener != null) {
             listener.onConnectionChanged(connected);
         }
+        // Activity 刚订阅时立即唤醒转换线程，不用等 500ms 超时。
+        synchronized (convertLock) {
+            convertLock.notifyAll();
+        }
     }
 
     public synchronized void start() {
@@ -151,6 +157,9 @@ public class EvsRawClient {
     public synchronized void stop() {
         running = false;
         converterRunning = false;
+        synchronized (convertLock) {
+            convertLock.notifyAll();
+        }
         closeSocket();
         Thread t = thread;
         thread = null;
@@ -282,6 +291,10 @@ public class EvsRawClient {
                 lastPreviewAt[cameraId] = now;
                 frameLocks[cameraId].notifyAll();
             }
+            // 唤醒可能正在空闲等待的转换线程。
+            synchronized (convertLock) {
+                convertLock.notifyAll();
+            }
         } finally {
             frame.release();
         }
@@ -327,10 +340,14 @@ public class EvsRawClient {
                 }
             }
             if (!didWork) {
-                try {
-                    Thread.sleep(8);
-                } catch (InterruptedException ie) {
-                    break;
+                synchronized (convertLock) {
+                    if (!running) break;
+                    try {
+                        // 新帧会 notify；500ms 超时兜底，避免漏唤醒后预览永久停住。
+                        convertLock.wait(500);
+                    } catch (InterruptedException ie) {
+                        break;
+                    }
                 }
             }
         }

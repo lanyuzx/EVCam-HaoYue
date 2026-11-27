@@ -40,7 +40,7 @@ public final class AvmForegroundMonitor {
     /** 顶层 Activity 检查间隔（缩短，尽快释放摄像头） */
     private static final long TOP_CHECK_INTERVAL_MS = 200;
     /** 360 退出后的静默期：期间不重启 daemon */
-    private static final long RESUME_SETTLE_MS = 4000;
+    private static final long RESUME_SETTLE_MS = 7000;
     /** 无障碍识别到 AVM 后的保持时间（避免频繁窗口事件导致误恢复） */
     private static final long ACCESSIBILITY_HOLD_MS = 15_000;
 
@@ -116,15 +116,17 @@ public final class AvmForegroundMonitor {
             return true;
         }
 
-        // 4. UsageStats：2 秒缓存，作为最后的兜底。
-        if (now - lastUsageCheckAt > 2000) {
+        // 4. UsageStats：只在 getRunningTasks 不可用时兜底。
+        //    每 2 秒扫一遍 120 秒的事件是 binder + 遍历，在常驻录制里纯属浪费。
+        if (lastTopResult == null && now - lastUsageCheckAt > 2000) {
             lastUsageCheckAt = now;
             lastUsageResult = isAvmFromUsageStats(context);
         }
-        if (lastUsageResult) {
+        if (lastTopResult == null && lastUsageResult) {
             logActive("usage stats");
+            return true;
         }
-        return lastUsageResult;
+        return false;
     }
 
     private static long lastActiveLogAt = 0;
@@ -133,6 +135,11 @@ public final class AvmForegroundMonitor {
     private static volatile Method sPropGetMethod;
     private static volatile boolean sPropGetInitialized;
     private static final Object sPropGetLock = new Object();
+
+    /** 配置的 AVM Activity 缓存：isAvmTopTask 每 200ms 调一次，不能每次都 new AppConfig。 */
+    private static final long CONFIGURED_ACTIVITY_TTL_MS = 30_000;
+    private static volatile String sConfiguredActivity;
+    private static volatile long sConfiguredActivityAt;
 
     private static void logActive(String reason) {
         long now = SystemClock.uptimeMillis();
@@ -276,11 +283,18 @@ public final class AvmForegroundMonitor {
     }
 
     private static String configuredActivity(Context context) {
+        long now = SystemClock.uptimeMillis();
+        String cached = sConfiguredActivity;
+        if (cached != null && now - sConfiguredActivityAt < CONFIGURED_ACTIVITY_TTL_MS) {
+            return cached;
+        }
         try {
             String value = new AppConfig(context).getAvmAvoidanceActivity();
             if (value == null || value.isEmpty() || "all".equalsIgnoreCase(value)) {
-                return DEFAULT_AVM_ACTIVITY;
+                value = DEFAULT_AVM_ACTIVITY;
             }
+            sConfiguredActivity = value;
+            sConfiguredActivityAt = now;
             return value;
         } catch (Throwable t) {
             return DEFAULT_AVM_ACTIVITY;

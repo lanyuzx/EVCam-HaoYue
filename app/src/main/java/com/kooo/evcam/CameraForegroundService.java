@@ -45,6 +45,8 @@ public class CameraForegroundService extends Service {
 
     private static volatile boolean isForegroundReady = false;
     private static final java.util.List<Runnable> pendingReadyCallbacks = new java.util.ArrayList<>();
+    /** 因权限缺失主动停止时不再安排重启，避免“起来就崩”的死循环。 */
+    private volatile boolean stopWithoutRestart = false;
 
     /**
      * 前台服务就绪后执行回调。
@@ -63,6 +65,7 @@ public class CameraForegroundService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        stopWithoutRestart = false;
         AppLog.d(TAG, "Service created");
         createNotificationChannel();
         
@@ -216,7 +219,41 @@ public class CameraForegroundService extends Service {
         Notification notification = createNotification(title, content);
 
         // 启动前台服务
-        startForeground(NOTIFICATION_ID, notification);
+        // Android 14+ 对 foregroundServiceType=camera 强制要求 CAMERA 运行时权限，
+        // 权限被拒/被撤销时 startForeground 会抛 SecurityException 直接崩进程。
+        if (!hasCameraPermission()) {
+            AppLog.e(TAG, "CAMERA permission missing, start as dataSync then stop");
+            // 先用 dataSync 类型满足“必须调用 startForeground”的 5 秒约束，
+            // 否则系统会抛 ForegroundServiceDidNotStartInTimeException。
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(NOTIFICATION_ID, notification,
+                            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+                } else {
+                    startForeground(NOTIFICATION_ID, notification);
+                }
+            } catch (Throwable t) {
+                AppLog.e(TAG, "startForeground(dataSync) failed: " + t.getMessage());
+            }
+            stopWithoutRestart = true;
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                // 只声明 camera 类型：manifest 同时声明了 dataSync 作为权限缺失时的降级，
+                // 但正常路径必须显式只传 camera，避免 Android 15+ 的 dataSync 6 小时时限。
+                startForeground(NOTIFICATION_ID, notification,
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
+            } else {
+                startForeground(NOTIFICATION_ID, notification);
+            }
+        } catch (Throwable t) {
+            AppLog.e(TAG, "startForeground(camera) failed: " + t.getMessage(), t);
+            stopWithoutRestart = true;
+            stopSelf();
+            return START_NOT_STICKY;
+        }
 
         // 标记就绪，执行所有等待的回调
         isForegroundReady = true;
@@ -270,14 +307,27 @@ public class CameraForegroundService extends Service {
         }
     }
 
+    /** Android 10+ 的 camera 类型前台服务需要 CAMERA 运行时权限。 */
+    private boolean hasCameraPermission() {
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return true;
+            return checkSelfPermission(android.Manifest.permission.CAMERA)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     @Override
     public void onDestroy() {
         AppLog.d(TAG, "Service destroyed - 尝试重启...");
         isForegroundReady = false;
         stopCameraRepairLoop();
 
-        // 服务被杀时，发送延迟重启广播
-        scheduleServiceRestart();
+        // 服务被杀时，发送延迟重启广播；权限缺失主动停止时不要重启。
+        if (!stopWithoutRestart) {
+            scheduleServiceRestart();
+        }
 
         super.onDestroy();
     }
@@ -414,6 +464,16 @@ public class CameraForegroundService extends Service {
      * @param content 通知内容
      */
     public static void start(Context context, String title, String content) {
+        // 没有 CAMERA 权限时不要用 startForegroundService 启动：
+        // Android 14+ 的 camera 类型前台服务必须持有该权限，否则 5 秒后
+        // 直接抛 ForegroundServiceDidNotStartInTimeException 崩进程。
+        // 权限授予后各调用方会再次 start()，这里只做降级跳过。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                && context.checkSelfPermission(android.Manifest.permission.CAMERA)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            AppLog.w(TAG, "skip camera foreground service: CAMERA not granted");
+            return;
+        }
         Intent intent = new Intent(context, CameraForegroundService.class);
         intent.putExtra("title", title);
         intent.putExtra("content", content);

@@ -76,6 +76,11 @@ public class EvsCaptureStarter {
         }
     }
 
+    private static boolean isDaemonAlive() {
+        String pid = findDaemonPid();
+        return pid != null && pid.matches("\\d+");
+    }
+
     /** 读取 daemon 日志尾部，供诊断报告使用。 */
     public static String readDaemonLog(Context context) {
         String direct = readText(new File("/data/local/tmp/evs_camera_daemon.log"));
@@ -193,6 +198,7 @@ public class EvsCaptureStarter {
     public static Result stopDaemon(Context context) {
         sLastStatus = "stop: starting";
         try {
+            // 先 SIGTERM，让 daemon 自己关掉 /dev/video 和 socket，不直接 -9。
             String command = "killall evs_camera_daemon 2>/dev/null; echo DAEMON_STOPPED";
             String output;
             if (canExecuteSu()) {
@@ -204,8 +210,48 @@ public class EvsCaptureStarter {
                         "su 0 sh -c '" + command + "'");
             }
             AppLog.i(TAG, "daemon stop output: " + output);
-            sLastStatus = "stop: " + output.trim();
-            return new Result(output.contains("DAEMON_STOPPED"), output.trim());
+
+            // killall 返回不代表进程已经退出。给 daemon 最多 800ms 优雅退出；
+            // 还占着 /dev/video 时再 SIGKILL，避免原车 360 打开 avm 卡死。
+            for (int i = 0; i < 8 && isDaemonAlive(); i++) {
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException ignored) {
+                }
+            }
+            boolean kill9 = false;
+            if (isDaemonAlive()) {
+                String kill9Cmd = "killall -9 evs_camera_daemon 2>/dev/null; "
+                        + "echo DAEMON_KILLED9";
+                try {
+                    if (canExecuteSu()) {
+                        runDirectSu(kill9Cmd, 5000);
+                    } else {
+                        AdbLocalShell.runRoot(context,
+                                "su 0 sh -c '" + kill9Cmd + "'");
+                    }
+                    kill9 = true;
+                    AppLog.w(TAG, "daemon still alive after SIGTERM, sent SIGKILL");
+                } catch (Throwable t) {
+                    AppLog.w(TAG, "SIGKILL daemon failed: " + t.getMessage());
+                }
+                for (int i = 0; i < 5 && isDaemonAlive(); i++) {
+                    try {
+                        Thread.sleep(100);
+                    } catch (InterruptedException ignored) {
+                    }
+                }
+            }
+
+            boolean dead = !isDaemonAlive();
+            sLastStatus = "stop: dead=" + dead + " kill9=" + kill9
+                    + " pid=" + findDaemonPid();
+            if (!dead) {
+                // 摄像头没释放，调用方（360 避让）必须知道，不能当成功。
+                AppLog.w(TAG, "daemon still alive: " + sLastStatus);
+                return new Result(false, sLastStatus);
+            }
+            return new Result(true, "daemon stopped" + (kill9 ? " (SIGKILL)" : ""));
         } catch (Throwable t) {
             sLastStatus = "stop: error " + t;
             AppLog.e(TAG, "stopDaemon failed", t);
@@ -240,10 +286,10 @@ public class EvsCaptureStarter {
      */
     public static Result ensure(Context context) {
         sForceUsed = false;
-        // 360/倒车已经确认在前台时绝不启动 daemon，避免和原车引擎抢 avm 摄像头。
-        if (AvmForegroundMonitor.isAvmConfirmed(context)) {
-            sLastStatus = "ensure: AVM active, skipped";
-            AppLog.w(TAG, "skip EVS daemon start: AVM active");
+        // 360/倒车（含退出静默期）都不启动 daemon，避免和原车引擎抢 avm 摄像头。
+        if (AvmForegroundMonitor.isAvmActive(context)) {
+            sLastStatus = "ensure: AVM active/settling, skipped";
+            AppLog.w(TAG, "skip EVS daemon start: AVM active or settling");
             return new Result(false, "AVM active");
         }
         Result normal = ensureInternal(context, false);
@@ -272,6 +318,10 @@ public class EvsCaptureStarter {
      * 用于覆盖安装后旧 daemon 仍在运行、socket 仍可连的情况。
      */
     public static Result ensureOrUpgrade(Context context) {
+        if (AvmForegroundMonitor.isAvmActive(context)) {
+            sLastStatus = "ensureOrUpgrade: AVM active/settling, skipped";
+            return new Result(false, "AVM active");
+        }
         String installed = context.getSharedPreferences(PREF_DAEMON, Context.MODE_PRIVATE)
                 .getString(KEY_DAEMON_VERSION, "");
         if (DAEMON_VERSION.equals(installed) && isSocketAvailable()) {
@@ -425,10 +475,10 @@ public class EvsCaptureStarter {
      */
     public static Result restartDaemon(Context context) {
         sLastStatus = "restart: starting";
-        // 看门狗/恢复流程也不能在 360 活跃时重启 daemon。
-        if (AvmForegroundMonitor.isAvmConfirmed(context)) {
-            sLastStatus = "restart: AVM active, skipped";
-            AppLog.w(TAG, "skip EVS daemon restart: AVM active");
+        // 看门狗/恢复流程在 360 活跃或退出静默期内都不能重启 daemon。
+        if (AvmForegroundMonitor.isAvmActive(context)) {
+            sLastStatus = "restart: AVM active/settling, skipped";
+            AppLog.w(TAG, "skip EVS daemon restart: AVM active or settling");
             return new Result(false, "AVM active");
         }
         try {

@@ -1,9 +1,9 @@
 EVCam 零命令安装（平台签名版）
 
 适用：VX11_A3 / 豪越 L，test-keys 车机，平台签名为 AOSP 公共 platform 证书。
-安装包：EVCam-evsrec-v1.7.3-platform-20261125-v147-release.apk
-版本号：versionCode 147
-SHA-256：c48bbadc06a74c3db5b9eb074680b97f320b36860f040c4c2318cbc5cf140196
+安装包：EVCam-evsrec-v1.7.3-platform-20261127-v149-release.apk
+版本号：versionCode 149
+SHA-256：3c82d91ffd70719ecd157b6615db33b51a21ed137669b437009ad9bd8e50ab98
 签名证书 SHA-256：c8a2e9bc...（与车机平台签名一致）
 
 首次安装有 1 天试用；试用到期后需输入 9 位注册码激活。
@@ -23,7 +23,7 @@ SHA-256：c48bbadc06a74c3db5b9eb074680b97f320b36860f040c4c2318cbc5cf140196
 
 二、安装前准备
 
-1. 把 EVCam-evsrec-v1.7.3-platform-20261125-v147-release.apk 拷到 U 盘。
+1. 把 EVCam-evsrec-v1.7.3-platform-20261127-v149-release.apk 拷到 U 盘。
 2. U 盘插到车机。
 3. 车机上确认有应用管家。
 
@@ -35,7 +35,7 @@ SHA-256：c48bbadc06a74c3db5b9eb074680b97f320b36860f040c4c2318cbc5cf140196
    /sdcard/DCIM 里的录像不会被卸载。
 
 2. 在应用管家里找到 U 盘中的
-   EVCam-evsrec-v1.7.3-platform-20261125-v147-release.apk
+   EVCam-evsrec-v1.7.3-platform-20261127-v149-release.apk
    点安装。
 
 3. 回桌面打开 EVCam。

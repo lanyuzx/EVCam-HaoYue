@@ -1,16 +1,16 @@
 EVCam 豪越L 车机安装步骤（应用管家版）
 
 适用车型：VX11_A3 / 豪越 L，Android 11，车机已 root
-安装包：EVCam-evsrec-v1.7.3-20261125-v147-release.apk
-版本号：versionCode 147
-SHA-256：5126965fd30682785955ef9db9b45503c33ab2103a3668b506866e67d2a49183
+安装包：EVCam-evsrec-v1.7.3-20261127-v149-release.apk
+版本号：versionCode 149
+SHA-256：75ab8b4cc60f7a7a47691d4dde70dad37c8365c6f3f32d0c219fa0489c5695b0
 
 首次安装有 1 天试用；试用到期后需输入 9 位注册码激活。
 
 
 一、准备
 
-1. 把 EVCam-evsrec-v1.7.3-20261125-v147-release.apk 拷到 U 盘根目录。
+1. 把 EVCam-evsrec-v1.7.3-20261127-v149-release.apk 拷到 U 盘根目录。
 
 2. U 盘插到车机 USB 口。
 
@@ -25,7 +25,7 @@ SHA-256：5126965fd30682785955ef9db9b45503c33ab2103a3668b506866e67d2a49183
 
 6. 找到 U 盘安装、本地安装或安装包管理。
 
-7. 选中 EVCam-evsrec-v1.7.3-20261125-v147-release.apk。
+7. 选中 EVCam-evsrec-v1.7.3-20261127-v149-release.apk。
 
 8. 点安装。
 

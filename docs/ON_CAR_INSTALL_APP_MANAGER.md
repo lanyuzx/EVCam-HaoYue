@@ -16,7 +16,7 @@
 1. 把 APK 拷到 U 盘根目录：
 
 ```text
-EVCam-evsrec-v1.7.3-20261125-v147-release.apk
+EVCam-evsrec-v1.7.3-20261127-v149-release.apk
 ```
 
 2. U 盘插到车机 USB 口。
@@ -33,7 +33,7 @@ EVCam-evsrec-v1.7.3-20261125-v147-release.apk
 3. 找到：
 
 ```text
-EVCam-evsrec-v1.7.3-20261125-v147-release.apk
+EVCam-evsrec-v1.7.3-20261127-v149-release.apk
 ```
 
 4. 点击 **安装**。
@@ -373,9 +373,9 @@ App 的私钥在：
    已经构建好的平台版（2026-11-22）：
 
    ```text
-   EVCam-evsrec-v1.7.3-platform-20261125-v147-release.apk
-   versionCode 147
-   SHA-256: 5126965fd30682785955ef9db9b45503c33ab2103a3668b506866e67d2a49183
+   EVCam-evsrec-v1.7.3-platform-20261127-v149-release.apk
+   versionCode 149
+   SHA-256: 75ab8b4cc60f7a7a47691d4dde70dad37c8365c6f3f32d0c219fa0489c5695b0
    签名证书 SHA-256: c8a2e9bc...（与车机平台签名一致）
    ```
 

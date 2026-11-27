@@ -509,8 +509,18 @@ public final class AppLog {
         addToBuffer(outputLevel, safeTag, safeMessage);
     }
 
+    /** 简单日期格式化很贵；日志在热路径上会被频繁调用，按线程复用。 */
+    private static final ThreadLocal<SimpleDateFormat> TIMESTAMP_FORMAT =
+            ThreadLocal.withInitial(() ->
+                    new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US));
+
     private static void addToBuffer(int level, String tag, String message) {
-        String timestamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(new Date());
+        String timestamp = "";
+        SimpleDateFormat fmt = TIMESTAMP_FORMAT.get();
+        if (fmt != null) {
+            // 直接传 long，省掉每行new Date()。
+            timestamp = fmt.format(System.currentTimeMillis());
+        }
         String levelLabel = levelToLabel(level);
         String line = timestamp + " " + levelLabel + "/" + tag + ": " + message;
         synchronized (LOCK) {

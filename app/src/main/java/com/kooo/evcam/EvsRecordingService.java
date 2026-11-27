@@ -87,6 +87,8 @@ public class EvsRecordingService extends Service {
     private static final int STALE_CHECKS_TO_RESTART = 2;
     /** 360/倒车检测轮询：100ms，尽量在原车引擎打开摄像头前释放 EVS */
     private static final long AVM_WATCH_INTERVAL_MS = 100;
+    /** 授权/试用检查间隔：没必要每 6 秒读一次试用记录（4 个位置的文件 IO）。 */
+    private static final long TRIAL_CHECK_INTERVAL_MS = 60_000;
 
     private final Object lifecycleLock = new Object();
     private volatile EvsRawClient client;
@@ -106,6 +108,7 @@ public class EvsRecordingService extends Service {
     private volatile long lastRestartAt = 0;
     private volatile boolean lastHealthy = true;
     private int staleChecks = 0;
+    private volatile long lastTrialCheckAt = 0;
 
     // 360 / 倒车占用摄像头时暂停 EVS，避免和原生 AVM 抢 EVS camera
     private volatile boolean avmPaused = false;
@@ -180,7 +183,7 @@ public class EvsRecordingService extends Service {
             // 避免属性常驻 1 的车辆被误判成永久暂停、界面空白。
             boolean avmAtStart = false;
             try {
-                avmAtStart = AvmForegroundMonitor.isAvmConfirmed(this);
+                avmAtStart = AvmForegroundMonitor.isAvmActive(this);
             } catch (Throwable t) {
                 AppLog.w(TAG, "startup AVM check failed: " + t.getMessage());
             }
@@ -205,6 +208,26 @@ public class EvsRecordingService extends Service {
             }
 
             if (destroyed) return;
+
+            // ensureOrUpgrade / 强制启动最长要十几秒，这段时间里 360 很可能已经打开。
+            // 这里必须再确认一次：否则会把刚起来的 daemon 和正在显示的 360 一起锁死。
+            boolean avmNow = false;
+            try {
+                avmNow = AvmForegroundMonitor.isAvmActive(this);
+            } catch (Throwable ignored) {
+            }
+            if (avmNow) {
+                avmPaused = true;
+                sAvmPaused = true;
+                updateNotification(NOTIF_AVM);
+                AppLog.w(TAG, "AVM became active during startup, stop daemon and defer recording");
+                try {
+                    EvsCaptureStarter.stopDaemon(this);
+                } catch (Throwable t) {
+                    AppLog.w(TAG, "stopDaemon during startup failed: " + t.getMessage());
+                }
+            }
+
             EvsRawClient newClient = new EvsRawClient(new EvsRawClient.Listener() {
                 @Override public void onFrame(int cameraId, Bitmap bitmap) {
                     // 预览帧通过 setPreviewListener 动态分发。
@@ -233,7 +256,11 @@ public class EvsRecordingService extends Service {
                 if (destroyed) return;
                 client = newClient;
                 manager = newManager;
-                newManager.start(newClient);
+                // 360 活跃时先只建客户端（预览/重连），不挂录制监听；
+                // 360 退出后由 resumeAfterAvm() 调用 manager.start() 真正开录。
+                if (!avmPaused) {
+                    newManager.start(newClient);
+                }
                 newClient.start();
             }
             updateNotification(avmPaused
@@ -332,7 +359,10 @@ public class EvsRecordingService extends Service {
         updateNotification(NOTIF_AVM);
         // 先杀 daemon，尽快把 EVS camera 让给原生 360/倒车
         try {
-            EvsCaptureStarter.stopDaemon(this);
+            EvsCaptureStarter.Result r = EvsCaptureStarter.stopDaemon(this);
+            if (!r.ok) {
+                AppLog.w(TAG, "stopDaemon failed, native 360 may conflict: " + r.message);
+            }
         } catch (Throwable t) {
             AppLog.w(TAG, "stopDaemon failed: " + t.getMessage());
         }
@@ -348,41 +378,75 @@ public class EvsRecordingService extends Service {
     }
 
     private void resumeAfterAvm() {
-        avmPaused = false;
-        sAvmPaused = false;
+        if (avmResuming) return;
+        // 注意：这里先不要清 avmPaused，只有 daemon 真正起来且 360 仍不在前台时才清。
         avmResuming = true;
-        AppLog.i(TAG, "AVM left, resume EVS recording: "
+        AppLog.i(TAG, "AVM left, wait stable then resume EVS: "
                 + AvmForegroundMonitor.describe(this));
         updateNotification(NOTIF_RESUME);
         new Thread(() -> {
             try {
-                // 静默期已在 AvmForegroundMonitor 中保证；这里再复查一次，
-                // 防止 360 在恢复瞬间重新进入，或原车引擎还没释放完摄像头。
-                if (AvmForegroundMonitor.isAvmConfirmed(this)) {
-                    avmPaused = true;
-                    sAvmPaused = true;
-                    updateNotification(NOTIF_AVM);
-                    AppLog.w(TAG, "AVM re-entered before resume, keep paused");
-                    return;
+                // 连续复查 1.5 秒，避免 360 刚退出又马上倒挡，daemon 在摄像头释放前抢入。
+                for (int i = 0; i < 6; i++) {
+                    if (destroyed) return;
+                    if (AvmForegroundMonitor.isAvmActive(this)) {
+                        avmPaused = true;
+                        sAvmPaused = true;
+                        updateNotification(NOTIF_AVM);
+                        AppLog.w(TAG, "AVM re-entered before resume, keep paused");
+                        return;
+                    }
+                    try {
+                        Thread.sleep(250);
+                    } catch (InterruptedException ignored) {
+                        return;
+                    }
                 }
+                if (destroyed) return;
+
                 EvsCaptureStarter.Result r = EvsCaptureStarter.restartDaemon(this);
                 AppLog.i(TAG, "AVM resume daemon ok=" + r.ok + " msg=" + r.message);
-                if (!r.ok && "AVM active".equals(r.message)) {
+                if (!r.ok) {
+                    if ("AVM active".equals(r.message)) {
+                        avmPaused = true;
+                        sAvmPaused = true;
+                        updateNotification(NOTIF_AVM);
+                        AppLog.w(TAG, "AVM became active while resuming, keep paused");
+                    } else {
+                        avmPaused = false;
+                        sAvmPaused = false;
+                        updateNotification(NOTIF_RESTART);
+                    }
+                    return;
+                }
+
+                // daemon 起来后再观察 600ms；如果 360 又打开，立即杀掉 daemon 让路。
+                try {
+                    Thread.sleep(600);
+                } catch (InterruptedException ignored) {
+                }
+                if (AvmForegroundMonitor.isAvmActive(this)) {
+                    EvsCaptureStarter.stopDaemon(this);
                     avmPaused = true;
                     sAvmPaused = true;
                     updateNotification(NOTIF_AVM);
-                    AppLog.w(TAG, "AVM became active while resuming, keep paused");
+                    AppLog.w(TAG, "AVM re-entered after daemon start, stopped daemon");
                     return;
                 }
+
                 EvsRecordingManager m = manager;
                 EvsRawClient c = client;
                 if (!destroyed && m != null && c != null) {
                     m.start(c);
+                    avmPaused = false;
+                    sAvmPaused = false;
                 }
                 lastRestartAt = SystemClock.uptimeMillis();
                 updateNotification(m != null && m.isRunning() ? NOTIF_OK : NOTIF_RESUME);
             } catch (Throwable t) {
                 AppLog.e(TAG, "resumeAfterAvm failed", t);
+                avmPaused = false;
+                sAvmPaused = false;
             } finally {
                 avmResuming = false;
             }
@@ -391,14 +455,29 @@ public class EvsRecordingService extends Service {
 
     private void checkHealth() {
         try {
-            // 试用到期后停止录制，避免后台继续使用未授权功能。
-            if (!LicenseManager.isActivated(this) && !TrialManager.isActive(this)) {
-                AppLog.w(TAG, "试用期已届满，停止 EVS 录制服务");
-                stopSelf();
-                return;
+            // 试用/授权只需要分钟级精度；每 6 秒读一遍试用记录（私有 prefs + 4 个文件）
+            // 在 24 小时常驻场景下是纯浪费，还占 eMMC IO。
+            long uptime = SystemClock.uptimeMillis();
+            if (uptime - lastTrialCheckAt >= TRIAL_CHECK_INTERVAL_MS) {
+                lastTrialCheckAt = uptime;
+                if (!LicenseManager.isActivated(this) && !TrialManager.isActive(this)) {
+                    AppLog.w(TAG, "试用期已届满，停止 EVS 录制服务");
+                    stopSelf();
+                    return;
+                }
             }
             // 首轮 ensure() 可能还在执行（本地 ADB 最坏 20 多秒），先别抢着重启。
             if (!initialStartDone || avmPaused || avmResuming) return;
+
+            // 兜底：360 恢复失败、daemon 重启成功等路径都可能让 manager 一直停着，
+            // 表现为“daemon 在、socket 也连着，就是不录制”。这里重新挂上录制。
+            EvsRecordingManager m0 = manager;
+            EvsRawClient c0 = client;
+            if (m0 != null && c0 != null && !m0.isRunning()) {
+                AppLog.w(TAG, "recording manager stopped, re-arm");
+                m0.start(c0);
+            }
+
             EvsRawClient c = client;
             boolean connected = c != null && c.isConnected();
             long now = SystemClock.uptimeMillis();
@@ -437,6 +516,10 @@ public class EvsRecordingService extends Service {
                     + " stale=" + stale + " socket=" + socket
                     + " since=" + since);
             EvsCaptureStarter.Result r = EvsCaptureStarter.restartDaemon(this);
+            if (!r.ok && "AVM active".equals(r.message)) {
+                // 实际上没有尝试重启（360 又出现），不消耗 30 秒冷却，退出后能立刻恢复。
+                lastRestartAt = 0;
+            }
             AppLog.i(TAG, "watchdog restart result ok=" + r.ok + " msg=" + r.message);
         } catch (Throwable t) {
             AppLog.e(TAG, "watchdog check failed", t);
@@ -557,6 +640,37 @@ public class EvsRecordingService extends Service {
         } catch (Throwable ignored) {
         }
         super.onDestroy();
+        releaseDaemonIfUnused();
+    }
+
+    /**
+     * 服务结束后释放 EVS camera。
+     *
+     * daemon 不会因为客户端断开就退出，会一直占着 avm 摄像头；
+     * 用户“停止录制/退出应用”后再挂倒挡，原生 360 打开同一个摄像头就会卡死。
+     * 这里延迟 800ms 再杀，给“停止后立刻重新启动”留出窗口，避免误杀新实例的 daemon。
+     */
+    private void releaseDaemonIfUnused() {
+        final Context app = getApplicationContext();
+        Thread t = new Thread(() -> {
+            try {
+                Thread.sleep(800);
+            } catch (InterruptedException ignored) {
+            }
+            if (sInstance != null) {
+                AppLog.i(TAG, "service restarted, keep EVS daemon");
+                return;
+            }
+            try {
+                EvsCaptureStarter.Result r = EvsCaptureStarter.stopDaemon(app);
+                AppLog.i(TAG, "release EVS daemon after destroy: ok=" + r.ok
+                        + " msg=" + r.message);
+            } catch (Throwable t2) {
+                AppLog.w(TAG, "release EVS daemon failed: " + t2.getMessage());
+            }
+        }, "EvsReleaseDaemon");
+        t.setDaemon(true);
+        t.start();
     }
 
     @Override

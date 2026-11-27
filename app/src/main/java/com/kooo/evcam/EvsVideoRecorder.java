@@ -13,6 +13,9 @@ import android.os.Process;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -29,9 +32,21 @@ public class EvsVideoRecorder {
 
     private static final String TAG = "EvsVideoRecorder";
 
-    private static final String MIME = MediaFormat.MIMETYPE_VIDEO_AVC;
+    private static final String MIME_AVC = MediaFormat.MIMETYPE_VIDEO_AVC;
+    private static final String MIME_HEVC = MediaFormat.MIMETYPE_VIDEO_HEVC;
+    private static Boolean sHevcSupported;
+    private String mime = MIME_AVC;
+    private boolean hevc = false;
+    private boolean codecFallbackTried = false;
     // 每路队列 6 帧吸收编码抖动；帧缓冲由共享 EvsFramePool 统一管理。
     private static final long MIN_VALID_FILE_SIZE = 1024;
+    /**
+     * 连续多少帧没能送进编码器就判定编码器卡死并重开分段。
+     * 10fps 下约 5 秒：正常慢编码不会连续丢 50 帧，但驱动挂死足够确认。
+     */
+    private static final int STALL_FRAMES_TO_RESTART = 50;
+    /** 编码器重开冷却：避免驱动持续损坏时每 5 秒建一个空分段。 */
+    private static final long STALL_RESTART_COOLDOWN_MS = 30_000;
 
     private static final int COLOR_NV12 = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar; // 21
     private static final int COLOR_I420 = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar;     // 19
@@ -62,6 +77,10 @@ public class EvsVideoRecorder {
     private final MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
     private volatile long droppedFrames;
     private volatile long lastDropLogAt;
+    /** 连续送不进编码器的帧数（只在编码线程读写）。 */
+    private int encodeFailStreak = 0;
+    private long lastStallRestartAt = 0;
+    private long lastYuvMismatchLogAt = 0;
     private int colorFormat = COLOR_NV12;
     private volatile boolean running;
     /** 固定 PTS：把每个编码帧量化到 1/frameRate 的时间槽，消除输入抖动。 */
@@ -73,8 +92,11 @@ public class EvsVideoRecorder {
         this.position = position;
         this.width = width;
         this.height = height;
+        hevc = isHevcSupported();
+        mime = hevc ? MIME_HEVC : MIME_AVC;
         applyQualityConfig();
         nv12 = new byte[width * height * 3 / 2];
+        AppLog.i(TAG, "codec=" + (hevc ? "HEVC" : "AVC") + " position=" + position);
     }
 
     /**
@@ -105,7 +127,32 @@ public class EvsVideoRecorder {
                 iFrameIntervalSec = 2;
                 break;
         }
+        if (hevc) {
+            // H.265 同画质约省 35%~45% 码率；这里按 62% 预算，留出兼容余量。
+            bitrate = Math.max(500_000, (int) (bitrate * 0.62f));
+        }
         minFrameIntervalNs = 1_000_000_000L / Math.max(1, frameRate);
+    }
+
+    /** 同时有 HEVC 编码器和解码器才启用，避免录完车机播不了。 */
+    private static synchronized boolean isHevcSupported() {
+        if (sHevcSupported != null) return sHevcSupported;
+        boolean encoder = false;
+        boolean decoder = false;
+        try {
+            MediaCodecList list = new MediaCodecList(MediaCodecList.REGULAR_CODECS);
+            for (MediaCodecInfo info : list.getCodecInfos()) {
+                for (String type : info.getSupportedTypes()) {
+                    if (!MIME_HEVC.equalsIgnoreCase(type)) continue;
+                    if (info.isEncoder()) encoder = true;
+                    else decoder = true;
+                }
+            }
+        } catch (Throwable t) {
+            AppLog.w(TAG, "HEVC probe failed: " + t.getMessage());
+        }
+        sHevcSupported = encoder && decoder;
+        return sHevcSupported;
     }
 
     public void start(String timestamp) {
@@ -185,16 +232,30 @@ public class EvsVideoRecorder {
             cleanupStaleTemp(dir);
             currentFile = new File(dir, timestamp + "_" + position + ".mp4.tmp");
 
-            encoder = MediaCodec.createEncoderByType(MIME);
-            colorFormat = chooseColorFormat(encoder.getCodecInfo(), width, height);
+            try {
+                encoder = MediaCodec.createEncoderByType(mime);
+            } catch (Throwable t) {
+                if (hevc && !codecFallbackTried) {
+                    AppLog.w(TAG, "HEVC encoder unavailable, fallback AVC: " + t.getMessage());
+                    fallbackToAvc();
+                    openSegment(timestamp);
+                    return;
+                }
+                throw t;
+            }
+            colorFormat = chooseColorFormat(encoder.getCodecInfo(), width, height, mime);
             if (colorFormat < 0) {
-                AppLog.e(TAG, "no supported YUV color format for " + MIME);
+                AppLog.e(TAG, "no supported YUV color format for " + mime);
                 encoder.release();
                 encoder = null;
+                if (hevc && !codecFallbackTried) {
+                    fallbackToAvc();
+                    openSegment(timestamp);
+                }
                 return;
             }
 
-            MediaFormat format = MediaFormat.createVideoFormat(MIME, width, height);
+            MediaFormat format = MediaFormat.createVideoFormat(mime, width, height);
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT, colorFormat);
             format.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
             format.setInteger(MediaFormat.KEY_FRAME_RATE, frameRate);
@@ -212,7 +273,7 @@ public class EvsVideoRecorder {
             // 低光/运动下 VBR 容易把码率压得太低，优先用 CBR 保住画面细节。
             try {
                 MediaCodecInfo.CodecCapabilities caps =
-                        encoder.getCodecInfo().getCapabilitiesForType(MIME);
+                        encoder.getCodecInfo().getCapabilitiesForType(mime);
                 MediaCodecInfo.EncoderCapabilities ec = caps.getEncoderCapabilities();
                 int cbr = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR;
                 if (ec != null && ec.isBitrateModeSupported(cbr)) {
@@ -232,6 +293,7 @@ public class EvsVideoRecorder {
             firstPtsSlot = -1;
 
             AppLog.i(TAG, "segment open " + currentFile.getAbsolutePath()
+                    + " codec=" + (hevc ? "HEVC" : "AVC")
                     + " fmt=" + colorFormat + " bitrate=" + bitrate
                     + " fps=" + frameRate + " gop=" + iFrameIntervalSec + "s");
 
@@ -241,6 +303,11 @@ public class EvsVideoRecorder {
         } catch (Throwable t) {
             AppLog.e(TAG, "openSegment failed: " + t, t);
             closeSegment();
+            if (hevc && !codecFallbackTried) {
+                AppLog.w(TAG, "HEVC segment failed, fallback AVC and retry");
+                fallbackToAvc();
+                openSegment(timestamp);
+            }
         }
     }
 
@@ -250,12 +317,22 @@ public class EvsVideoRecorder {
             drainEncoder(false);
 
             EvsFrame frame = queue.poll(20, TimeUnit.MILLISECONDS);
+            boolean encoded = false;
             if (frame != null) {
                 try {
-                    encodeFrame(frame);
+                    encoded = encodeFrame(frame);
                 } finally {
                     frame.release();
                 }
+            }
+
+            if (frame != null && !encoded) {
+                if (++encodeFailStreak >= STALL_FRAMES_TO_RESTART) {
+                    restartStalledSegment();
+                    return;
+                }
+            } else {
+                encodeFailStreak = 0;
             }
 
             drainEncoder(false);
@@ -271,13 +348,35 @@ public class EvsVideoRecorder {
     }
 
     /**
+     * 编码器连续丢帧（驱动挂死、4 路 HEVC 并发超限等）时重开分段。
+     * 不重开的话会把一个没有画面的 mp4 一直写到下个分段，
+     * 用户看到的就是“录了一小时，中间几段全是 0 帧”。
+     */
+    private void restartStalledSegment() {
+        encodeFailStreak = 0;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - lastStallRestartAt < STALL_RESTART_COOLDOWN_MS) {
+            // 重开过一次还是卡：继续丢帧等冷却，避免每 5 秒建一个空分段。
+            return;
+        }
+        lastStallRestartAt = now;
+        AppLog.w(TAG, position + " encoder stalled for "
+                + STALL_FRAMES_TO_RESTART + " frames, restart segment");
+        closeSegment();
+        String ts = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+                .format(new Date());
+        openSegment(ts);
+    }
+
+    /**
      * 在编码器支持时启用 H.264 High Profile（CABAC），提升运动/低光压缩效率。
      * 不支持则保持默认 profile，避免 configure 失败。
      */
     private void applyHighProfileIfSupported(MediaCodec encoder, MediaFormat format) {
+        if (hevc) return;
         try {
             MediaCodecInfo.CodecCapabilities caps =
-                    encoder.getCodecInfo().getCapabilitiesForType(MIME);
+                    encoder.getCodecInfo().getCapabilitiesForType(mime);
             boolean high = false;
             boolean level41 = false;
             for (MediaCodecInfo.CodecProfileLevel pl : caps.profileLevels) {
@@ -298,8 +397,19 @@ public class EvsVideoRecorder {
         }
     }
 
-    private void encodeFrame(EvsFrame frame) {
-        if (encoder == null) return;
+    private void fallbackToAvc() {
+        hevc = false;
+        mime = MIME_AVC;
+        codecFallbackTried = true;
+        applyQualityConfig();
+    }
+
+    /**
+     * @return true 表示这一帧已成功送进编码器；false 表示编码器暂时/持续不可用。
+     *         同一时间槽的重复帧属于正常丢弃，按成功处理。
+     */
+    private boolean encodeFrame(EvsFrame frame) {
+        if (encoder == null) return false;
 
         // 固定帧率：把帧时间量化到 1/frameRate 的时间槽。
         // 10fps 时 PTS = 0, 100ms, 200ms...，不再受 99/101ms 输入抖动影响。
@@ -308,32 +418,54 @@ public class EvsVideoRecorder {
         if (elapsedNs < 0) elapsedNs = 0;
         long slot = Math.round((double) elapsedNs / intervalNs);
         if (firstPtsSlot < 0) firstPtsSlot = slot;
-        if (slot <= lastPtsSlot) return; // 同一时间槽的重复帧直接丢
+        if (slot <= lastPtsSlot) return true; // 同一时间槽的重复帧直接丢
         lastPtsSlot = slot;
+
+        long ptsUs = (slot - firstPtsSlot)
+                * (1_000_000L / Math.max(1, frameRate));
 
         int inputIndex;
         try {
             // 等最多 15ms 拿输入缓冲，避免 4 路编码时无缓冲直接丢帧。
             inputIndex = encoder.dequeueInputBuffer(15_000);
         } catch (Throwable t) {
-            return;
+            return false;
         }
-        if (inputIndex < 0) return;
+        if (inputIndex < 0) return false;
 
         int size = convertToYuv(frame.data, frame.size);
         if (size <= 0) {
-            encoder.queueInputBuffer(inputIndex, 0, 0, 0, 0);
-            return;
+            // daemon 分辨率变了、帧被截断等：这帧写不进去，但必须把 input buffer
+            // 用正确的 pts 还回去，否则编码器会一直卡在“没有可用输入缓冲”。
+            try {
+                encoder.queueInputBuffer(inputIndex, 0, 0, ptsUs, 0);
+            } catch (Throwable ignored) {
+            }
+            return false;
         }
 
-        ByteBuffer input = encoder.getInputBuffer(inputIndex);
-        if (input == null) return;
-        input.clear();
-        input.put(nv12, 0, size);
+        ByteBuffer input;
+        try {
+            input = encoder.getInputBuffer(inputIndex);
+        } catch (Throwable t) {
+            input = null;
+        }
+        if (input == null) {
+            try {
+                encoder.queueInputBuffer(inputIndex, 0, 0, ptsUs, 0);
+            } catch (Throwable ignored) {
+            }
+            return false;
+        }
 
-        long ptsUs = (slot - firstPtsSlot)
-                * (1_000_000L / Math.max(1, frameRate));
-        encoder.queueInputBuffer(inputIndex, 0, size, ptsUs, 0);
+        try {
+            input.clear();
+            input.put(nv12, 0, size);
+            encoder.queueInputBuffer(inputIndex, 0, size, ptsUs, 0);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private void drainEncoder(boolean endOfStream) {
@@ -454,7 +586,15 @@ public class EvsVideoRecorder {
      */
     private int convertToYuv(byte[] yuyv, int size) {
         int expected = width * height * 2;
-        if (size < expected) return 0;
+        if (size < expected) {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - lastYuvMismatchLogAt > 10_000) {
+                lastYuvMismatchLogAt = now;
+                AppLog.w(TAG, position + " frame size mismatch: size=" + size
+                        + " expected=" + expected + " (daemon resolution changed?)");
+            }
+            return 0;
+        }
 
         int ySize = width * height;
         int uvSize = ySize / 4;
@@ -510,10 +650,11 @@ public class EvsVideoRecorder {
         return ySize + uvSize * 2;
     }
 
-    private static int chooseColorFormat(MediaCodecInfo info, int width, int height) {
+    private static int chooseColorFormat(MediaCodecInfo info, int width, int height,
+                                         String mime) {
         try {
             MediaCodecInfo.CodecCapabilities caps =
-                    info.getCapabilitiesForType(MIME);
+                    info.getCapabilitiesForType(mime);
             boolean hasNv12 = false;
             boolean hasI420 = false;
             for (int fmt : caps.colorFormats) {

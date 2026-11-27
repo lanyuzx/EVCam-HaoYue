@@ -130,7 +130,7 @@
         <!-- 前台服务：用于后台录制保护 -->
         <service
             android:name=".CameraForegroundService"
-            android:foregroundServiceType="camera"
+            android:foregroundServiceType="camera|dataSync"
             android:exported="false" />
 
         <!-- EVS 四路后台录制服务：Activity 退后台也继续录 -->
