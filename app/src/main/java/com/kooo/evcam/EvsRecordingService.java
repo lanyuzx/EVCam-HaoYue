@@ -112,9 +112,9 @@ public class EvsRecordingService extends Service {
     private volatile boolean avmResuming = false;
 
     public static void start(Context context) {
-        // 未激活时不允许启动 EVS 录制（开机自启、远程拉起都会被这里拦住）。
-        if (!LicenseManager.isActivated(context)) {
-            AppLog.w(TAG, "未激活，忽略 EVS 录制启动请求");
+        // 未激活但试用期内允许录制；试用到期后拒绝启动。
+        if (!LicenseManager.isActivated(context) && !TrialManager.isActive(context)) {
+            AppLog.w(TAG, "未激活或试用期已届满，忽略 EVS 录制启动请求");
             return;
         }
         Intent intent = new Intent(context, EvsRecordingService.class);
@@ -147,9 +147,9 @@ public class EvsRecordingService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        // 未激活时即使被系统/外部拉起也立即退出，避免无授权录制。
-        if (!LicenseManager.isActivated(this)) {
-            AppLog.w(TAG, "未激活，EVS 录制服务退出");
+        // 未激活且不在试用期时，即使被系统/外部拉起也立即退出。
+        if (!LicenseManager.isActivated(this) && !TrialManager.isActive(this)) {
+            AppLog.w(TAG, "未激活或试用期已届满，EVS 录制服务退出");
             startForegroundInternal();
             stopSelf();
             return START_NOT_STICKY;
@@ -391,6 +391,12 @@ public class EvsRecordingService extends Service {
 
     private void checkHealth() {
         try {
+            // 试用到期后停止录制，避免后台继续使用未授权功能。
+            if (!LicenseManager.isActivated(this) && !TrialManager.isActive(this)) {
+                AppLog.w(TAG, "试用期已届满，停止 EVS 录制服务");
+                stopSelf();
+                return;
+            }
             // 首轮 ensure() 可能还在执行（本地 ADB 最坏 20 多秒），先别抢着重启。
             if (!initialStartDone || avmPaused || avmResuming) return;
             EvsRawClient c = client;

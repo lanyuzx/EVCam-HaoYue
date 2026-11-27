@@ -113,6 +113,23 @@ public class MainActivity extends AppCompatActivity {
     private SystemMonitorOverlay systemMonitor;
     private final android.os.Handler evsKeepAliveHandler =
             new android.os.Handler(android.os.Looper.getMainLooper());
+    private final android.os.Handler trialCheckHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean trialExpiredShown = false;
+    private final Runnable trialCheckRunnable = new Runnable() {
+        @Override public void run() {
+            if (trialExpiredShown || isFinishing() || isDestroyed()) return;
+            if (!LicenseManager.isActivated(MainActivity.this)
+                    && TrialManager.isExpired(MainActivity.this)) {
+                AppLog.w(TAG, "试用期在运行中到期，停止录制并进入注册码页");
+                showTrialExpiredPage();
+                return;
+            }
+            if (!LicenseManager.isActivated(MainActivity.this)) {
+                trialCheckHandler.postDelayed(this, TrialManager.CHECK_INTERVAL_MS);
+            }
+        }
+    };
     private final Runnable evsKeepAliveRunnable = new Runnable() {
         @Override public void run() {
             if (evsPreviewSubscribed) {
@@ -288,12 +305,15 @@ public class MainActivity extends AppCompatActivity {
         instance = this;  // 设置静态实例引用
         AppLog.init(this);
 
-        // 离线授权：未激活时不允许进入主界面，也不启动 EVS/录制。
-        if (!LicenseManager.isActivated(this)) {
-            AppLog.w(TAG, "未激活，跳转授权激活页");
-            startActivity(new Intent(this, LicenseActivity.class));
-            finish();
+        // 1 天试用期：未激活但试用中允许使用；试用到期后进入注册码页。
+        TrialManager.ensureStarted(this);
+        if (!LicenseManager.isActivated(this) && TrialManager.isExpired(this)) {
+            AppLog.w(TAG, "试用期已届满，跳转注册码页");
+            showTrialExpiredPage();
             return;
+        }
+        if (!LicenseManager.isActivated(this)) {
+            trialCheckHandler.postDelayed(trialCheckRunnable, TrialManager.CHECK_INTERVAL_MS);
         }
 
         // 启动即抓取一份设备/权限/Camera2 能力清单：
@@ -5427,9 +5447,29 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void showTrialExpiredPage() {
+        if (trialExpiredShown) return;
+        trialExpiredShown = true;
+        trialCheckHandler.removeCallbacks(trialCheckRunnable);
+        EvsRecordingService.stop(this);
+        try {
+            Intent intent = new Intent(this, LicenseActivity.class);
+            intent.putExtra(LicenseActivity.EXTRA_TRIAL_EXPIRED, true);
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(intent);
+        } catch (Throwable t) {
+            AppLog.e(TAG, "showTrialExpiredPage failed", t);
+        }
+        finish();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        if (!LicenseManager.isActivated(this) && TrialManager.isExpired(this)) {
+            showTrialExpiredPage();
+            return;
+        }
         setupEvsRawPreview();
         startSystemMonitor();
         boolean wasInBackground = isInBackground;
@@ -5516,6 +5556,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        trialCheckHandler.removeCallbacks(trialCheckRunnable);
 
         // 无论是 recreate 还是 finishing，都清掉 Holder 中的旧引用。
         // isFinishing()=true 时（如从最近任务划掉），release() 会清空 cameras map，
