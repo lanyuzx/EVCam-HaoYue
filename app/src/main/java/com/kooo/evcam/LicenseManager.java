@@ -29,12 +29,13 @@ import javax.crypto.spec.SecretKeySpec;
  *
  * 支持两种授权码：
  *
- * 1. 6 位数字短码（默认，便于车机输入）
- *    code = HMAC-SHA256(secret, "evcam-short-v1|安装码") % 1000000
+ * 1. 9 位数字注册码（默认，便于车机输入）
+ *    code = HMAC-SHA256(secret, "evcam-short-v1|安装码") % 1000000000
  *    - 绑定安装码，换车/卸载重装后失效；
  *    - 永久有效；
- *    - 只有 100 万种组合，安全性低于长码，适合车友群；
+ *    - 10 亿种组合，安全性高于旧 6 位码；
  *    - 带失败次数限制，降低暴力尝试。
+ *    - 兼容已激活用户保存的旧 6 位码。
  *
  * 2. 长授权码（备用，支持有效期）
  *    Base64URL(payload) + "." + Base64URL(ECDSA 签名)
@@ -52,25 +53,35 @@ public final class LicenseManager {
     private static final String KEY_SHORT = "short_license";
     private static final String KEY_SHORT_FAILS = "short_fail_count";
     private static final String KEY_SHORT_LOCK_UNTIL = "short_lock_until";
+    /** 有期限长码的墙上时钟高水位，防止回拨时间续期。 */
+    private static final String KEY_LICENSE_LAST_SEEN = "license_last_seen";
+    private static final long CLOCK_TOLERANCE_SEC = 10 * 60L;
 
     /** ECDSA P-256 公钥（X.509 DER，Base64）。私钥只在作者电脑上。 */
     private static final String PUBLIC_KEY_B64 =
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEizKtgiHf58/OXnepedBbyGY4rRq1lz1e5XdRYln9GldfJNfYkRh0mnOTEAErajJPTSfhh5EVlI+LJuLZ03riNA==";
 
-    /** 6 位短码的 HMAC 密钥。keygen.py 里必须保持一致。 */
+    /** 9 位注册码的 HMAC 密钥。keygen.py 里必须保持一致。 */
     private static final String SHORT_SECRET_HEX =
             "6f652a6e6ee35a4f447607e9be093e56dda2c06349943a44af00a0b537aef4a9";
 
     /**
-     * 固定通用短码：任何安装码都可以用它激活。
-     * 仅用于作者/测试，注意不要公开传播。
+     * 作者测试通用码：只由 debug 构建注入，release 为空。
+     * v145 release 曾用它激活过设备，因此 v146 起把它当“旧码”，
+     * 只允许本地已经保存该授权的设备继续使用。
      */
-    private static final String MASTER_SHORT_CODE = "687465";
+    private static final String MASTER_SHORT_CODE = BuildConfig.AUTHOR_MASTER_CODE;
+    private static final String LEGACY_MASTER_SHORT_CODE_9B = "132978465";
+    /** 更早的通用码，只用于兼容已经激活的设备。 */
+    private static final String LEGACY_MASTER_SHORT_CODE_9 = "687465687";
+    private static final String LEGACY_MASTER_SHORT_CODE_6 = "687465";
 
     private static final String VERSION = "v1";
     private static final String SHORT_PREFIX = "evcam-short-v1|";
-    private static final int SHORT_LENGTH = 6;
-    private static final int SHORT_MOD = 1000000;
+    private static final int SHORT_LENGTH = 9;
+    private static final int SHORT_MOD = 1_000_000_000;
+    private static final int LEGACY_SHORT_LENGTH = 6;
+    private static final int LEGACY_SHORT_MOD = 1_000_000;
     private static final int INSTALL_CODE_LENGTH = 9;
     private static final long INSTALL_CODE_MOD = 1_000_000_000L;
     private static final int B64_FLAGS =
@@ -151,7 +162,8 @@ public final class LicenseManager {
 
         String shortCode = prefs.getString(KEY_SHORT, null);
         if (shortCode != null && verifyShortCode(context, shortCode)) {
-            return "永久授权（6 位短码）";
+            return isLegacyShortCodeFormat(shortCode)
+                    ? "永久授权（旧 6 位短码）" : "永久授权（9 位注册码）";
         }
 
         String license = prefs.getString(KEY_LICENSE, "");
@@ -170,11 +182,20 @@ public final class LicenseManager {
         }
     }
 
-    /** 是否是 6 位数字短码格式。 */
+    /** 是否是 9 位数字注册码格式。 */
     public static boolean isShortCodeFormat(String value) {
+        return isDigits(value, SHORT_LENGTH);
+    }
+
+    /** 是否兼容旧 6 位短码。 */
+    public static boolean isLegacyShortCodeFormat(String value) {
+        return isDigits(value, LEGACY_SHORT_LENGTH);
+    }
+
+    private static boolean isDigits(String value, int length) {
         if (value == null) return false;
         String text = value.trim();
-        if (text.length() != SHORT_LENGTH) return false;
+        if (text.length() != length) return false;
         for (int i = 0; i < text.length(); i++) {
             if (text.charAt(i) < '0' || text.charAt(i) > '9') return false;
         }
@@ -203,6 +224,7 @@ public final class LicenseManager {
                 .remove(KEY_SHORT)
                 .putInt(KEY_SHORT_FAILS, 0)
                 .putLong(KEY_SHORT_LOCK_UNTIL, 0)
+                .putLong(KEY_LICENSE_LAST_SEEN, System.currentTimeMillis() / 1000L)
                 .commit();
         AppLog.i(TAG, "long license activated, code=" + getInstallCode(context));
         return new Result(true, "激活成功");
@@ -211,8 +233,8 @@ public final class LicenseManager {
     private static Result activateShort(Context context, String code) {
         SharedPreferences prefs = prefs(context);
 
-        // 固定通用码：不受安装码和失败锁定影响。
-        if (MASTER_SHORT_CODE.equals(code)) {
+        // 固定通用码：只存在于 debug 包，release 为空。
+        if (!MASTER_SHORT_CODE.isEmpty() && MASTER_SHORT_CODE.equals(code)) {
             prefs.edit()
                     .putString(KEY_SHORT, code)
                     .remove(KEY_LICENSE)
@@ -246,7 +268,7 @@ public final class LicenseManager {
                 long seconds = Math.max(1, (newLock - now + 999) / 1000);
                 return new Result(false, "授权码错误，请 " + seconds + " 秒后再试");
             }
-            return new Result(false, "6 位授权码错误，请核对安装码后重新生成");
+            return new Result(false, "9 位注册码错误，请核对安装码后重新生成");
         }
 
         prefs.edit()
@@ -259,26 +281,62 @@ public final class LicenseManager {
         return new Result(true, "激活成功");
     }
 
-    /** 校验 6 位短码（兼容 v128 及以前的安装码）。 */
+    /** 校验 9 位注册码；同时兼容已激活设备保存的旧 6 位码。 */
     public static boolean verifyShortCode(Context context, String code) {
-        if (!isShortCodeFormat(code)) return false;
-        if (MASTER_SHORT_CODE.equals(code.trim())) return true;
-        try {
-            byte[] input = code.trim().getBytes(StandardCharsets.US_ASCII);
-            String current = computeShortCode(normalizeCode(getInstallCode(context)));
-            if (MessageDigest.isEqual(input, current.getBytes(StandardCharsets.US_ASCII))) {
-                return true;
+        if (code == null) return false;
+        String text = code.trim();
+        if (isShortCodeFormat(text)) {
+            if (!MASTER_SHORT_CODE.isEmpty() && MASTER_SHORT_CODE.equals(text)) return true;
+            if (LEGACY_MASTER_SHORT_CODE_9.equals(text)
+                    || LEGACY_MASTER_SHORT_CODE_9B.equals(text)) {
+                // 旧通用码仅用于“已经激活过”的设备：必须与本地已保存授权一致，
+                // 不能拿来激活新的安装。
+                return text.equals(prefs(context).getString(KEY_SHORT, null));
             }
-            // 兼容旧安装码，避免升级 v129 后已激活用户失效。
-            String legacy = computeShortCode(normalizeCode(getLegacyInstallCode(context)));
-            return MessageDigest.isEqual(input, legacy.getBytes(StandardCharsets.US_ASCII));
-        } catch (Throwable t) {
-            AppLog.w(TAG, "verify short failed: " + t.getMessage());
-            return false;
+            try {
+                byte[] input = text.getBytes(StandardCharsets.US_ASCII);
+                String current = computeShortCode(normalizeCode(getInstallCode(context)));
+                if (MessageDigest.isEqual(input, current.getBytes(StandardCharsets.US_ASCII))) {
+                    return true;
+                }
+                // 兼容旧安装码，避免升级后已激活用户失效。
+                String legacy = computeShortCode(normalizeCode(getLegacyInstallCode(context)));
+                return MessageDigest.isEqual(input, legacy.getBytes(StandardCharsets.US_ASCII));
+            } catch (Throwable t) {
+                AppLog.w(TAG, "verify 9-digit code failed: " + t.getMessage());
+                return false;
+            }
         }
+        if (isLegacyShortCodeFormat(text)) {
+            if (LEGACY_MASTER_SHORT_CODE_6.equals(text)) {
+                // 同上：只保留已激活设备的旧授权，不接受新安装用它激活。
+                return text.equals(prefs(context).getString(KEY_SHORT, null));
+            }
+            try {
+                byte[] input = text.getBytes(StandardCharsets.US_ASCII);
+                String current = computeLegacyShortCode(normalizeCode(getInstallCode(context)));
+                if (MessageDigest.isEqual(input, current.getBytes(StandardCharsets.US_ASCII))) {
+                    return true;
+                }
+                String legacy = computeLegacyShortCode(normalizeCode(getLegacyInstallCode(context)));
+                return MessageDigest.isEqual(input, legacy.getBytes(StandardCharsets.US_ASCII));
+            } catch (Throwable t) {
+                AppLog.w(TAG, "verify legacy short failed: " + t.getMessage());
+                return false;
+            }
+        }
+        return false;
     }
 
     private static String computeShortCode(String normalizedInstallCode) {
+        return computeHmacDigits(normalizedInstallCode, SHORT_LENGTH, SHORT_MOD);
+    }
+
+    private static String computeLegacyShortCode(String normalizedInstallCode) {
+        return computeHmacDigits(normalizedInstallCode, LEGACY_SHORT_LENGTH, LEGACY_SHORT_MOD);
+    }
+
+    private static String computeHmacDigits(String normalizedInstallCode, int length, int mod) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(hexToBytes(SHORT_SECRET_HEX), "HmacSHA256"));
@@ -288,7 +346,7 @@ public final class LicenseManager {
                     | ((long) (out[1] & 0xff) << 16)
                     | ((long) (out[2] & 0xff) << 8)
                     | (long) (out[3] & 0xff);
-            return String.format(Locale.US, "%0" + SHORT_LENGTH + "d", v % SHORT_MOD);
+            return String.format(Locale.US, "%0" + length + "d", v % mod);
         } catch (Throwable t) {
             throw new IllegalStateException("short code failed", t);
         }
@@ -324,9 +382,24 @@ public final class LicenseManager {
             } catch (NumberFormatException e) {
                 return false;
             }
-            if (expiresAt > 0 && System.currentTimeMillis() / 1000L > expiresAt) {
-                AppLog.w(TAG, "license expired at " + expiresAt);
-                return false;
+            if (expiresAt > 0) {
+                long nowSec = System.currentTimeMillis() / 1000L;
+                long lastSeen = prefs(context).getLong(KEY_LICENSE_LAST_SEEN, 0);
+                if (lastSeen > 0 && nowSec + CLOCK_TOLERANCE_SEC < lastSeen) {
+                    AppLog.w(TAG, "license clock rollback: now=" + nowSec
+                            + " last=" + lastSeen);
+                    return false;
+                }
+                long effectiveNow = Math.max(nowSec, lastSeen);
+                if (nowSec > lastSeen) {
+                    prefs(context).edit()
+                            .putLong(KEY_LICENSE_LAST_SEEN, nowSec).apply();
+                }
+                if (effectiveNow > expiresAt) {
+                    AppLog.w(TAG, "license expired at " + expiresAt
+                            + " effectiveNow=" + effectiveNow);
+                    return false;
+                }
             }
 
             PublicKey publicKey = loadPublicKey();

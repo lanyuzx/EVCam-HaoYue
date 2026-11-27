@@ -87,6 +87,8 @@ public class EvsRecordingService extends Service {
     private static final int STALE_CHECKS_TO_RESTART = 2;
     /** 360/倒车检测轮询：100ms，尽量在原车引擎打开摄像头前释放 EVS */
     private static final long AVM_WATCH_INTERVAL_MS = 100;
+    /** 授权/试用检查间隔：没必要每 6 秒读一次试用记录。 */
+    private static final long TRIAL_CHECK_INTERVAL_MS = 60_000;
 
     private final Object lifecycleLock = new Object();
     private volatile EvsRawClient client;
@@ -106,15 +108,16 @@ public class EvsRecordingService extends Service {
     private volatile long lastRestartAt = 0;
     private volatile boolean lastHealthy = true;
     private int staleChecks = 0;
+    private volatile long lastTrialCheckAt = 0;
 
     // 360 / 倒车占用摄像头时暂停 EVS，避免和原生 AVM 抢 EVS camera
     private volatile boolean avmPaused = false;
     private volatile boolean avmResuming = false;
 
     public static void start(Context context) {
-        // 未激活时不允许启动 EVS 录制（开机自启、远程拉起都会被这里拦住）。
-        if (!LicenseManager.isActivated(context)) {
-            AppLog.w(TAG, "未激活，忽略 EVS 录制启动请求");
+        // 未激活但试用期内允许录制；试用到期后拒绝启动。
+        if (!LicenseManager.isActivated(context) && !TrialManager.isActive(context)) {
+            AppLog.w(TAG, "未激活或试用期已届满，忽略 EVS 录制启动请求");
             return;
         }
         Intent intent = new Intent(context, EvsRecordingService.class);
@@ -147,9 +150,9 @@ public class EvsRecordingService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        // 未激活时即使被系统/外部拉起也立即退出，避免无授权录制。
-        if (!LicenseManager.isActivated(this)) {
-            AppLog.w(TAG, "未激活，EVS 录制服务退出");
+        // 未激活且不在试用期时，即使被系统/外部拉起也立即退出。
+        if (!LicenseManager.isActivated(this) && !TrialManager.isActive(this)) {
+            AppLog.w(TAG, "未激活或试用期已届满，EVS 录制服务退出");
             startForegroundInternal();
             stopSelf();
             return START_NOT_STICKY;
@@ -265,6 +268,15 @@ public class EvsRecordingService extends Service {
                     break;
                 }
                 if (!watchdogRunning) break;
+                long uptime = SystemClock.uptimeMillis();
+                if (uptime - lastTrialCheckAt >= TRIAL_CHECK_INTERVAL_MS) {
+                    lastTrialCheckAt = uptime;
+                    if (!LicenseManager.isActivated(this) && !TrialManager.isActive(this)) {
+                        AppLog.w(TAG, "试用期已届满，停止 EVS 录制服务");
+                        stopSelf();
+                        break;
+                    }
+                }
                 checkHealth();
             }
         }, "EvsWatchdog");

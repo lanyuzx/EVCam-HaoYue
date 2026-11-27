@@ -32,7 +32,7 @@ fi
 
 DAYS="${2:-}"
 if [ -z "$DAYS" ]; then
-    read -r -p "有效期天数（直接回车 = 永久 6 位短码；输入天数 = 长码）: " DAYS
+    read -r -p "有效期天数（直接回车 = 永久 9 位注册码；输入天数 = 长码）: " DAYS
 fi
 if [ -z "$DAYS" ]; then
     DAYS=0

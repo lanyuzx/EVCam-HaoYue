@@ -102,6 +102,9 @@ public class MainActivity extends AppCompatActivity {
     private boolean nativeAvmRequested = false;
     private boolean evsAutoStartAttempted = false;
     private boolean evsSetupDialogShown = false;
+    /** 23 款：本次启动是否已经弹过“安装采集模块”引导。 */
+    private boolean avmHookInstallPrompted = false;
+    private boolean avmHookInstalling = false;
     private boolean evsModePersisted = false;
     private volatile String evsLastError = null;
     private final android.widget.ImageView[] evsOverlays =
@@ -133,6 +136,25 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
             evsKeepAliveHandler.postDelayed(this, 4000);
+        }
+    };
+
+    /** 试用期运行中到期检查。 */
+    private final android.os.Handler trialCheckHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean trialExpiredShown = false;
+    private final Runnable trialCheckRunnable = new Runnable() {
+        @Override public void run() {
+            if (trialExpiredShown || isFinishing() || isDestroyed()) return;
+            if (!LicenseManager.isActivated(MainActivity.this)
+                    && TrialManager.isExpired(MainActivity.this)) {
+                AppLog.w(TAG, "试用期在运行中到期，停止录制并进入注册码页");
+                showTrialExpiredPage();
+                return;
+            }
+            if (!LicenseManager.isActivated(MainActivity.this)) {
+                trialCheckHandler.postDelayed(this, TrialManager.CHECK_INTERVAL_MS);
+            }
         }
     };
 
@@ -288,12 +310,15 @@ public class MainActivity extends AppCompatActivity {
         instance = this;  // 设置静态实例引用
         AppLog.init(this);
 
-        // 离线授权：未激活时不允许进入主界面，也不启动 EVS/录制。
-        if (!LicenseManager.isActivated(this)) {
-            AppLog.w(TAG, "未激活，跳转授权激活页");
-            startActivity(new Intent(this, LicenseActivity.class));
-            finish();
+        // 1 天试用期：未激活但试用中允许使用；试用到期后进入注册码页。
+        TrialManager.ensureStarted(this);
+        if (!LicenseManager.isActivated(this) && TrialManager.isExpired(this)) {
+            AppLog.w(TAG, "试用期已届满，跳转注册码页");
+            showTrialExpiredPage();
             return;
+        }
+        if (!LicenseManager.isActivated(this)) {
+            trialCheckHandler.postDelayed(trialCheckRunnable, TrialManager.CHECK_INTERVAL_MS);
         }
 
         // 启动即抓取一份设备/权限/Camera2 能力清单：
@@ -1165,10 +1190,18 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
             if (AppConfig.isAvmHookDevice()) {
-                // 23 款没有 EVS daemon，采集由外部注入 ecarx_avm 的 hook 提供。
-                AppLog.i(TAG, "AVM hook mode: wait for external @evcam_avm hook");
-                if (evsStatusView != null) {
-                    evsStatusView.post(() -> evsStatusView.setText("等待 AVM hook 出流…"));
+                // 23 款没有 EVS daemon，采集由内置 Magisk 模块注入 ecarx_avm 提供。
+                AppLog.i(TAG, "AVM hook mode: wait for @evcam_avm");
+                runOnUiThread(() -> {
+                    if (evsStatusView != null) {
+                        evsStatusView.setText("等待 AVM hook 出流…");
+                    }
+                });
+                if (!AvmHookInstaller.isMarkedInstalled(MainActivity.this)
+                        && !avmHookInstallPrompted
+                        && !EvsCaptureStarter.isSocketAvailable()) {
+                    avmHookInstallPrompted = true;
+                    showAvmHookInstallDialog();
                 }
                 return;
             }
@@ -1217,12 +1250,19 @@ public class MainActivity extends AppCompatActivity {
             evsSetupDialogShown = true;
             runOnUiThread(() -> {
                 try {
+                    String reasonText = reason == null || reason.isEmpty()
+                            ? "" : "原因：" + shortError(reason) + "\n\n";
                     new android.app.AlertDialog.Builder(this)
                             .setTitle("EVCam 等待 AVM hook")
-                            .setMessage("23 款车机没有 EVS，需要先加载 ecarx_avm hook。\n\n"
-                                    + (reason == null ? "" : "原因：" + shortError(reason) + "\n\n")
-                                    + "重启车机后重新加载 hook，或联系作者。")
-                            .setPositiveButton("关闭", null)
+                            .setMessage("23 款车机没有 EVS，四路画面依赖内置的 AVM 采集模块。\n\n"
+                                    + reasonText
+                                    + "首次使用请点“安装 / 修复模块”，授予 root 权限后重启一次车机。\n"
+                                    + "如果模块已安装但仍未出流，先点“重启车机”；仍然失败可重新安装模块。")
+                            .setPositiveButton("安装 / 修复模块",
+                                    (d, w) -> startAvmHookInstall())
+                            .setNeutralButton("重启车机",
+                                    (d, w) -> confirmRebootForAvmHook())
+                            .setNegativeButton("关闭", null)
                             .show();
                 } catch (Throwable t) {
                     AppLog.w(TAG, "hook dialog failed: " + t.getMessage());
@@ -1289,6 +1329,93 @@ public class MainActivity extends AppCompatActivity {
                 AppLog.w(TAG, "setup dialog failed: " + t.getMessage());
             }
         });
+    }
+
+    /** 23 款首次启动：引导安装内置的 AVM 采集模块。 */
+    private void showAvmHookInstallDialog() {
+        runOnUiThread(() -> {
+            try {
+                if (EvsCaptureStarter.isSocketAvailable()) return;
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("安装 AVM 采集模块")
+                        .setMessage("23 款车机的四路鱼眼由原厂 ecarx_avm 独占，"
+                                + "需要先安装采集模块才能取流。\n\n"
+                                + "模块已经内置在 APK 中，安装需要 root（Magisk）授权，"
+                                + "完成后重启一次车机即可。\n\n"
+                                + "如果之前已经装过模块，点“安装 / 修复”可以覆盖更新。")
+                        .setPositiveButton("安装 / 修复", (d, w) -> startAvmHookInstall())
+                        .setNeutralButton("重启车机", (d, w) -> confirmRebootForAvmHook())
+                        .setNegativeButton("稍后", null)
+                        .show();
+            } catch (Throwable t) {
+                AppLog.w(TAG, "avm install dialog failed: " + t.getMessage());
+            }
+        });
+    }
+
+    private void startAvmHookInstall() {
+        if (avmHookInstalling) return;
+        avmHookInstalling = true;
+        if (evsStatusView != null) {
+            evsStatusView.setText("正在安装 AVM 采集模块（等待 root 授权）…");
+        }
+        AppLog.i(TAG, "start installing bundled AVM hook module");
+        new Thread(() -> {
+            AvmHookInstaller.Result r = AvmHookInstaller.install(MainActivity.this);
+            runOnUiThread(() -> {
+                avmHookInstalling = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (r.ok) {
+                    showAvmHookRebootDialog();
+                } else {
+                    showAvmHookInstallError(r.message);
+                }
+            });
+        }, "AvmHookInstall").start();
+    }
+
+    private void showAvmHookRebootDialog() {
+        try {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("采集模块已安装")
+                    .setMessage("需要重启车机，开机时才会加载 AVM hook。\n\n"
+                            + "重启后打开 EVCam，状态条显示“EVS 出流中”即正常。")
+                    .setPositiveButton("立即重启", (d, w) -> AvmHookInstaller.reboot())
+                    .setNegativeButton("稍后", null)
+                    .show();
+        } catch (Throwable t) {
+            AppLog.w(TAG, "avm reboot dialog failed: " + t.getMessage());
+        }
+    }
+
+    private void showAvmHookInstallError(String message) {
+        try {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("采集模块安装失败")
+                    .setMessage((message == null ? "" : message) + "\n\n"
+                            + "请确认：\n"
+                            + "1. 车机已刷 Magisk，且 EVCam 在 Magisk 中获得了 root 权限；\n"
+                            + "2. 如果 Magisk 弹窗被拒绝，重新点“安装 / 修复”；\n"
+                            + "3. 仍然失败请保存日志并联系作者。")
+                    .setPositiveButton("重试", (d, w) -> startAvmHookInstall())
+                    .setNegativeButton("关闭", null)
+                    .show();
+        } catch (Throwable t) {
+            AppLog.w(TAG, "avm install error dialog failed: " + t.getMessage());
+        }
+    }
+
+    private void confirmRebootForAvmHook() {
+        try {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("重启车机")
+                    .setMessage("重启后才能加载 AVM 采集模块，确定现在重启？")
+                    .setPositiveButton("重启", (d, w) -> AvmHookInstaller.reboot())
+                    .setNegativeButton("取消", null)
+                    .show();
+        } catch (Throwable t) {
+            AppLog.w(TAG, "avm reboot confirm failed: " + t.getMessage());
+        }
     }
 
     private void startSystemMonitor() {
@@ -1399,7 +1526,9 @@ public class MainActivity extends AppCompatActivity {
         if (EvsRecordingService.isAvmPaused()) {
             status = "360 占用摄像头，EVS 录制已暂停";
         } else if (!EvsRecordingService.isEvsConnected()) {
-            if (evsLastError != null && !evsLastError.isEmpty()) {
+            if (AppConfig.isAvmHookDevice()) {
+                status = "AVM hook 未连接（点此安装 / 检查）";
+            } else if (evsLastError != null && !evsLastError.isEmpty()) {
                 status = "EVS 启动失败：" + shortError(evsLastError);
             } else {
                 status = "EVS 相机未连接（自动重连中…）";
@@ -1419,7 +1548,9 @@ public class MainActivity extends AppCompatActivity {
                     || recordingLayout.getVisibility() == View.VISIBLE);
             evsErrorView.setVisibility(showError ? View.VISIBLE : View.GONE);
             if (showError) {
-                evsErrorView.setText(status + "\n\n点这里查看原因 / 授权方法");
+                evsErrorView.setText(AppConfig.isAvmHookDevice()
+                        ? status + "\n\n点这里安装 / 检查 AVM 采集模块"
+                        : status + "\n\n点这里查看原因 / 授权方法");
             }
         }
     }
@@ -5453,9 +5584,29 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void showTrialExpiredPage() {
+        if (trialExpiredShown) return;
+        trialExpiredShown = true;
+        trialCheckHandler.removeCallbacks(trialCheckRunnable);
+        EvsRecordingService.stop(this);
+        try {
+            Intent intent = new Intent(this, LicenseActivity.class);
+            intent.putExtra(LicenseActivity.EXTRA_TRIAL_EXPIRED, true);
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(intent);
+        } catch (Throwable t) {
+            AppLog.e(TAG, "showTrialExpiredPage failed", t);
+        }
+        finish();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        if (!LicenseManager.isActivated(this) && TrialManager.isExpired(this)) {
+            showTrialExpiredPage();
+            return;
+        }
         setupEvsRawPreview();
         startSystemMonitor();
         boolean wasInBackground = isInBackground;
@@ -5542,6 +5693,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        trialCheckHandler.removeCallbacks(trialCheckRunnable);
 
         // 无论是 recreate 还是 finishing，都清掉 Holder 中的旧引用。
         // isFinishing()=true 时（如从最近任务划掉），release() 会清空 cameras map，

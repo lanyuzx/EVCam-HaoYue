@@ -36,6 +36,14 @@ hook 监听 `@evcam_avm`，原生 360 正常。原生 360 会因此中断约 3�
 
 ## 安装
 
+v144 起模块已内置在 APK 中，首次启动 EVCam 时点「安装 / 修复」即可，
+不需要再单独推送 zip。
+
+> 维护提醒：`app/src/main/assets/avm_hook/evcam_avm_hook.zip` 是本模块的
+> 内置副本。修改模块后必须重新打包并覆盖该文件，否则 App 内置安装的仍是旧版本。
+
+手动安装（旧版本或内置安装失败时）：
+
 ```bash
 adb push evcam_avm_hook.zip /data/local/tmp/
 adb shell 'su -c "magisk --install-module /data/local/tmp/evcam_avm_hook.zip"'

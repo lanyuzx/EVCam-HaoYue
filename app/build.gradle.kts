@@ -35,8 +35,8 @@ android {
         applicationId = "com.kooo.evcam"
         minSdk = 28
         targetSdk = 36
-        versionCode = 142
-        versionName = "1.7.3-test-11272318"
+        versionCode = 147
+        versionName = "1.7.3"
 
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -54,13 +54,22 @@ android {
         }
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     buildTypes {
+        debug {
+            // 作者测试通用码只进 debug 包，release 包为空。
+            buildConfigField("String", "AUTHOR_MASTER_CODE", "\"132978465\"")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            buildConfigField("String", "AUTHOR_MASTER_CODE", "\"\"")
         }
     }
 

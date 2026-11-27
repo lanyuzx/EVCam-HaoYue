@@ -77,11 +77,13 @@ public class BootReceiver extends BroadcastReceiver {
         // 开机时 adbd / su 可能还没就绪，服务内的看门狗会自动重试。
         try {
             AppConfig appConfig = new AppConfig(context);
-            if (appConfig.isEvsAutoRecordOnBoot() && LicenseManager.isActivated(context)) {
+            boolean licensed = LicenseManager.isActivated(context)
+                    || TrialManager.isActive(context);
+            if (appConfig.isEvsAutoRecordOnBoot() && licensed) {
                 EvsRecordingService.start(context);
                 AppLog.d(TAG, "EVS 录制服务启动请求已发送");
-            } else if (!LicenseManager.isActivated(context)) {
-                AppLog.w(TAG, "未激活，跳过开机 EVS 录制");
+            } else if (!licensed) {
+                AppLog.w(TAG, "未激活或试用期已届满，跳过开机 EVS 录制");
             }
         } catch (Exception e) {
             AppLog.e(TAG, "启动 EVS 录制服务失败: " + e.getMessage(), e);

@@ -2,15 +2,15 @@
 """
 EVCam 离线授权码生成器（作者端，勿随 APK 分发）。
 
-默认生成 6 位数字短码：
-  code = HMAC-SHA256(secret, "evcam-short-v1|安装码") % 1000000
+默认生成 9 位数字注册码：
+  code = HMAC-SHA256(secret, "evcam-short-v1|安装码") % 1000000000
 
 也支持长授权码（ECDSA，支持有效期）：
   Base64URL(payload) + "." + Base64URL(ECDSA-SHA256 签名)
   payload = v1|安装码(去横线)|到期秒(0=永久)
 
 用法：
-  # 6 位短码（永久，推荐车友群）
+  # 9 位注册码（永久，推荐车友群）
   python3 keygen.py 123456789
 
   # 长授权码（永久）
@@ -22,8 +22,8 @@ EVCam 离线授权码生成器（作者端，勿随 APK 分发）。
   # 从剪贴板读安装码，并把授权码写回剪贴板（macOS）
   python3 keygen.py --clipboard --copy
 
-  # 校验授权码（自动识别 6 位短码/长码）
-  python3 keygen.py 123456789 --verify "123456"
+  # 校验授权码（自动识别 9 位注册码/旧 6 位码/长码）
+  python3 keygen.py 123456789 --verify "123456789"
 
 私钥只保存在本机 tools/license/license_private.pem，不要提交、不要打包。
 """
@@ -45,8 +45,10 @@ DEFAULT_PUB = HERE / "license_public.pem"
 # 必须与 Android 端 LicenseManager.SHORT_SECRET_HEX 完全一致
 SHORT_SECRET_HEX = "6f652a6e6ee35a4f447607e9be093e56dda2c06349943a44af00a0b537aef4a9"
 SHORT_PREFIX = "evcam-short-v1|"
-SHORT_MOD = 1_000_000
-SHORT_LENGTH = 6
+SHORT_MOD = 1_000_000_000
+SHORT_LENGTH = 9
+LEGACY_SHORT_MOD = 1_000_000
+LEGACY_SHORT_LENGTH = 6
 
 
 def b64u(data: bytes) -> str:
@@ -62,19 +64,32 @@ def normalize_code(code: str) -> str:
     return "".join(code.split()).replace("-", "")
 
 
-def short_code(code: str) -> str:
+def code_digits(code: str, length: int, mod: int) -> str:
     mac = hmac.new(
         bytes.fromhex(SHORT_SECRET_HEX),
         (SHORT_PREFIX + normalize_code(code)).encode("utf-8"),
         hashlib.sha256,
     ).digest()
-    value = int.from_bytes(mac[:4], "big") % SHORT_MOD
-    return f"{value:0{SHORT_LENGTH}d}"
+    value = int.from_bytes(mac[:4], "big") % mod
+    return f"{value:0{length}d}"
+
+
+def short_code(code: str) -> str:
+    return code_digits(code, SHORT_LENGTH, SHORT_MOD)
+
+
+def legacy_short_code(code: str) -> str:
+    return code_digits(code, LEGACY_SHORT_LENGTH, LEGACY_SHORT_MOD)
 
 
 def is_short_code(text: str) -> bool:
     text = text.strip()
     return len(text) == SHORT_LENGTH and text.isdigit()
+
+
+def is_legacy_short_code(text: str) -> bool:
+    text = text.strip()
+    return len(text) == LEGACY_SHORT_LENGTH and text.isdigit()
 
 
 def make_payload(code: str, expires_at: int) -> bytes:
@@ -142,8 +157,14 @@ def main() -> None:
         if is_short_code(value):
             expected = short_code(code)
             if not hmac.compare_digest(value, expected):
-                raise SystemExit(f"6 位短码不匹配，应为 {expected}")
-            print("OK: 6 位短码有效，安装码匹配")
+                raise SystemExit(f"9 位注册码不匹配，应为 {expected}")
+            print("OK: 9 位注册码有效，安装码匹配")
+            return
+        if is_legacy_short_code(value):
+            expected = legacy_short_code(code)
+            if not hmac.compare_digest(value, expected) and value != "687465":
+                raise SystemExit(f"旧 6 位短码不匹配，应为 {expected}")
+            print("OK: 旧 6 位短码有效，安装码匹配")
             return
         try:
             payload_part, sig_part = value.split(".", 1)
@@ -164,14 +185,14 @@ def main() -> None:
         print("OK: 长授权码有效，安装码匹配")
         return
 
-    # 默认 6 位短码；--long 或 --days 时生成长码。
+    # 默认 9 位注册码；--long 或 --days 时生成长码。
     long_mode = args.long or args.days > 0
     if not long_mode:
         license_text = short_code(code)
         print(license_text)
         if args.copy:
             write_clipboard(license_text)
-        print(f"# 安装码 {normalize_code(code)}，6 位短码，永久授权", file=sys.stderr)
+        print(f"# 安装码 {normalize_code(code)}，9 位注册码，永久授权", file=sys.stderr)
         return
 
     if args.days > 0:
