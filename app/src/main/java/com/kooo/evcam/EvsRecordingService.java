@@ -110,6 +110,8 @@ public class EvsRecordingService extends Service {
     // 360 / 倒车占用摄像头时暂停 EVS，避免和原生 AVM 抢 EVS camera
     private volatile boolean avmPaused = false;
     private volatile boolean avmResuming = false;
+    /** hook 模式：倒挡/360 期间只软暂停镜像采集，不重启 evsengine。 */
+    private volatile boolean hookCapturePaused = false;
 
     public static void start(Context context) {
         // 未激活时不允许启动 EVS 录制（开机自启、远程拉起都会被这里拦住）。
@@ -279,8 +281,6 @@ public class EvsRecordingService extends Service {
     /** 360/倒车检测要快（100ms），不能等 6 秒的录制看门狗。 */
     private void startAvmWatch() {
         if (avmWatchRunning) return;
-        // hook 模式：原生 360 就是帧源，不做避让（避让反而会杀掉帧源）。
-        if (EvsCaptureStarter.HOOK_MODE) return;
         avmWatchRunning = true;
         avmWatchThread = new Thread(() -> {
             while (avmWatchRunning) {
@@ -290,11 +290,16 @@ public class EvsRecordingService extends Service {
                     break;
                 }
                 if (!avmWatchRunning) break;
-                checkAvm();
+                if (EvsCaptureStarter.HOOK_MODE) {
+                    checkHookAvm();
+                } else {
+                    checkAvm();
+                }
             }
         }, "EvsAvmWatch");
         avmWatchThread.setDaemon(true);
         avmWatchThread.start();
+        AppLog.i(TAG, "avm watchdog started, hook=" + EvsCaptureStarter.HOOK_MODE);
     }
 
     private void stopAvmWatch() {
@@ -305,6 +310,26 @@ public class EvsRecordingService extends Service {
     }
 
     // ---------------- 360 / 倒车避让 ----------------
+
+    /**
+     * hook 模式：原生 360 就是帧源，绝不能停 evsengine。
+     * 倒挡/360 期间只给 hook 放一个软暂停标记，让镜像采集让出内存带宽，
+     * 原生管线的 rvc 切换不受干扰；退出后自动恢复。
+     */
+    private void checkHookAvm() {
+        if (destroyed) return;
+        boolean active;
+        try {
+            active = AvmForegroundMonitor.isAvmActive(this);
+        } catch (Throwable t) {
+            return;
+        }
+        if (active == hookCapturePaused) return;
+        hookCapturePaused = active;
+        AppLog.i(TAG, "hook capture " + (active ? "pause for AVM" : "resume")
+                + ": " + AvmForegroundMonitor.describe(this));
+        EvsCaptureStarter.setHookCapturePaused(this, active);
+    }
 
     private void checkAvm() {
         if (destroyed) return;
@@ -395,6 +420,8 @@ public class EvsRecordingService extends Service {
         try {
             // 首轮 ensure() 可能还在执行（本地 ADB 最坏 20 多秒），先别抢着重启。
             if (!initialStartDone || avmPaused || avmResuming) return;
+            // hook 模式倒挡期间是“软暂停”，无帧是预期行为，不能当成断流重启。
+            if (EvsCaptureStarter.HOOK_MODE && hookCapturePaused) return;
             EvsRawClient c = client;
             boolean connected = c != null && c.isConnected();
             long now = SystemClock.uptimeMillis();
@@ -537,6 +564,12 @@ public class EvsRecordingService extends Service {
         avmResuming = false;
         stopWatchdog();
         stopAvmWatch();
+        if (EvsCaptureStarter.HOOK_MODE) {
+            // 别在主线程跑 su：交给短线程清掉软暂停标记。
+            final Context app = getApplicationContext();
+            new Thread(() -> EvsCaptureStarter.setHookCapturePaused(app, false),
+                    "EvsHookResume").start();
+        }
         synchronized (lifecycleLock) {
             if (manager != null) {
                 manager.stop();

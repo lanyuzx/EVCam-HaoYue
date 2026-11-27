@@ -1,12 +1,12 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to Claude Code when working with code in this repository.
 
 ## Project Overview
 
-EVCam is an Android dashcam app for the 2024/2025 Geely Haoyue L (ECARX VX11_A3). The current release is fixed to this model: the car-model selector and multi-model branches have been removed from the UI/runtime. The primary capture path is a root EVS HAL daemon (surround-view cameras are not exposed through Camera2). Camera2 code is retained internally as a development fallback but is not used on Haoyue L. It supports up to 4 simultaneous cameras, segmented recording, blind-spot overlays, and remote control via DingTalk, Telegram, and Feishu. Licensed under GPL-3.0.
+EVCam is an Android dashcam app for the 2026 Geely Haoyue L (ECARX VX11-A5 / IHU631G, Android 9). The surround-view cameras are not exposed through Camera2, and the vendor EVS HAL is single-client, so the primary capture path is an `LD_PRELOAD` hook inside the native `evsengine` renderer: it mirrors the 5120x800 YUYV banner into four 1280x800 lanes over abstract socket `@evcam_evs`. Camera2 code is retained internally as a development fallback but is not used on Haoyue L. It supports four-lane segmented recording, photo capture, playback, blind-spot overlays, and an offline license. Licensed under GPL-3.0.
 
-Current release line: v1.7.3 / versionCode 113 (`standard` and `platform` product flavors).
+Current release line: v1.7.3 / versionCode 152 (`standard` and `platform` product flavors).
 
 ## Build Commands
 
@@ -72,12 +72,12 @@ Single-module Android project (`app/`). Package: `com.kooo.evcam`.
 - **SingleCamera** — Camera2 API wrapper for a single camera
 - **VideoRecorder** — MediaRecorder-based recording (hardware encoding, used by E5)
 - **CodecVideoRecorder** — OpenGL + MediaCodec recording (software encoding, used by L6/L7)
-- **EvsCaptureStarter** — Copies/starts/restarts the EVS daemon via direct `su` or local ADB
+- **EvsCaptureStarter** — Copies/starts/restarts the `evs9_hook.so` injection via direct `su` or local ADB (`HOOK_MODE=true`)
 - **EvsRawClient** — Connects to `@evcam_evs`, parses 40-byte frames + YUYV
-- **EvsRecordingManager** — Maps `cam0..3` to `back/right/left/front`, segment rotation and cleanup
-- **EvsVideoRecorder** — YUYV → NV12 → MediaCodec H.264 → MediaMuxer
-- **EvsRecordingService** — Foreground EVS recording service with watchdog and AVM pause/resume
-- **AvmForegroundMonitor** — Detects native 360/reverse foreground and pauses EVS
+- **EvsRecordingManager** — Maps `cam0..3` to `front/back/left/right`, segment rotation and cleanup
+- **EvsVideoRecorder** — YUYV → NV12 → MediaCodec HEVC/H.264 → MediaMuxer
+- **EvsRecordingService** — Foreground EVS recording service with watchdog and 360 soft-pause
+- **AvmForegroundMonitor** — Detects native 360/reverse foreground; triggers hook soft-pause
 - **BlindSpotService** — Blind-spot monitoring triggered by turn signals and doors
 - **VhalSignalObserver** — Vehicle API client for turn signal and door detection
 - **StorageHelper** — Storage path management with USB drive detection and fallback
@@ -87,10 +87,13 @@ Single-module Android project (`app/`). Package: `com.kooo.evcam`.
 
 ### Capture Pipelines
 
-- **EVS HAL daemon (primary, Haoyue L)**: `EvsCaptureStarter` starts the native
-  `evs_camera_daemon`; the daemon opens EVS camera `avm`, slices the 5120x800 YUYV banner into
-  four 1280x800 lanes, and streams them over abstract socket `@evcam_evs`. The old
-  `libevs_hook.so` (GOT hook) is kept only as a fallback.
+- **evsengine hook (primary, 2026 Haoyue L)**: `EvsCaptureStarter` starts
+  `/system/bin/evsengine` with `LD_PRELOAD=/data/local/tmp/evs9_hook.so`. The hook patches
+  `hidl_handle::operator=` via GOT and mirrors the 5120x800 YUYV banner into four 1280x800
+  lanes over abstract socket `@evcam_evs` (40-byte header, 10 fps). The native 360 renderer
+  remains the frame source; never kill `evsengine` just to free the camera.
+- **Legacy EVS daemon (fallback)**: `evs_camera_daemon` is kept in assets for the 24/25
+  VX11_A3 platform; it is not used when `HOOK_MODE=true`.
 - **Camera2 + MediaRecorder (internal fallback)**: not user-selectable on Haoyue L. Uses `VideoRecorder`.
 - **Camera2 + OpenGL/MediaCodec (internal fallback)**: not user-selectable on Haoyue L. Uses `CodecVideoRecorder` + `EglSurfaceEncoder`.
 
@@ -99,22 +102,27 @@ Single-module Android project (`app/`). Package: `com.kooo.evcam`.
 - `platform` variant: direct `su`; `standard` variant: local ADB `127.0.0.1:5555` after a
   one-time key authorization (`/sdcard/evcam_setup.sh`).
 - `EvsRecordingService` owns recording; `MainActivity` only owns preview.
-- Watchdog: 6 s interval, 15 s no-frame = restart; 30 s cooldown.
-- Native 360/reverse in foreground pauses the daemon to avoid camera contention.
-  v108 detects it via `VIDEO_REQUEST_AVM` 0→1 edge, accessibility window package/class,
-  top activity, and UsageStats; poll interval is 100 ms and resume waits 4 s.
-  `ensure()` / `restartDaemon()` also refuse to start while AVM is confirmed active.
-- Daemon assets live in `app/src/main/assets/evs_hook/`; source lives in `../avm_probe/`.
-- EVS recording quality is `AppConfig.getEvsQuality()`: standard 2 Mbps/lane,
-  clear 4 Mbps/lane (default), evidence 6 Mbps/lane; all 10 fps. The daemon is patched
-  to 10 fps (`SEND_INTERVAL_MS=100`); `DAEMON_VERSION` forces an upgrade on app update.
-  `EvsVideoRecorder` re-reads quality per segment, prefers CBR, and enables H.264 High Profile
-  when supported. Video storage is capped at 10 GB (v113).
-- Design/evolution details: `../docs/EVS_HAL_CLIENT_PROBE.md`.
+- Watchdog: 6 s interval, 15 s no-frame = restart; 30 s cooldown. In hook mode the watchdog
+  is suppressed while the 360 soft-pause flag is active.
+- Native 360/reverse in foreground uses a **soft pause**: the app writes
+  `/data/local/tmp/evcam_hook_pause`; the hook drops frames without mmap/copy, but
+  `evsengine` keeps running. Resume waits ~4 s after AVM exit. Detection uses the
+  `VIDEO_REQUEST_AVM` 0→1 edge, accessibility window package/class, top activity, and
+  UsageStats at 100 ms.
+- Hook binary lives in `app/src/main/assets/evs_hook/evs9_hook.so`; source is
+  `avm_probe/evs9_hook.cpp`. Bump `HOOK_VERSION` when replacing the `.so`.
+- EVS recording quality is `AppConfig.getEvsQuality()`: standard / clear / evidence.
+  `EvsVideoRecorder` prefers H.265/HEVC (about 55% of the H.264 bitrate), falls back to
+  H.264 if HEVC is unavailable or fails, and re-reads quality per segment. Video storage is
+  5/10/15 GB (default 10 GB), 5-minute segments.
+- Design/evolution details: `docs/VX11A5_CAMERA_SUBSYSTEM.md`,
+  `docs/EVS_VX11A5_ANDROID9_NOTES.md`, `docs/EVS_VX11A5_ENGINE_PROBE.md`.
 
 ### Remote Control Architecture
 
-All 3 platforms (DingTalk, Telegram, Feishu) route through `remote/RemoteCommandDispatcher` with platform-specific handlers in `remote/handler/`. Upload logic uses `remote/upload/MediaUploadService` and `MediaFileFinder`.
+Remote bots (DingTalk / Telegram / Feishu / heartbeat) are retained but disabled:
+`RemoteFeatures.ENABLED = false` (v136). All handlers still route through
+`remote/RemoteCommandDispatcher` if re-enabled.
 
 ## Coding Conventions
 
@@ -213,12 +221,31 @@ secret-bearing files). Do not hard-code tokens or commit exported preferences.
 ## Debugging
 
 ```bash
-# Camera subsystem logs
-adb logcat -v time -s CameraService:V Camera3-Device:V MainActivity:D MultiCameraManager:D SingleCamera:D VideoRecorder:D
+# Hook / EVS logs
+adb logcat -v time -s EvsHook:V EvsCaptureStarter:V EvsRawClient:V \
+  EvsRecordingService:V EvsRecordingManager:V EvsVideoRecorder:V
 
-# App logs
-adb logcat -v time | findstr "com.kooo.evcam"
+# Native engine and hook
+adb shell 'pidof evsengine evsapp'
+adb shell 'ls -l /data/local/tmp/evs9_hook.so'
+adb shell 'tail -n 100 /data/local/tmp/hook_trace.log'
+adb shell 'tail -n 100 /data/local/tmp/evs9_engine.log'
 
-# Camera hardware info
+# 360 soft pause
+adb shell 'ls -l /data/local/tmp/evcam_hook_pause'
+
+# Socket / recordings
+adb shell 'ss -xlnp 2>/dev/null | grep evcam'
+adb shell 'ls -lh /sdcard/DCIM/EVCam_Video | tail'
+
+# EVS HAL
+adb shell 'lshal | grep -i evs'
+```
+
+`init.svc.evsengine` stays `stopped` in hook mode (started via `setsid`, not init);
+use `pidof evsengine` and `@evcam_evs` for health checks.
+
+```bash
+# Camera2 hardware info (internal fallback only)
 adb shell dumpsys media.camera
 ```

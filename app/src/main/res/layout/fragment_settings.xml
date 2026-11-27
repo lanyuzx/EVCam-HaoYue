@@ -922,7 +922,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="开启后使用 H.264 兼容路径（仅 MediaCodec 模式生效），用于解决个别车机在 H.265 下的闪烁或录制失败；默认关闭，使用 H.265/HEVC 以获得更好压缩率"
+                        android:text="开启后使用 H.264 兼容路径（EVS 与 MediaCodec 模式均生效），用于解决个别车机在 H.265 下的闪烁或录制失败；默认关闭，使用 H.265/HEVC 以获得更好压缩率"
                         android:textColor="@color/text_secondary"
                         android:textSize="16sp"
                         android:layout_marginTop="4dp" />

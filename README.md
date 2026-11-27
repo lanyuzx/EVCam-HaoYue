@@ -1,23 +1,23 @@
 <div align="center">
   <img src="assets/logo.png" alt="EVCam Logo" width="180"/>
 
-  # EVCam
+  # EVCam / 豪越L四眼卫士
 
-  ### 24/25 款吉利豪越 L 四路环视行车记录仪
+  ### 26 款吉利豪越 L 四路环视行车记录仪
 
   <p>
-    基于 ECARX VX11_A3 车机 EVS HAL 的四路录制、远程监看与补盲项目
+    基于 ECARX VX11-A5 车机 <code>evsengine</code> 镜像的四路录制、补盲与本地互传项目
   </p>
 
   <p>
-    <img src="https://img.shields.io/badge/Android-11-green?style=flat-square&logo=android" alt="Android"/>
-    <img src="https://img.shields.io/badge/EVS-1.0-orange?style=flat-square" alt="EVS"/>
+    <img src="https://img.shields.io/badge/Android-9-green?style=flat-square&logo=android" alt="Android"/>
+    <img src="https://img.shields.io/badge/EVS-1.0%20Hook-orange?style=flat-square" alt="EVS"/>
     <img src="https://img.shields.io/badge/Language-Java-red?style=flat-square&logo=openjdk&logoColor=white" alt="Java"/>
     <img src="https://img.shields.io/badge/Version-v1.7.3-blue?style=flat-square" alt="Version"/>
     <img src="https://img.shields.io/badge/License-GPLv3-blue?style=flat-square" alt="License"/>
   </p>
 
-  [项目文档](../docs/README.md) · [安装教程](../docs/ON_CAR_INSTALL_APP_MANAGER.md) · [更新说明](../docs/更新文案_v113.md)
+  [项目文档](docs/README.md) · [v152 更新说明](docs/更新文案_v152.md) · [安装教程](docs/ON_CAR_INSTALL_APP_MANAGER.md)
 </div>
 
 ---
@@ -26,47 +26,56 @@
 > 视频存在延迟，可能卡顿、撕裂或中断，不能替代原厂后视镜、倒车影像或盲区监测。
 > 使用前请阅读 [免责声明](免责声明.md)。
 
-> **当前版本：v1.7.3 / versionCode 113**（2026-11-23）
+> **当前版本：v1.7.3 / versionCode 152 / `1.7.3-test-11272136`**（2026-11-27）
 >
 > - `platform`：平台签名版，`sharedUserId=android.uid.shell`，装完即用（推荐）
-> - `standard`：普通签名版，首次安装后需要一次性 ADB 授权
+> - `standard`：普通签名版，首次安装后需要一次性本地 ADB 授权
+> - 本分支只适配 **26 款 VX11-A5（Android 9）**；24/25 款 VX11_A3 请使用 24/25 分支，不要混装
 >
-> 工作区（APK、文档、原生采集端、归档）说明见 [`../README.md`](../README.md)。
+> 工作区（APK、归档、原生采集端）说明见 [`../README.md`](../README.md)。
 
 ## 📱 项目简介
 
-EVCam 是针对 **24/25 款吉利豪越 L（ECARX VX11_A3）** 定制开发的车内四路环视记录仪。
+EVCam 是针对 **26 款吉利豪越 L（ECARX VX11-A5 / IHU631G，Android 9）** 定制开发的车内四路环视记录仪。
 
-24/25 款豪越 L 的车机有两条限制：
+26 款车机有三条限制：
 
-1. 普通 App 的 Camera2 摄像头数为 **0**，无法用常规方式打开环视摄像头；
-2. 原车 360 受挡位、ACC 和原生 UI 状态影响，无法保证持续录制。
+1. 普通 App 的 Camera2 摄像头数为 **0**，环视摄像头不暴露给应用层；
+2. 车机自带的 EVS HAL 是**单客户端**，第三方 `openCamera("avm")` 能打开但拿不到 buffer；
+3. 真正持有帧的是原生渲染引擎 `evsengine`，原生 360 也依赖它。
 
-EVCam 的做法是通过 root daemon 直接连接车机的 EVS HAL：
+因此本分支不再使用 24/25 款的 `evs_camera_daemon` 直连方案，而是：
 
 ```text
-android.hardware.automotive.evs@1.0
-  -> openCamera("avm")
-  -> 取 5120×800 YUYV 横幅画面
-  -> 切分为前 / 后 / 左 / 右四路 1280×800
-  -> @evcam_evs socket 交给 App
+/system/bin/evsengine（原生 360 渲染引擎，root）
+  └─ LD_PRELOAD=evs9_hook.so
+       └─ GOT hook：hidl_handle::operator=
+            └─ 镜像 5120×800 YUYV 横幅
+                 └─ 切成 4 × 1280×800
+                      └─ @evcam_evs（40 字节头 + YUYV，10fps）
+                           ├─ EvsRawClient → 预览
+                           └─ EvsRecordingService → 四路录制
 ```
 
-App 负责预览、拍照、分段录制、循环覆盖、远程监看和补盲联动，不再依赖原生 360 的界面状态。
+机位顺序（2026-11-26 实车校准）：
 
-当前版本固定适配 24/25 款吉利豪越 L，不再提供车型选择。Camera2 底层代码仅作为内部开发兜底保留，不参与豪越 L 的运行时逻辑。
+```text
+cam0 = front    cam1 = back    cam2 = left    cam3 = right
+```
+
+**重要：** 原生 360 是帧源，不是竞争对手。EVCam 只做镜像复制，正常情况下**不要停止 `evsengine` / `evsapp`**；倒挡期间使用“软暂停”，让 hook 停采但保留原生管线。
 
 ### 项目状态
 
 | 能力 | 状态 |
 |---|---|
-| 四路 EVS 预览与录制 | ✅ 实车通过 |
-| 后台录制 / 开机自启 | ✅ v99+ |
-| 360 / 倒车自动避让 | ✅ v102+，v108 强化 |
-| 四路拍照与回放 | ✅ v106+ |
-| 性能与文件大小优化 | ✅ v107 |
-| 低光/运动回放清晰度 | ✅ v113（10fps + 2/4/6Mbps + High Profile） |
-| 固定豪越 L / 移除车型选择 | ✅ v110 |
+| 26 款 hook 取流 + 四路预览 | ✅ 实车通过 |
+| 四路分段录制 / 拍照 / 回放 | ✅ |
+| H.265/HEVC 默认压缩 | ✅ v152 |
+| 反复倒挡 360 卡死优化 | ✅ v152（hook 去阻塞 + init 幂等 + 软暂停） |
+| 后台录制 / App 启动自恢复 | ✅ |
+| 看门狗断流重启 | ✅ 6 秒巡检 / 15 秒无帧 |
+| 远程机器人 | ⏸️ 代码保留，`RemoteFeatures.ENABLED=false` 已停用 |
 | 24 小时长跑、温度与内存 | ⏳ 待持续观察 |
 
 ## ✨ 功能特性
@@ -74,38 +83,41 @@ App 负责预览、拍照、分段录制、循环覆盖、远程监看和补盲�
 | 功能 | 说明 |
 |---|---|
 | 四路 EVS 录制 | 前 / 后 / 左 / 右同步录制，1280×800，分段写入 MP4 |
+| H.265 压缩 | 默认 HEVC，清晰档约 2.2 Mbps/路，四路约 4GB/小时 |
+| H.264 兼容 | 无 HEVC 硬编、用户强制兼容或 HEVC 配置失败时自动回退 |
 | 四路拍照 | 一次保存 `front/back/left/right` 四张照片 |
-| 循环覆盖 | 默认 10GB 上限、5 分钟分段，按整段清理最旧录像；画质可选 2/4/6Mbps |
-| 后台录制 | 前台服务 + WakeLock，Activity 退后台或按 Home 继续录 |
-| 开机自启 | 开机拉起录制服务，装完打开一次即可 |
-| 看门狗 | daemon 断流或退出自动重启，30 秒冷却 |
-| 360 / 倒车避让 | 原生 360 进入前台时暂停并释放摄像头，退出后恢复 |
-| 远程监看 | 钉钉、Telegram、飞书机器人远程拍照、状态、录制 |
-| 心跳推图 | 按间隔把前视画面推送到自建 HTTP 服务 |
-| 补盲 / 超视模式 | VHAL 转向灯、车门信号触发浮层（画面依赖 Camera2） |
+| 循环覆盖 | 视频上限 5 / 10 / 15GB（默认 10GB），5 分钟分段，按整段清理最旧录像 |
+| 后台录制 | 前台服务 + WakeLock，Activity 退后台继续录 |
+| 看门狗 | 客户端断流或 hook 退出自动重启，30 秒冷却 |
+| 360 / 倒车软暂停 | 倒挡期间 hook 停采、原生 360 独占管线，退出约 4 秒后恢复 |
 | 局域网预览 | MJPEG：`http://<车机IP>:<端口>/stream` |
-| 文件互传 | 内置 HTTP 服务，手机扫码浏览、下载录像 |
+| 扫码互传 | 回放页选择视频/照片后生成二维码，手机浏览器直接下载 |
 | 悬浮窗 / 息屏录制 | 录制状态悬浮按钮；熄屏自动录制、亮屏停止 |
 | 诊断与日志 | 摄像头诊断、原始四路测试、Logcat 查看、CPU/内存浮层 |
+| 补盲 / 超视 | VHAL 转向灯、车门信号触发浮层；画面依赖 Camera2，26 款需按实车确认 |
+
+> 远程查看（钉钉 / Telegram / 飞书 / 心跳推图）从 v136 起已停用，代码保留在 `RemoteFeatures.ENABLED=false` 之后。
 
 ## 🚗 支持范围
 
-### ✅ 主支持：24/25 款吉利豪越 L
+### ✅ 主支持：26 款吉利豪越 L
 
 | 项目 | 要求 |
 |---|---|
-| 车型 | 24/25 款吉利豪越 L（ECARX VX11_A3） |
-| 系统 | Android 11，userdebug / test-keys |
-| 权限 | 可 `adb root`，或车机自带 root |
-| EVS HAL | `android.hardware.automotive.evs@1.0`，camera 列表包含 `avm` |
-| 推荐 APK | `EVCam-evsrec-v1.7.3-platform-20261123-v113-release.apk` |
+| 车型 / 设备 | 26 款吉利豪越 L，VX11-A5 / IHU631G |
+| 系统 | Android 9 / API 28，`user/test-keys`，SELinux Permissive |
+| 平台 | MediaTek MT8666（ECARXP），arm64-v8a |
+| 权限 | 可 `adb root`，或车机自带 root / 平台签名 |
+| 原生 EVS | `android.hardware.automotive.evs@1.0`，存在 `evsengine` / `evsapp` / `avm` camera |
+| 画面 | 5120×800 YUYV 横幅，四路各 1280×800 |
+| 推荐 APK | `EVCam-evsrec-v1.7.3-platform-20261127-v152-release.apk` |
 
-### ⚠️ 其他车型
+### ❌ 不适用
 
-当前版本固定为 24/25 款吉利豪越 L，不再提供银河/手机/自定义/多视角的车型切换入口。  
-Camera2 底层代码仅作为内部兜底保留，不会在豪越 L 的 EVS 模式下启用。
-
-> 豪越 L 的 EVS 方案依赖 root 和 EVS HAL，不具备这两个条件时无法使用四路 EVS 链路。
+- 24/25 款 VX11_A3（Android 11）：请使用 24/25 分支，EVS 直连 daemon 方案不同；
+- Camera2 有可用摄像头的普通手机/车机：本分支固定走 EVS hook；
+- `release-keys` 且无法 root 的车机：平台签名版无法获得 shell uid，standard 版也无法启动 hook；
+- 原生 EVS 不是 5120×800 横幅、或 `avm` camera 不存在的车型：需要重新适配 hook。
 
 ## 📦 安装
 
@@ -113,32 +125,35 @@ Camera2 底层代码仅作为内部兜底保留，不会在豪越 L 的 EVS 模�
 
 | | platform（推荐） | standard |
 |---|---|---|
-| 签名 | AOSP 平台测试签名 | 项目 release 签名 |
-| 启动 daemon | 直接 `su` / shell 身份 | 本地 ADB + 一次性 key 授权 |
+| 签名 | AOSP 平台测试签名（`c8a2e9bc...`） | 项目 release 签名 |
+| 启动 hook | 直接 `su` / shell 身份 | 本地 ADB + 一次性 key 授权 |
 | 安装后操作 | 打开一次即可 | 执行 `su 0 sh /sdcard/evcam_setup.sh` 并重启 |
-| 适用车机 | 与车机平台签名一致 | 任意 root 车机 |
+| 适用车机 | 与车机平台签名一致的 test-keys 车机 | 任意可 root 车机 |
 | 互相覆盖 | ❌ 不可 | ❌ 不可 |
 
-> 两个版本签名和 uid 不同，切换前必须先卸载旧版。`/sdcard/DCIM` 中的录像不受影响。
+> 两个版本签名和 uid 不同，切换前必须先卸载旧版。卸载会清除 App 数据和本地 ADB key，
+> 但不会删除 `/sdcard/DCIM` 中的录像。
 
 ### 平台签名版（推荐）
 
 ```bash
-adb install -r -d EVCam-evsrec-v1.7.3-platform-20261123-v113-release.apk
+adb install -r -d EVCam-evsrec-v1.7.3-platform-20261127-v152-release.apk
 ```
 
 1. 安装后打开一次 EVCam；
 2. 允许存储、通知等权限；
 3. 等待顶部显示 `EVS 出流中 帧=...`；
-4. 之后开机会自动启动录制服务。
+4. 之后由 App / 前台服务自动拉起 hook。
+
+> 首次启动 hook 会短暂停止并重启 `evsengine`，原生 360 可能黑屏约 2–3 秒，随后恢复。
 
 ### 普通签名版
 
 ```bash
-adb install -r -d EVCam-evsrec-v1.7.3-20261123-v113-release.apk
+adb install -r -d EVCam-evsrec-v1.7.3-20261127-v152-release.apk
 
 # 打开一次 App，生成 /data/data/com.kooo.evcam/files/adb/adbkey.pub
-# 在车机终端执行一次：
+# 在车机终端执行一次（App 授权失败时也会自动生成该脚本）：
 su 0 sh /sdcard/evcam_setup.sh
 
 # 然后重启车机
@@ -146,21 +161,24 @@ su 0 sh /sdcard/evcam_setup.sh
 
 ### 不接电脑安装
 
-- [应用管家安装教程](../docs/ON_CAR_INSTALL_APP_MANAGER.md)
-- [甲壳虫 ADB 助手教程](../docs/ON_CAR_INSTALL_NO_PC.md)
-- [其他豪越 L 部署步骤](../docs/DEPLOY_OTHER_HAOYUE.md)
+- [应用管家安装教程](docs/ON_CAR_INSTALL_APP_MANAGER.md)
+- [甲壳虫 ADB 助手教程](docs/ON_CAR_INSTALL_NO_PC.md)
+- [其他豪越 L 部署步骤](docs/DEPLOY_OTHER_HAOYUE.md)
 
 ### 安装后验证
 
 ```bash
 # 状态条应显示 EVS 出流中
-adb logcat -s EvsRawClient:V EvsRecordingService:V
+adb logcat -s EvsHook:V EvsCaptureStarter:V EvsRawClient:V EvsRecordingService:V
 
-# daemon 和 socket
-adb shell 'ps -A | grep evs_camera_daemon'
+# hook / 原生引擎
+adb shell 'pidof evsengine evsapp'
+adb shell 'ls -l /data/local/tmp/evs9_hook.so'
+adb shell 'tail -n 80 /data/local/tmp/hook_trace.log'
+adb shell 'tail -n 80 /data/local/tmp/evs9_engine.log'
+
+# socket 与录像
 adb shell 'ss -xlnp 2>/dev/null | grep evcam'
-
-# 录像文件
 adb shell 'ls -lh /sdcard/DCIM/EVCam_Video | tail'
 ```
 
@@ -172,15 +190,13 @@ adb shell 'ls -lh /sdcard/DCIM/EVCam_Video | tail'
 |---|---|
 | JDK | 17+（推荐 21/25） |
 | Android Studio | Hedgehog 2023.1.1+ |
-| Gradle | 8.x（项目自带 wrapper） |
+| Gradle | 9.1（项目自带 wrapper） |
 | Android SDK | compileSdk 36 / targetSdk 36 / minSdk 28 |
-| NDK | 仅重新编译 `avm_probe/` 时需要，28.x |
+| NDK | 28.2.13676358（仅重新编译 hook 时需要） |
 
 ### 构建命令
 
 ```bash
-cd EVCam
-
 # Debug
 ./gradlew :app:assembleDebug
 
@@ -203,7 +219,7 @@ cd EVCam
 
 ```bash
 # 需要 AOSP 的 platform.pk8 + platform.x509.pem
-../tools/make_platform_keystore.sh /path/to/aosp/keys
+tools/make_platform_keystore.sh /path/to/aosp/keys
 ```
 
 `app/src/platform/AndroidManifest.xml` 会为平台版追加：
@@ -213,20 +229,39 @@ android:sharedUserId="android.uid.shell"
 ```
 
 因此平台版可以直接执行 `su`，不需要本地 ADB 授权。
+> 请勿把自己的正式 keystore 提交到公开仓库；本项目的 platform key 使用 AOSP 公共 testkey，仅适用于 test-keys 车机。
 
-### EVS daemon
+### 编译 hook
 
-daemon 二进制已放在：
+hook 源码：`avm_probe/evs9_hook.cpp`
+打包资产：`app/src/main/assets/evs_hook/evs9_hook.so`
 
-```text
-app/src/main/assets/evs_hook/evs_camera_daemon
+Windows：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File avm_probe/build_evs9_hook.ps1
+Copy-Item avm_probe/evs9_hook.so app/src/main/assets/evs_hook/evs9_hook.so
 ```
 
-源码与 HIDL 编译链在上一层工作区：
+macOS / Linux：
+
+```bash
+NDK=~/Library/Android/sdk/ndk/28.2.13676358
+"$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android28-clang++" \
+  -shared -fPIC -O2 -std=c++17 -nostdlib++ -pthread \
+  -o avm_probe/evs9_hook.so avm_probe/evs9_hook.cpp -llog -ldl
+cp avm_probe/evs9_hook.so app/src/main/assets/evs_hook/evs9_hook.so
+```
+
+替换 `.so` 后记得同步递增 `EvsCaptureStarter.HOOK_VERSION`，否则覆盖安装不会重新注入。
+
+### 资产说明
 
 ```text
-../avm_probe/evs_camera_daemon.cpp
-../docs/EVS_HAL_CLIENT_PROBE.md
+app/src/main/assets/evs_hook/
+├── evs9_hook.so          # 26 款当前主链路（LD_PRELOAD 注入 evsengine）
+├── evs_camera_daemon     # 24/25 款 EVS 直连 daemon，仅兜底/参考
+└── libevs_hook.so        # 旧版 hook，仅兜底/参考
 ```
 
 ## 📖 使用说明
@@ -249,130 +284,130 @@ app/src/main/assets/evs_hook/evs_camera_daemon
 
 录制先写 `.mp4.tmp`，分段关闭后再改名为 `.mp4`，回放会跳过未完成的临时文件。
 
-### 回放
+### 回放与互传
 
 菜单 → **视频回看** / **图片回看**：
 
 - 按日期分组；
 - 支持全屏播放、多选删除；
-- 四路照片按机位成组显示，跳过没有合法机位的空组。
+- 四路照片按机位成组显示；
+- 支持“扫码互传”，手机浏览器直接下载原文件。
 
 ### 远程监看
 
-菜单 → **远程查看**：
+从 v136 起已停用，左侧菜单不再显示远程入口。代码仍保留在：
 
-| 平台 | 入口 | 需要准备 |
-|---|---|---|
-| 钉钉 | 钉钉远程 | 企业内部应用 Client ID / Client Secret（Stream 模式） |
-| Telegram | 电报远程 | Bot Token、允许的 Chat ID |
-| 飞书 | 飞书远程 | App ID / App Secret、允许的用户 ID |
-| 心跳推图 | 心跳推图 | HTTP 服务地址、车辆 ID、通信密钥 |
-
-常用指令（中英文均可）：
-
-```text
-拍照 / photo
-状态 / status          # 包含 EVS 帧计数
-录制 60 / record 60    # 录制 60 秒
-开始录制 / 启动录制
-停止录制 / 结束录制
-帮助 / help
+```java
+com.kooo.evcam.RemoteFeatures.ENABLED = false
 ```
 
-凭据在 App 内填写，保存在 `SharedPreferences`，不需要修改源码。
+需要恢复时改为 `true` 并重新打包。
 
 ### 补盲 / 超视模式
 
 - 菜单 → 系统 → **补盲选项**；
 - 支持转向灯联动、车门联动、副屏显示、悬浮窗位置和透明度；
-- **超视模式** 同时显示左右补盲浮层。
+- **超视模式** 同时显示左右补盲浮层；
+- 车辆信号来自 VHAL（gRPC）；
+- 补盲画面目前仍走 Camera2，26 款 Camera2 为 0，信号联动可用，但画面来源需要按实车确认。
 
-车辆信号来自 VHAL（gRPC）。补盲画面目前走 Camera2 摄像头，因此在 Camera2 摄像头数为 0 的纯 EVS 环境下，信号联动可用，但画面来源需要按实车确认。
+### 360 / 倒车避让（26 款专用）
 
-### 360 / 倒车避让
+26 款不能像 24/25 款那样“杀掉 daemon 让出摄像头”，因为**原生 360 就是帧源**。v152 的行为是：
 
-原生 360 或倒车影像进入前台时：
+1. 检测到 360/倒车活跃；
+2. App 写入软暂停标记：`/data/local/tmp/evcam_hook_pause`；
+3. hook 只丢帧，不 mmap、不拷贝，原生 360 独占 `evsengine` / ISP；
+4. 360 退出并静默约 4 秒后，删除标记，恢复镜像采集；
+5. 软暂停期间看门狗不会把“无帧”误判为断流而重启 hook。
 
-1. EVCam 立即停止 daemon，释放 EVS camera；
-2. 关闭当前 MP4 分段；
-3. 通知栏显示「360 占用摄像头，EVS 录制已暂停」；
-4. 360 退出后等待约 4 秒，再重启 daemon 并恢复录制。
+检测来源：
 
-v108 起，检测同时使用：
-
-- `VIDEO_REQUEST_AVM` 的 `0 → 1` 边沿（不再只把它当提示）；
+- `VIDEO_REQUEST_AVM` 的 `0 → 1` 边沿；
 - 无障碍窗口包名/类名（`com.ecarx.parking` 等）；
 - 顶层 Activity / UsageStats；
-- 100ms 轮询，启动、重试、看门狗重启都会避让 360。
-
-这是为了避免两边同时打开 `avm` 摄像头导致原车 360 卡死。
+- 100ms 轮询。
 
 ### 存储策略
 
 | 项目 | 默认值 |
 |---|---|
-| 视频上限 | 10GB（固定最大 10GB，v113 起） |
+| 视频上限 | 5 / 10 / 15 GB 三档，默认 **10GB** |
 | 分段时长 | 5 分钟 |
 | 清理方式 | 按时间戳整段删除，保护最新段和正在写的段 |
 | 存储位置 | 内部存储 / U 盘 |
-| 画质档位 | 标准 2Mbps/路、清晰 4Mbps/路、证据 6Mbps/路（均为 10fps） |
-| 估算大小 | 标准约 3.6GB/小时；清晰约 7.2GB/小时；证据约 10.8GB/小时 |
+| 画质档位 | 标准 / 清晰 / 证据（下个分段生效） |
+| 编码 | 默认 HEVC；无硬编或强制兼容时回退 H.264 |
+| 估算大小 | 清晰档 HEVC 约 4GB/小时；H.264 约 7.2GB/小时 |
 
 ### 软件设置
 
 菜单 → 系统 → **软件设置**，可配置：
 
-- 分段时长、存储位置、存储上限
-- **EVS 录像画质**：标准 / 清晰 / 证据（下个分段生效）
+- 分段时长、存储位置、存储上限（5/10/15GB）
+- **EVS 录像画质**：标准 / 清晰 / 证据
+- **强制 H.264 编码**：默认关闭（优先 H.265/HEVC）
 - 悬浮窗、时间角标
 - 开机自启、启动自动录制、息屏录制
 - 保活服务、防止休眠
 
-> v110 起固定豪越 L，已隐藏车型选择、录制模式、录制摄像头和 Camera2 分辨率入口。
-
 ## 🏗️ 架构
 
-### EVS 采集链路
+### 26 款 EVS hook 链路
 
 ```text
-24/25 款豪越 L EVS HAL
-  camera: avm
-  原始画面: 5120×800 YUYV，约 25fps
-        │
-        ▼
-evs_camera_daemon（root，/data/local/tmp）
-  切四路 1280×800
-  @evcam_evs，5fps 节流
-        │
-        ├── EvsRawClient ──→ MainActivity 预览
-        │
-        └── EvsRecordingService
-              └── EvsRecordingManager
-                    └── 4 × EvsVideoRecorder
-                          YUYV → NV12 → MediaCodec H.264 → MP4
+v4l2 / MIPI CSI / MTK ISP
+  └─ 5120×800 YUYV 横幅（四路各 1280 宽）
+       │
+       ▼
+/system/bin/evsengine（root，原生 360 渲染引擎）
+  └─ LD_PRELOAD=evs9_hook.so
+       └─ GOT hook：hidl_handle::operator=
+            ├─ 原生赋值先执行（不阻塞帧线程）
+            └─ capture_thread
+                 ├─ dup(fd) + mmap dma-buf
+                 ├─ 20ms 稳定帧判断
+                 ├─ 切 4 路 1280×800
+                 └─ @evcam_evs（40 字节头 + YUYV，10fps）
+                      ├─ EvsRawClient → MainActivity 预览
+                      └─ EvsRecordingService
+                           └─ EvsRecordingManager
+                                └─ 4 × EvsVideoRecorder
+                                     YUYV → NV12 → MediaCodec HEVC/H.264 → MP4
 ```
 
 启动方式：
 
 ```text
-platform 版：直接 su / shell 身份执行 start_evs_daemon.sh
-standard 版：本地 ADB 127.0.0.1:5555 → su 0 sh ...
+platform 版：直接 su / shell 身份执行 start_evs9_hook.sh
+standard 版：本地 ADB 127.0.0.1:5555 → su 0 sh start_evs9_hook.sh
 ```
+
+hook 启动脚本会：
+
+```text
+stop evsapp
+stop evsengine
+killall evsengine evsapp
+setsid env LD_PRELOAD=/data/local/tmp/evs9_hook.so /system/bin/evsengine
+start evsapp
+```
+
+因此首次注入会短暂打断原生 360（约 2–3 秒），之后 hook 只复制帧，不影响原生输出。
 
 ### 关键类
 
 | 类 | 作用 |
 |---|---|
-| `EvsCaptureStarter` | 复制 daemon、启动/重启/停止、直连 su 或本地 ADB |
+| `EvsCaptureStarter` | 复制/启动/重启 hook；`HOOK_MODE=true` |
 | `EvsRawClient` | 连接 `@evcam_evs`，解析 40 字节头 + YUYV 帧 |
-| `EvsRecordingService` | 前台服务 + WakeLock + 看门狗，持有录制生命周期 |
+| `EvsRecordingService` | 前台服务 + WakeLock + 看门狗 + 倒挡软暂停 |
 | `EvsRecordingManager` | 四路机位映射、分段切换、存储清理 |
-| `EvsVideoRecorder` | 单路 YUYV → NV12 → H.264 → MP4 |
-| `AvmForegroundMonitor` | 检测 360/倒车前台状态，触发暂停与恢复 |
-| `SystemMonitorOverlay` | 右上角 CPU 温度 / 内存 |
+| `EvsVideoRecorder` | 单路 YUYV → NV12 → HEVC/H.264 → MP4 |
+| `AvmForegroundMonitor` | 检测 360/倒车前台状态 |
+| `LicenseManager` | 离线授权：安装码 + 6 位短码 / ECDSA 长码 |
 | `BlindSpotService` | 补盲浮层、转向灯/车门联动 |
 | `VhalSignalObserver` | VHAL gRPC 车辆信号 |
-| `RemoteCommandDispatcher` | 钉钉 / Telegram / 飞书统一命令分发 |
 | `StorageCleanupManager` | 整段清理、空间保护 |
 | `MainActivity` | UI、预览、菜单与权限 |
 
@@ -382,31 +417,28 @@ standard 版：本地 ADB 127.0.0.1:5555 → su 0 sh ...
 EVCam/                              # 本仓库（Android 工程根目录）
 ├── app/
 │   ├── src/main/java/com/kooo/evcam/
-│   │   ├── camera/                 # Camera2 封装与双编码管线
-│   │   ├── dingtalk/ telegram/ feishu/ remote/ heartbeat/
+│   │   ├── camera/                 # Camera2 封装（内部兜底，26 款不启用）
+│   │   ├── dingtalk/ telegram/ feishu/ remote/ heartbeat/  # 远程模块（已停用）
 │   │   ├── playback/ recording/ service/ config/
 │   │   ├── stream/ transfer/ panoramic/
 │   │   └── Evs*.java               # EVS 采集、录制、服务
-│   ├── src/main/assets/evs_hook/   # daemon 与旧 hook 兜底
+│   ├── src/main/assets/evs_hook/   # evs9_hook.so / daemon / 旧 hook
 │   └── src/platform/               # 平台签名 Manifest
-├── keystore/                       # release.jks / platform.jks
+├── avm_probe/                      # evs9_hook.cpp、探针、编译脚本
+├── docs/                           # 项目文档与安装教程
+├── tools/                          # 部署、签名、授权码工具
+├── keystore/                       # release.jks / platform.jks（不要公开）
 ├── assets/                         # logo、赞赏码
 └── README.md
-```
-
-工作区上一层还有：
-
-```text
-../docs/         项目文档与安装教程
-../avm_probe/    EVS daemon/探针源码与编译脚本
-../tools/        部署、签名工具
 ```
 
 ### 稳定性设计
 
 - **前台服务**：录制不依赖 Activity；
-- **看门狗**：每 6 秒检查，15 秒无帧或 daemon 退出则重启，30 秒冷却；
-- **360 避让**：每 200ms 检查一次前台状态；
+- **看门狗**：每 6 秒检查，15 秒无帧或 hook 退出则重启，30 秒冷却；
+- **倒挡软暂停**：倒挡期间只停镜像采集，不杀 `evsengine`；
+- **hook 去阻塞**：引擎线程只做 `dup + 入队`，稳定帧判断和切片在 worker 线程；
+- **init 幂等**：`svm_3rdparty_init` 同 mode 重复调用直接返回，避免 vendor abort；
 - **首帧初始化**：四个 MediaCodec 放到独立线程，避免阻塞 socket 读线程；
 - **只录制模式**：后台服务不转 Bitmap，降低 CPU 和 GC；
 - **存储清理**：换段时清理，保护最新段和 60 秒内仍在写的文件。
@@ -415,20 +447,31 @@ EVCam/                              # 本仓库（Android 工程根目录）
 
 ```bash
 # App 侧 EVS 日志
-adb logcat -v time -s EvsRawClient:V EvsCaptureStarter:V \
+adb logcat -v time -s EvsHook:V EvsCaptureStarter:V EvsRawClient:V \
   EvsRecordingService:V EvsRecordingManager:V EvsVideoRecorder:V
 
-# daemon 状态与日志
-adb shell 'ps -A | grep -E "evs_camera_daemon|evsapp|evsrenderengine"'
+# 原生引擎与 hook
+adb shell 'pidof evsengine evsapp'
+adb shell 'ls -l /data/local/tmp/evs9_hook.so'
+adb shell 'tail -n 100 /data/local/tmp/hook_trace.log'
+adb shell 'tail -n 100 /data/local/tmp/evs9_engine.log'
+
+# socket
 adb shell 'ss -xlnp 2>/dev/null | grep evcam'
-adb shell 'tail -n 100 /data/local/tmp/evs_camera_daemon.log'
+
+# 倒挡软暂停
+adb shell 'ls -l /data/local/tmp/evcam_hook_pause'
+adb logcat -d -s EvsRecordingService | grep "hook capture"
+
+# 录像
+adb shell 'ls -lh /sdcard/DCIM/EVCam_Video | tail'
 
 # EVS HAL
 adb shell 'lshal | grep -i evs'
-
-# Camera2 诊断
-adb logcat -v time -s CameraService:V MultiCameraManager:D SingleCamera:D
 ```
+
+> `init.svc.evsengine` 在 hook 模式下恒为 `stopped` 是正常的：hook 用 `setsid` 启动引擎，
+> 不再经过 init。诊断时以 `pidof evsengine` 和 `@evcam_evs` 为准。
 
 App 内入口：
 
@@ -438,81 +481,91 @@ App 内入口：
 
 ## ❓ 常见问题
 
-### 1. 显示「EVS 启动失败」或「EVS 相机未连接」
+### 1. hook 启动失败 / `hook socket timeout`
 
 按顺序检查：
 
-1. 使用的是 platform 还是 standard 版；
-2. `adb shell su 0 id` 是否返回 `uid=0(root)`；
-3. `lshal | grep -i evs` 是否有 EVS 1.0；
-4. `ps -A | grep evs_camera_daemon` 是否在运行；
-5. `/data/local/tmp/evs_camera_daemon.log` 是否有错误；
-6. 原生 360 是否正在前台占用摄像头；
+1. `adb shell su 0 id` 是否返回 `uid=0(root)`；
+2. `/system/bin/evsengine` 是否存在；
+3. `/data/local/tmp/evs9_hook.so` 是否已复制；
+4. `adb shell 'tail -n 100 /data/local/tmp/evs9_engine.log'` 是否有 `cannot locate symbol` / `SELinux` 错误；
+5. `adb shell 'cat /data/local/tmp/hook_trace.log'` 是否出现 `patched=1+`；
+6. 原生 360 是否被其他进程占用；
 7. standard 版是否执行过 `su 0 sh /sdcard/evcam_setup.sh` 并重启。
 
-失败时点状态条可打开诊断弹窗，里面会显示版本、失败原因、授权命令和重试按钮。
+### 2. App 启动后原生 360 黑屏 2–3 秒
 
-### 2. 360 / 倒车时录制暂停或卡死
+这是 hook 注入的正常代价：需要短暂停止 `evsapp/evsengine`，再带 `LD_PRELOAD` 启动引擎。
+注入完成后原生 360 会恢复正常；如果一直不恢复，执行：
 
-这是设计行为：EVS daemon 与原生 360 共用 `avm` 摄像头，同时打开会冲突。EVCam 会在 360 前台时主动暂停，退出约 4 秒后恢复。
+```bash
+adb shell 'killall evsengine evsapp; start evsapp; start evsengine'
+```
 
-v108 已强化检测：`VIDEO_REQUEST_AVM` 边沿、无障碍窗口、100ms 轮询、启动/重试避让。如果升级 v108 后原车 360 仍然卡死，请用「软件设置 → 保存日志 / 一键上传」导出日志，重点看 `AvmForegroundMonitor`、`EvsRecordingService: AVM`、`EvsCaptureStarter: skip`。若 360 已经死机，重启车机即可恢复原生状态。
+### 3. 反复挂倒挡后原车 360 卡死
 
-### 3. 录像文件为 0 字节或录制失败
+v152 已做三层优化：
+
+- hook 不再在 `evsengine` 帧线程里做 20ms 休眠和 8MB 比对；
+- `svm_3rdparty_init` 同 mode 重复调用幂等返回；
+- 倒挡期间软暂停镜像采集，原生 360 独占管线。
+
+如果仍然卡死，请导出：
+
+```bash
+adb shell 'tail -n 200 /data/local/tmp/hook_trace.log'
+adb shell 'tail -n 100 /data/local/tmp/evs9_engine.log'
+adb logcat -d -s EvsHook EvsRecordingService EvsCaptureStarter
+```
+
+重点看 `svm re-init`、`svm first hooked init`、`hook capture pause/resume`。重启车机可恢复原生状态。
+
+### 4. 录像文件太大
+
+v152 默认 H.265/HEVC「清晰」档约 **4GB/小时**（4 路合计）。
+如果仍然偏大：
+
+- 设置 → EVS 画质 → **标准**；
+- 或把存储上限设为 5GB；
+- 需要 PC 兼容时再打开「强制 H.264 编码」，空间会回到约 7.2GB/小时。
+
+### 5. 日志显示 `HEVC segment failed, fallback to H.264`
+
+说明车机 HEVC 编码器不支持 ByteBuffer(NV12) 输入，或四路并发 HEVC 失败。
+App 会自动回退 H.264，录像不中断；后续分段继续用 H.264。
+需要强制省空间可尝试减少同时录制的路数，或等待后续 Surface 输入方案。
+
+### 6. 录像 0 字节 / 录制失败
 
 - 确认 `EVS 出流中 帧=` 在增长；
 - 检查存储权限和剩余空间；
 - 查看 `EvsVideoRecorder` / `MediaCodec` 日志；
-- daemon 断流期间可能产生空段，看门狗恢复后会重新开始。
+- hook 断流期间可能产生空段，看门狗恢复后会重新开始。
 
-### 4. 回放看不到视频 / 显示「无图片」
-
-- 录制中的 `.mp4.tmp` 不会出现在回放列表；
-- v106 起拍照按 `front/back/left/right` 命名，v107 已跳过空组；
-- 旧版 `_evs.jpg` 不再参与分组。
-
-### 5. 文件太大或车机温度高
-
-v113 默认「清晰」画质：4Mbps/路、10fps、5 分钟分段、10GB 上限，四路约 7.2GB/小时。
-车动、夜间或地库建议切到「证据（最高）」（6Mbps/路，约 10.8GB/小时）。
-需要更小可切到「标准（省空间）」（2Mbps/路，约 3.6GB/小时）。
-
-> v113 的视频上限固定最大 10GB，避免占满车机磁盘；10fps 会让 CPU/温度比 5fps 高，
-> 如果出现断流、卡顿或温度明显升高，请回退到 v112（5fps）。
->
-> 微信转发会二次压缩视频。证据视频请直接从 `/sdcard/DCIM/EVCam_Video/`
-> 拷贝原始 MP4，不要只保留微信转发后的版本。
-
-### 6. platform / standard 互相安装失败
+### 7. platform / standard 互相安装失败
 
 两者签名和 uid 不同，必须先卸载旧版。卸载会清除 App 数据和 ADB key，但不会删除 `/sdcard/DCIM` 中的录像。
 
-### 7. 后台一段时间后停止录制
-
-- 确认通知栏有「EVCam EVS 录制中」；
-- 关闭电池优化，允许自启动；
-- 开启无障碍保活服务；
-- 开启「防止休眠」；
-- 平台版通常比普通版更稳定。
-
 ### 8. 远程机器人无响应
 
-- 重新保存 Client ID / Token / App Secret；
-- 确认车机联网；
-- Telegram 检查允许的 Chat ID；
-- 飞书检查事件订阅和用户 ID；
-- 查看 Logcat 中的 WebSocket / HTTP 错误。
+v136 起远程模块已停用，不是配置问题。需要恢复时把 `RemoteFeatures.ENABLED` 改回 `true` 并重新打包。
+
+### 9. 未激活 / 安装码变化
+
+- 首次启动会显示 9 位安装码；
+- 把安装码发给作者换取 6 位短码或长授权码；
+- 卸载或清除应用数据会生成新的安装码，旧授权失效；
+- 覆盖安装不会失效。
 
 ## 🗺️ 路线图
 
-- [x] EVS 四路预览与录制
-- [x] 后台录制、开机自启、看门狗
-- [x] 360 / 倒车避让
-- [x] 四路拍照与回放修复
-- [x] 平台签名零命令安装
-- [x] 三平台远程监看与心跳推图
+- [x] 26 款 VX11-A5 hook 取流
+- [x] 四路预览、录制、拍照、回放
+- [x] 倒挡软暂停与反复倒挡优化
+- [x] H.265/HEVC 默认压缩
+- [x] 后台录制、看门狗、平台签名零命令安装
 - [ ] 24 小时长跑、温度与内存验证
-- [ ] daemon 真正的系统级开机自启
+- [ ] hook 系统级开机自启（不依赖 App 启动）
 - [ ] 补盲画面接入 EVS
 - [ ] 车外扬声器喊话
 - [ ] 更多远程车控
@@ -522,18 +575,15 @@ v113 默认「清晰」画质：4Mbps/路、10fps、5 分钟分段、10GB 上限
 
 | 文档 | 内容 |
 |---|---|
-| [`../docs/README.md`](../docs/README.md) | 全部文档索引 |
-| [`../docs/EVS_HAL_CLIENT_PROBE.md`](../docs/EVS_HAL_CLIENT_PROBE.md) | EVS HAL 探针、daemon、后台录制与 v97→v113 演进 |
-| [`../docs/更新文案_v113.md`](../docs/更新文案_v113.md) | v113 保守模式：10GB + 10fps |
-| [`../docs/更新文案_v112.md`](../docs/更新文案_v112.md) | v112 运动/低光画质再提升 |
-| [`../docs/更新文案_v111.md`](../docs/更新文案_v111.md) | v111 文案统一为 24/25 款 |
-| [`../docs/更新文案_v110.md`](../docs/更新文案_v110.md) | v110 固定豪越 L、移除车型选择 |
-| [`../docs/更新文案_v109.md`](../docs/更新文案_v109.md) | v109 低光回放清晰度 |
-| [`../docs/更新文案_v108.md`](../docs/更新文案_v108.md) | v108 倒挡 360 卡死修复 |
-| [`../docs/更新文案_v107.md`](../docs/更新文案_v107.md) | v107 性能优化说明 |
-| [`../docs/问题清单_已修复.md`](../docs/问题清单_已修复.md) | 截至 v113 的已修复问题 |
-| [`../docs/ON_CAR_INSTALL_APP_MANAGER.md`](../docs/ON_CAR_INSTALL_APP_MANAGER.md) | 应用管家安装教程 |
-| [`../docs/DEPLOY_OTHER_HAOYUE.md`](../docs/DEPLOY_OTHER_HAOYUE.md) | 其他豪越 L 部署 |
+| [`docs/README.md`](docs/README.md) | 全部文档索引 |
+| [`docs/更新文案_v152.md`](docs/更新文案_v152.md) | v152：H.265 压缩 + 倒挡 360 优化 |
+| [`docs/VX11A5_CAMERA_SUBSYSTEM.md`](docs/VX11A5_CAMERA_SUBSYSTEM.md) | **26 款主文档**：VX11-A5 摄像头子系统全景 |
+| [`docs/EVS_VX11A5_ANDROID9_NOTES.md`](docs/EVS_VX11A5_ANDROID9_NOTES.md) | Android 9 EVS 适配排查记录 |
+| [`docs/EVS_VX11A5_ENGINE_PROBE.md`](docs/EVS_VX11A5_ENGINE_PROBE.md) | `bdstar.render.engine` 探测与 hook 方案 |
+| [`docs/EVS_HAL_CLIENT_PROBE.md`](docs/EVS_HAL_CLIENT_PROBE.md) | 24/25 款 EVS 直连 daemon 历史记录 |
+| [`docs/离线授权使用说明.md`](docs/离线授权使用说明.md) | 安装码 / 授权码流程 |
+| [`docs/ON_CAR_INSTALL_APP_MANAGER.md`](docs/ON_CAR_INSTALL_APP_MANAGER.md) | 应用管家安装教程 |
+| [`docs/DEPLOY_OTHER_HAOYUE.md`](docs/DEPLOY_OTHER_HAOYUE.md) | 其他豪越 L 部署 |
 | [`../README.md`](../README.md) | 工作区目录、APK 与归档说明 |
 
 ## ⚠️ 免责声明

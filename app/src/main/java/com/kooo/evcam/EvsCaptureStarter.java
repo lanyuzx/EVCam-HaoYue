@@ -240,9 +240,15 @@ public class EvsCaptureStarter {
     public static final boolean HOOK_MODE = true;
 
     /** hook 二进制版本标记，替换 assets/evs_hook/evs9_hook.so 时递增。 */
-    public static final String HOOK_VERSION = "v2-10fps-hook-multiclient";
+    public static final String HOOK_VERSION = "v3-10fps-hook-nonblock";
     private static final String HOOK_ASSET = "evs_hook/evs9_hook.so";
     private static final String HOOK_TMP = "/data/local/tmp/evs9_hook.so";
+    /**
+     * 倒挡/360 切换期间的“软暂停”标记：hook 看到该文件就只丢帧、不做拷贝，
+     * 原生 evsengine 继续独占管线。比杀 daemon 安全，不会中断原生 360 帧源。
+     */
+    private static final String HOOK_PAUSE_FILE = "/data/local/tmp/evcam_hook_pause";
+    private static volatile Boolean sHookCapturePaused;
 
     public static Result ensureHook(Context context) {
         sLastStatus = "hook: starting";
@@ -278,8 +284,10 @@ public class EvsCaptureStarter {
     /** 停掉 hook 注入，恢复原生 evsengine / evsapp。 */
     public static Result stopHook(Context context) {
         sLastStatus = "hook: stopping";
+        sHookCapturePaused = null;
         try {
-            String command = "killall evsengine evsapp 2>/dev/null; "
+            String command = "rm -f " + HOOK_PAUSE_FILE + "; "
+                    + "killall evsengine evsapp 2>/dev/null; "
                     + "start evsapp; start evsengine; echo HOOK_STOPPED";
             String output = runRootCommand(context, command);
             sLastStatus = "hook: stop " + output.trim();
@@ -288,6 +296,24 @@ public class EvsCaptureStarter {
             sLastStatus = "hook: stop error " + t;
             AppLog.e(TAG, "stopHook failed", t);
             return new Result(false, t.toString());
+        }
+    }
+
+    /**
+     * 倒挡/360 期间软暂停镜像采集：只让 hook 丢帧，不重启 evsengine。
+     * 这样反复挂倒挡时，原生 360 的管线不会被我们的拷贝/切片打扰。
+     * 失败不影响主流程（只是少一层保护）。
+     */
+    public static void setHookCapturePaused(Context context, boolean paused) {
+        if (!HOOK_MODE) return;
+        if (sHookCapturePaused != null && sHookCapturePaused == paused) return;
+        sHookCapturePaused = paused;
+        try {
+            String command = (paused ? "touch " : "rm -f ") + HOOK_PAUSE_FILE;
+            runRootCommand(context, command);
+            AppLog.i(TAG, "hook capture paused=" + paused);
+        } catch (Throwable t) {
+            AppLog.w(TAG, "hook pause failed: " + t.getMessage());
         }
     }
 
@@ -318,6 +344,7 @@ public class EvsCaptureStarter {
                 "D=" + dir + "\n" +
                 "cp $D/evs9_hook.so " + HOOK_TMP + "\n" +
                 "chmod 755 " + HOOK_TMP + "\n" +
+                "rm -f " + HOOK_PAUSE_FILE + "\n" +
                 "stop evsapp\n" +
                 "stop evsengine\n" +
                 "sleep 1\n" +

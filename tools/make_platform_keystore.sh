@@ -30,7 +30,15 @@ if [ -z "$KEYDIR" ] || [ ! -f "$KEYDIR/platform.pk8" ] || [ ! -f "$KEYDIR/platfo
 fi
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="$REPO/EVCam/keystore/platform.jks"
+# 兼容两种布局：
+#   1) 工作区根目录：REPO/EVCam 是 Android 工程
+#   2) 当前仓库根目录：REPO 本身就是 Android 工程
+if [ -d "$REPO/EVCam/app" ]; then
+    PROJECT="$REPO/EVCam"
+else
+    PROJECT="$REPO"
+fi
+OUT="$PROJECT/keystore/platform.jks"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -65,5 +73,5 @@ echo "== convert to JKS =="
 
 echo
 echo "OK: $OUT"
-echo "Now build: cd \"$REPO/EVCam\" && ./gradlew :app:assemblePlatformRelease"
+echo "Now build: cd \"$PROJECT\" && ./gradlew :app:assemblePlatformRelease"
 echo "Output: app/build/outputs/apk/platform/release/app-platform-release.apk"

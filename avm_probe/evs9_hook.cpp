@@ -125,6 +125,46 @@ static int g_q_head = 0;
 static int g_q_count = 0;
 static bool g_stop_sender = false;
 
+// ---------- raw 帧队列：引擎线程只做 dup + 入队，重活交给 worker ----------
+// 原实现直接在 evsengine 的 deliverFrame 线程里 mmap + 20ms 休眠 + 8MB 比对，
+// 每 100ms 阻塞原生管线约 30ms。挂倒挡时引擎要做 rvc 管线切换，这段阻塞会
+// 放大成超时/卡死。现在引擎线程只 dup 一个 fd（微秒级），worker 再做稳定帧
+// 判断和切片，原生线程不再被录像逻辑拖住。
+struct RawFrame {
+    int fd;
+    int camera;
+    uint32_t width;
+    uint32_t height;
+    uint32_t format;
+    uint32_t stride;
+};
+static const int RAW_QUEUE_SIZE = 4;
+static RawFrame g_raw[RAW_QUEUE_SIZE];
+static int g_raw_head = 0;
+static int g_raw_count = 0;
+static bool g_stop_capture = false;
+static pthread_mutex_t g_raw_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_raw_cv = PTHREAD_COND_INITIALIZER;
+static const char* PAUSE_FILE = "/data/local/tmp/evcam_hook_pause";
+
+static void raw_enqueue(const RawFrame& frame) {
+    pthread_mutex_lock(&g_raw_mutex);
+    if (g_raw_count >= RAW_QUEUE_SIZE) {
+        // 队列满：丢最旧一帧，保证延迟有界；worker 处理不过来时只丢帧不阻塞。
+        close(g_raw[g_raw_head].fd);
+        g_raw_head = (g_raw_head + 1) % RAW_QUEUE_SIZE;
+        g_raw_count--;
+    }
+    int tail = (g_raw_head + g_raw_count) % RAW_QUEUE_SIZE;
+    g_raw[tail] = frame;
+    g_raw_count++;
+    pthread_mutex_unlock(&g_raw_mutex);
+    pthread_cond_signal(&g_raw_cv);
+}
+
+static void* capture_thread(void*);
+static void install_svm_deinit_hook();
+
 // ---------- per camera throttle / counters ----------
 static pthread_mutex_t g_camera_lock = PTHREAD_MUTEX_INITIALIZER;
 static void* g_camera_self[8] = {nullptr};
@@ -436,14 +476,80 @@ static void send_single_frame(int camera, const void* base, size_t size,
     enqueue(&frame);
 }
 
+// 采集 worker：稳定帧判断、四路切片、入发送队列都在这里做。
+// 引擎线程只负责 dup + 入队，不再被 20ms 比对和 16MB 拷贝阻塞。
+static void* capture_thread(void*) {
+    while (true) {
+        RawFrame rf;
+        pthread_mutex_lock(&g_raw_mutex);
+        while (g_raw_count == 0 && !g_stop_capture) {
+            pthread_cond_wait(&g_raw_cv, &g_raw_mutex);
+        }
+        if (g_stop_capture) {
+            pthread_mutex_unlock(&g_raw_mutex);
+            break;
+        }
+        rf = g_raw[g_raw_head];
+        g_raw_head = (g_raw_head + 1) % RAW_QUEUE_SIZE;
+        g_raw_count--;
+        pthread_mutex_unlock(&g_raw_mutex);
+
+        // 已经拿到真实帧，说明 vendor SDK/AVM 管线初始化完成。
+        // 此时才装 svm 重复 init 保护，第一次拦截到的 init 一定是 re-init。
+        install_svm_deinit_hook();
+
+        // 倒挡/360 切换期间由 App 放一个暂停标记：只停镜像采集，
+        // 不碰 evsengine，原生 360 仍独占管线，避免反复倒挡时争抢。
+        if (access(PAUSE_FILE, F_OK) == 0) {
+            close(rf.fd);
+            continue;
+        }
+
+        size_t fdsize = (size_t)lseek(rf.fd, 0, SEEK_END);
+        lseek(rf.fd, 0, SEEK_SET);
+        if (fdsize == 0 || fdsize > MAX_FRAME_BYTES) {
+            fdsize = (size_t)rf.stride * (size_t)rf.height;
+        }
+        if (fdsize == 0 || fdsize > MAX_FRAME_BYTES) {
+            close(rf.fd);
+            continue;
+        }
+
+        bool banner = fdsize >= BANNER_W * BANNER_H * 2;
+        void* base = mmap(nullptr, fdsize, PROT_READ, MAP_SHARED, rf.fd, 0);
+        if (base == MAP_FAILED) {
+            close(rf.fd);
+            continue;
+        }
+
+        if (banner) {
+            struct dma_buf_sync ds;
+            memset(&ds, 0, sizeof(ds));
+            ds.flags = DMA_BUF_SYNC_READ | DMA_BUF_SYNC_START;
+            if (ioctl(rf.fd, DMA_BUF_IOCTL_SYNC, &ds) != 0) {
+                static bool warned = false;
+                if (!warned) {
+                    flog("dmabuf sync READ|START failed errno=%d", errno);
+                    warned = true;
+                }
+            }
+            send_banner_frames_stable(base, fdsize, rf.fd);
+            ds.flags = DMA_BUF_SYNC_READ | DMA_BUF_SYNC_END;
+            ioctl(rf.fd, DMA_BUF_IOCTL_SYNC, &ds);
+        } else {
+            send_single_frame(rf.camera, base, fdsize, rf.width, rf.height,
+                              rf.format, rf.stride);
+        }
+        munmap(base, fdsize);
+        close(rf.fd);
+    }
+    return nullptr;
+}
+
 // hidl_handle::operator= 替身。deliverFrame 调用时 x1 = desc + 0x20。
 static void install_svm_deinit_hook();
 static void* hook_hidl_assign(void* self, const void* other) {
     if (other != nullptr) g_wrap_calls++;
-    // 首次 assign 时 libvc_avm/libSurroundViewSim 已加载（sdk init 完成），
-    // 安装 svm_3rdparty_init 的 GOT wrapper，修复 vendor 二次 init 无 deinit
-    // 导致的 abort（引擎进程退出 → 帧流中断）。
-    install_svm_deinit_hook();
     if (g_wrap_calls <= 20) {
         flog("assign in self=%p other=%p calls=%lld", self, other,
              (long long)g_wrap_calls);
@@ -512,6 +618,10 @@ static void* hook_hidl_assign(void* self, const void* other) {
         return self;
     }
 
+    // 先完成原生赋值：录像 hook 绝不能挡在 evsengine 的帧线程前面。
+    // 后面的 dup + 入队都是微秒级操作，真正的拷贝/比对在 capture_thread。
+    void* ret = g_real_assign ? g_real_assign(self, other) : self;
+
     int camera = camera_index_for(self);
     int64_t now = now_ms();
     if (g_wrap_calls < 10) {
@@ -533,53 +643,25 @@ static void* hook_hidl_assign(void* self, const void* other) {
         }
 
         if (fd >= 0) {
-            size_t fdsize = (size_t)lseek(fd, 0, SEEK_END);
-            lseek(fd, 0, SEEK_SET);
-            if (fdsize == 0 || fdsize > MAX_FRAME_BYTES) {
-                fdsize = (size_t)stride * (size_t)h;
+            // dup 一份 fd 交给 worker，原生 HAL 随后关闭原 fd 也不影响采集。
+            int dupfd = dup(fd);
+            if (dupfd >= 0) {
+                RawFrame rf;
+                rf.fd = dupfd;
+                rf.camera = camera;
+                rf.width = w;
+                rf.height = h;
+                rf.format = fmt;
+                rf.stride = stride;
+                raw_enqueue(rf);
             }
-            size_t size = fdsize;
-            bool banner = fdsize >= BANNER_W * BANNER_H * 2;
-            if (size <= MAX_FRAME_BYTES) {
-                void* base = mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
-                if (base != MAP_FAILED) {
-                    if (banner) {
-                        // 读前做 dma-buf 同步：DMA 直写内存而 CPU 缓存可能
-                        // 留着旧行（读出半新半旧行带 = 常见控制器缺陷），
-                        // BEGIN+READ 让内核失效缓存，保证读到真实内存。
-                        struct dma_buf_sync ds;
-                        memset(&ds, 0, sizeof(ds));
-                        ds.flags = DMA_BUF_SYNC_READ | DMA_BUF_SYNC_START;
-                        if (ioctl(fd, DMA_BUF_IOCTL_SYNC, &ds) != 0) {
-                            static bool warned = false;
-                            if (!warned) {
-                                flog("dmabuf sync READ|START failed errno=%d",
-                                     errno);
-                                warned = true;
-                            }
-                        }
-                        send_banner_frames_stable(base, fdsize, fd);
-                        ds.flags = DMA_BUF_SYNC_READ | DMA_BUF_SYNC_END;
-                        ioctl(fd, DMA_BUF_IOCTL_SYNC, &ds);
-                    } else {
-                        send_single_frame(camera, base, size, w, h, fmt,
-                                          stride);
-                    }
-                    munmap(base, size);
-                } else {
-                    LOGI("mmap cam=%d failed errno=%d", camera, errno);
-                }
-            } else {
-                LOGI("frame too large cam=%d size=%zu", camera, size);
-            }
-        } else {
+        } else if (g_wrap_calls < 10) {
             LOGI("assign cam=%d numFds=%d numInts=%d (no fd)", camera, num_fds,
                  num_ints);
         }
     }
 
-    if (g_real_assign) return g_real_assign(self, other);
-    return self;
+    return ret;
 }
 
 // ---------- 进程判定 ----------
@@ -771,31 +853,77 @@ static int patch_lib_got_slots(const char* lib_path_sub, const void* real_fn,
 static int (*g_real_svm_init)(int mode);
 static void (*g_real_svm_deinit)(void);
 static volatile int g_svm_init_calls = 0;
+static volatile int g_svm_last_mode = -1;
 static bool g_svm_hook_installed = false;
 
 static int svm3p_init_shim(int mode) {
     int n = __sync_add_and_fetch(&g_svm_init_calls, 1);
-    if (n > 1 && g_real_svm_deinit != nullptr) {
-        flog("svm re-init n=%d, deinit first", n);
+    if (n == 1) {
+        // hook 是在引擎第一帧之后才装上的，此时 vendor SDK 已经 init 过。
+        // 第一次被我们拦到的 init 实际上是“重复 init”，必须先 deinit，
+        // 否则 vendor 会直接 abort（表现为反复倒挡后 360 卡死）。
+        if (g_real_svm_deinit != nullptr) {
+            flog("svm first hooked init mode=%d, deinit stale state", mode);
+            g_real_svm_deinit();
+        }
+    } else if (mode == g_svm_last_mode) {
+        // 同一模式重复 init：VHAL 状态刷新（车门/挡位）会反复触发。
+        // 之前每次都 deinit+init，反复倒挡时等于反复拆装 AVM 管线，
+        // 原生 360 很容易卡死。同模式直接幂等返回，保留现有管线。
+        flog("svm re-init n=%d mode=%d same, skip", n, mode);
+        return 0;
+    } else if (g_real_svm_deinit != nullptr) {
+        // 模式真正变化（如 avm <-> rvc）才按 vendor 约定先 deinit。
+        flog("svm re-init n=%d mode=%d->%d, deinit first",
+             n, g_svm_last_mode, mode);
         g_real_svm_deinit();
     }
+    g_svm_last_mode = mode;
     return g_real_svm_init(mode);
 }
 
 static void install_svm_deinit_hook() {
     if (g_svm_hook_installed) return;
-    g_svm_hook_installed = true;
+    // 失败重试要限流：这里跑在引擎帧线程上，pointer scan 不能每帧做。
+    static int64_t last_try_ms = 0;
+    int64_t now = now_ms();
+    if (last_try_ms != 0 && now - last_try_ms < 2000) return;
+    last_try_ms = now;
+
     void* pInit = dlsym(RTLD_DEFAULT, "svm_3rdparty_init");
     void* pDeinit = dlsym(RTLD_DEFAULT, "svm_3rdparty_deinit");
     if (pInit == nullptr || pDeinit == nullptr) {
-        flog("svm hook dlsym failed init=%p deinit=%p", pInit, pDeinit);
+        // 库可能还没加载完；不要锁死 installed，2 秒后再试。
+        static int miss_logs = 0;
+        if (miss_logs++ < 3) {
+            flog("svm hook dlsym pending init=%p deinit=%p", pInit, pDeinit);
+        }
         return;
     }
     g_real_svm_init = (int (*)(int))pInit;
     g_real_svm_deinit = (void (*)(void))pDeinit;
-    int hits = patch_lib_got_slots("libvc_avm.so", pInit,
-                                   (const void*)&svm3p_init_shim,
-                                   "svm-init");
+
+    // 调用方可能不只在 libvc_avm.so：把 AVM/SurroundView/引擎自身
+    // 所有指向 svm_3rdparty_init 的 GOT 槽都换掉，避免漏掉某个入口
+    // 在倒挡时再次触发 vendor 的重复 init abort。
+    const char* libs[] = {
+        "libvc_avm.so",
+        "libSurroundView",
+        "libavm",
+        "evsengine",
+    };
+    int hits = 0;
+    for (const char* lib : libs) {
+        hits += patch_lib_got_slots(lib, pInit,
+                                    (const void*)&svm3p_init_shim,
+                                    "svm-init");
+    }
+    if (hits == 0) {
+        static int retry_logs = 0;
+        if (retry_logs++ < 3) flog("svm hook no caller slot yet");
+        return;
+    }
+    g_svm_hook_installed = true;
     LOGI("svm init hook installed hits=%d", hits);
     flog("svm hook installed hits=%d", hits);
 }
@@ -885,5 +1013,9 @@ __attribute__((constructor)) static void init_hook() {
     pthread_t sender;
     if (pthread_create(&sender, nullptr, queue_sender_thread, nullptr) == 0) {
         pthread_detach(sender);
+    }
+    pthread_t capture;
+    if (pthread_create(&capture, nullptr, capture_thread, nullptr) == 0) {
+        pthread_detach(capture);
     }
 }
