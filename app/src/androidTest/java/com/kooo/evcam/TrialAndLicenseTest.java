@@ -85,34 +85,67 @@ public class TrialAndLicenseTest {
     }
 
     @Test
-    public void legacyMasterCodesOnlyWorkWhenAlreadyActivated() {
+    public void fixedAndLegacyCodesRejected() {
         Context c = context();
         SharedPreferences license = c.getSharedPreferences("license", Context.MODE_PRIVATE);
         license.edit().clear().commit();
 
-        // 新安装：旧通用码不能再激活。
-        assertFalse(LicenseManager.activate(c, "687465").ok);
+        // 2026-11-28 决策：固定通用码与旧 6 位码已全部移除，任何安装上都必须拒绝。
+        assertFalse(LicenseManager.activate(c, "132978465").ok);
         assertFalse(LicenseManager.activate(c, "687465687").ok);
+        assertFalse(LicenseManager.activate(c, "687465").ok);
         assertFalse(LicenseManager.isActivated(c));
 
-        // 已经用旧码激活过的设备：本地保存的旧码继续有效。
+        // 历史上用旧 6 位码激活过的设备：升级后 6 位码校验已删除，不再被认可。
         license.edit().putString("short_license", "687465").commit();
-        assertTrue(LicenseManager.isActivated(c));
-        license.edit().putString("short_license", "687465687").commit();
-        assertTrue(LicenseManager.isActivated(c));
+        assertFalse(LicenseManager.isActivated(c));
 
         license.edit().clear().commit();
     }
 
     @Test
-    public void nineDigitMasterActivates() {
+    public void generatedNineDigitCodeActivates() throws Exception {
         Context c = context();
         c.getSharedPreferences("license", Context.MODE_PRIVATE).edit().clear().commit();
-        LicenseManager.Result r = LicenseManager.activate(c, "132978465");
+
+        // 复刻 tools/license/keygen.py 的算法：按当前安装码生成 9 位注册码后应能激活。
+        String installCode = LicenseManager.getInstallCode(c);
+        String expected = computeShortCodeForKeygen(installCode);
+        LicenseManager.Result r = LicenseManager.activate(c, expected);
         assertTrue(r.message, r.ok);
         assertTrue(LicenseManager.isActivated(c));
         assertTrue(LicenseManager.describeLicense(c).contains("9 位注册码"));
+
         c.getSharedPreferences("license", Context.MODE_PRIVATE).edit().clear().commit();
+    }
+
+    /** 复刻 keygen.py：9 位注册码 = HMAC-SHA256(secret, "evcam-short-v1|安装码") 前 4 字节 % 1e9。 */
+    private static String computeShortCodeForKeygen(String installCode) throws Exception {
+        StringBuilder normalizedBuilder = new StringBuilder();
+        for (char ch : installCode.toCharArray()) {
+            if (ch >= '0' && ch <= '9') normalizedBuilder.append(ch);
+        }
+        javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec(
+                hexToBytes("6f652a6e6ee35a4f447607e9be093e56dda2c06349943a44af00a0b537aef4a9"),
+                "HmacSHA256"));
+        byte[] out = mac.doFinal(("evcam-short-v1|" + normalizedBuilder)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        long v = ((long) (out[0] & 0xff) << 24)
+                | ((long) (out[1] & 0xff) << 16)
+                | ((long) (out[2] & 0xff) << 8)
+                | (long) (out[3] & 0xff);
+        return String.format(java.util.Locale.US, "%09d", v % 1_000_000_000L);
+    }
+
+    private static byte[] hexToBytes(String hex) {
+        int len = hex.length();
+        byte[] out = new byte[len / 2];
+        for (int i = 0; i < len; i += 2) {
+            out[i / 2] = (byte) ((Character.digit(hex.charAt(i), 16) << 4)
+                    | Character.digit(hex.charAt(i + 1), 16));
+        }
+        return out;
     }
 
     @Test
