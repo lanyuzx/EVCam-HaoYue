@@ -65,6 +65,7 @@ public class PlaybackFragmentNew extends Fragment {
     private TextView currentDatetime;
     private View noSelectionHint;
     private Button btnMenu, btnRefresh, btnMultiSelect, btnHome;
+    private Button btnQrView;
     private Button btnSelectAll, btnDeleteSelected, btnCancelSelect, btnShareSelected;
     private TextView selectedCount;
     private View toolbar, multiSelectToolbar;
@@ -117,6 +118,7 @@ public class PlaybackFragmentNew extends Fragment {
         btnMenu = view.findViewById(R.id.btn_menu);
         btnRefresh = view.findViewById(R.id.btn_refresh);
         btnMultiSelect = view.findViewById(R.id.btn_multi_select);
+        btnQrView = view.findViewById(R.id.btn_qr_view);
         btnHome = view.findViewById(R.id.btn_home);
         currentDatetime = view.findViewById(R.id.current_datetime);
 
@@ -287,6 +289,22 @@ public class PlaybackFragmentNew extends Fragment {
         btnCancelSelect.setOnClickListener(v -> exitMultiSelectMode());
         btnDeleteSelected.setOnClickListener(v -> deleteSelected());
         btnShareSelected.setOnClickListener(v -> shareSelected());
+
+        // 扫码看回放：手机在同一 WiFi 下扫码即可浏览全部视频与照片
+        View qrViewButton = btnQrView;
+        if (qrViewButton != null) {
+            qrViewButton.setOnClickListener(v -> {
+                android.app.Activity activity = getActivity();
+                if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+                try {
+                    new com.kooo.evcam.transfer.QrLinkDialog(activity, "/videos", "扫码看回放",
+                            "手机需与车机连接同一 WiFi").show();
+                } catch (Exception e) {
+                    Log.e(TAG, "打开扫码看回放失败", e);
+                    Toast.makeText(getContext(), "无法打开扫码观看: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
+        }
 
         // 列表项点击
         adapter.setOnItemClickListener((group, position) -> {
