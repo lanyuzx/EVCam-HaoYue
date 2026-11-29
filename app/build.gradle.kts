@@ -35,7 +35,7 @@ android {
         applicationId = "com.kooo.evcam"
         minSdk = 28
         targetSdk = 36
-        versionCode = 148
+        versionCode = 149
         versionName = "1.7.3"
 
 

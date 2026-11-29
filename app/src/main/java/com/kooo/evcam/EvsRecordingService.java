@@ -182,6 +182,7 @@ public class EvsRecordingService extends Service {
             // 只有“已确认”的 AVM 才避让；单纯 VIDEO_REQUEST_AVM=1 不会触发，
             // 避免属性常驻 1 的车辆被误判成永久暂停、界面空白。
             final boolean hookMode = AppConfig.isAvmHookDevice();
+            AppLog.i(TAG, "采集启动: " + CaptureProbe.buildQuickLine(this));
             boolean avmAtStart = false;
             if (!hookMode) {
                 try {
@@ -413,12 +414,24 @@ public class EvsRecordingService extends Service {
         }, "EvsAvmResume").start();
     }
 
+    /** 距离最近一帧的时间；从未出帧返回 Long.MAX_VALUE。 */
+    private long lastFrameAgeMs() {
+        long last = getEvsLastFrameUptime();
+        if (last <= 0) return Long.MAX_VALUE;
+        return SystemClock.uptimeMillis() - last;
+    }
+
     private void checkHealth() {
         try {
             // 首轮 ensure() 可能还在执行（本地 ADB 最坏 20 多秒），先别抢着重启。
             if (!initialStartDone || avmPaused || avmResuming) return;
             if (AppConfig.isAvmHookDevice()) {
                 // hook 进程由外部维护，App 不重启；EvsRawClient 会自己重连。
+                // 但要把“为什么没出流”的证据留下来：每分钟一条探测摘要。
+                if (!EvsRecordingService.isEvsConnected()
+                        || lastFrameAgeMs() > 3000) {
+                    CaptureProbe.periodic(this, "hook-health", null);
+                }
                 return;
             }
             EvsRawClient c = client;

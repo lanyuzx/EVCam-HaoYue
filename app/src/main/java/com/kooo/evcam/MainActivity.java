@@ -119,10 +119,20 @@ public class MainActivity extends AppCompatActivity {
     private final Runnable evsKeepAliveRunnable = new Runnable() {
         @Override public void run() {
             if (evsPreviewSubscribed) {
-                long since = android.os.SystemClock.uptimeMillis()
-                        - EvsRecordingService.getEvsLastFrameUptime();
+                long lastFrame = EvsRecordingService.getEvsLastFrameUptime();
+                long since = lastFrame > 0
+                        ? android.os.SystemClock.uptimeMillis() - lastFrame : -1;
+                boolean streaming = EvsRecordingService.isEvsConnected()
+                        && since >= 0 && since <= 3000;
                 if (EvsRecordingService.isEvsConnected() && since > 3000) {
                     AppLog.w(TAG, "EVS no frame for " + since + "ms");
+                }
+                if (!streaming) {
+                    // 未出流时每 15 秒刷新一次探测摘要，让状态条和日志能看出
+                    // 是 root/模块/socket/进程/帧哪一段卡住。
+                    CaptureProbe.getQuickLine(MainActivity.this);
+                    CaptureProbe.periodic(MainActivity.this, "no-frame",
+                            since < 0 ? "no-frame-yet" : ("since=" + since + "ms"));
                 }
                 updateEvsStatus();
                 // 同步录制按钮状态（通知栏停止录制时也能反映到界面）
@@ -1229,11 +1239,27 @@ public class MainActivity extends AppCompatActivity {
         return text.length() > 160 ? text.substring(0, 160) + "…" : text;
     }
 
+    /** 打开“扫码导出日志”弹框，同时刷新一份完整探测报告。 */
+    private void showProbeQrDialog(String reason) {
+        try {
+            CaptureProbe.logAndSave(this, reason, null, true);
+            new com.kooo.evcam.transfer.QrLinkDialog(this, "/logs",
+                    "扫码导出日志",
+                    "手机扫码后可下载日志和诊断报告，发给作者排查").show();
+        } catch (Throwable t) {
+            AppLog.w(TAG, "show probe qr failed: " + t.getMessage());
+        }
+    }
+
     /** EVS 启动失败时显示可操作的引导，并生成 /sdcard/evcam_setup.sh。 */
     private void showEvsSetupDialog(String reason) {
-        if (AppConfig.isAvmHookDevice()) {
-            if (evsSetupDialogShown) return;
+        if (evsSetupDialogShown) return;
+        // 车型键值没命中、但确实存在 AVM hook（模块已装或 @evcam_avm 在监听）时，
+        // 按 23 款处理，避免误弹 EVS daemon 的教程（车友反馈最多的问题）。
+        if (AppConfig.isAvmHookDevice() || CaptureProbe.hasAvmHookSignal(this)) {
             evsSetupDialogShown = true;
+            // 失败现场完整取证（root/magisk/模块/进程/socket/帧），供远程排查。
+            CaptureProbe.logAndSave(this, "avm-fail", reason, true);
             runOnUiThread(() -> {
                 try {
                     String reasonText = reason == null || reason.isEmpty()
@@ -1243,11 +1269,12 @@ public class MainActivity extends AppCompatActivity {
                             .setMessage("23 款车机没有 EVS，四路画面依赖内置的 AVM 采集模块。\n\n"
                                     + reasonText
                                     + "首次使用请点“安装 / 修复模块”，授予 root 权限后重启一次车机。\n"
-                                    + "如果模块已安装但仍未出流，先点“重启车机”；仍然失败可重新安装模块。")
+                                    + "如果模块已安装但仍未出流，请重启车机后再试；"
+                                    + "仍失败请点“扫码导出日志”，把生成的文件发给作者。")
                             .setPositiveButton("安装 / 修复模块",
                                     (d, w) -> startAvmHookInstall())
-                            .setNeutralButton("重启车机",
-                                    (d, w) -> confirmRebootForAvmHook())
+                            .setNeutralButton("扫码导出日志",
+                                    (d, w) -> showProbeQrDialog("avm-fail"))
                             .setNegativeButton("关闭", null)
                             .show();
                 } catch (Throwable t) {
@@ -1256,8 +1283,8 @@ public class MainActivity extends AppCompatActivity {
             });
             return;
         }
-        if (evsSetupDialogShown) return;
         evsSetupDialogShown = true;
+        CaptureProbe.logAndSave(this, "evs-fail", reason, true);
         runOnUiThread(() -> {
             try {
                 java.io.File script = EvsSetupHelper.writeSetupScript(this);
@@ -1281,12 +1308,12 @@ public class MainActivity extends AppCompatActivity {
                         + "执行后重启车机，再打开 EVCam。\n\n"
                         + "如果已经是平台版仍然失败：\n"
                         + "1. 确认车型是 VX11 / 豪越 L；\n"
-                        + "2. 把失败原因和日志发给作者。";
+                        + "2. 点“扫码导出日志”，把诊断文件发给作者。";
                 new android.app.AlertDialog.Builder(this)
                         .setTitle("EVCam EVS 启动失败")
                         .setMessage(msg)
-                        .setPositiveButton("复制命令",
-                                (d, w) -> EvsSetupHelper.copyCommand(this, cmd))
+                        .setPositiveButton("扫码导出日志",
+                                (d, w) -> showProbeQrDialog("evs-fail"))
                         .setNeutralButton("重试", (d, w) -> {
                             evsSetupDialogShown = false;
                             new Thread(() -> {
@@ -1319,6 +1346,7 @@ public class MainActivity extends AppCompatActivity {
 
     /** 23 款首次启动：引导安装内置的 AVM 采集模块。 */
     private void showAvmHookInstallDialog() {
+        CaptureProbe.logAndSave(this, "avm-install-prompt", null, false);
         runOnUiThread(() -> {
             try {
                 if (EvsCaptureStarter.isSocketAvailable()) return;
@@ -1534,9 +1562,15 @@ public class MainActivity extends AppCompatActivity {
                     || recordingLayout.getVisibility() == View.VISIBLE);
             evsErrorView.setVisibility(showError ? View.VISIBLE : View.GONE);
             if (showError) {
+                String probe = CaptureProbe.getQuickLine(MainActivity.this);
+                // 状态条只显示关键标记，机型键值放在 /logs 页面/诊断包里。
+                int probeStart = probe.indexOf(" root=");
+                if (probeStart > 0) probe = probe.substring(probeStart + 1);
                 evsErrorView.setText(AppConfig.isAvmHookDevice()
                         ? status + "\n\n点这里安装 / 检查 AVM 采集模块"
-                        : status + "\n\n点这里查看原因 / 授权方法");
+                        + (probe.isEmpty() ? "" : "\n" + probe)
+                        : status + "\n\n点这里查看原因 / 授权方法"
+                        + (probe.isEmpty() ? "" : "\n" + probe));
             }
         }
     }
@@ -3149,6 +3183,8 @@ public class MainActivity extends AppCompatActivity {
             final android.content.Context ctx = getApplicationContext();
             new Thread(() -> {
                 try {
+                    // 采集链路探测：车型识别、root/模块、socket、帧状态（轻量，不请求 root）
+                    CaptureProbe.logAndSave(ctx, "startup", null, false);
                     String report = com.kooo.evcam.CameraDiagnostics.buildReport(ctx);
                     com.kooo.evcam.CameraDiagnostics.saveReport(ctx, report);
                 } catch (Exception e) {

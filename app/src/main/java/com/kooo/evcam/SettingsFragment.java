@@ -223,13 +223,23 @@ public class SettingsFragment extends Fragment {
             }
         });
 
+        // 日志与反馈入口：默认可见，普通车主也能一键扫码导出诊断包
+        View feedbackRow = view.findViewById(R.id.layout_feedback_logs);
+        if (feedbackRow != null) {
+            feedbackRow.setOnClickListener(v -> openFeedbackLogsQr());
+        }
+        Button feedbackButton = view.findViewById(R.id.btn_feedback_logs);
+        if (feedbackButton != null) {
+            feedbackButton.setOnClickListener(v -> openFeedbackLogsQr());
+        }
+
         // 设置扫码看日志按钮监听器
         Button qrLogsButton = view.findViewById(R.id.btn_qr_logs);
         if (qrLogsButton != null) {
             qrLogsButton.setOnClickListener(v -> {
                 if (getActivity() != null && !getActivity().isFinishing()) {
-                    new com.kooo.evcam.transfer.QrLinkDialog(getActivity(), "/logs", "扫码看日志",
-                            "手机需与车机连接同一 WiFi").show();
+                    new com.kooo.evcam.transfer.QrLinkDialog(getActivity(), "/logs", "扫码反馈日志",
+                            "手机连接车机同一 WiFi 后扫码，可查看/下载日志和诊断包，发给作者").show();
                 }
             });
         }
@@ -1779,6 +1789,17 @@ public class SettingsFragment extends Fragment {
         }
     }
     
+    /** 扫码反馈日志：打开 /logs 二维码，同时刷新一份探测报告。 */
+    private void openFeedbackLogsQr() {
+        if (getActivity() == null || getActivity().isFinishing()) return;
+        try {
+            com.kooo.evcam.CaptureProbe.logAndSave(getActivity(), "feedback", null, true);
+        } catch (Throwable ignored) {
+        }
+        new com.kooo.evcam.transfer.QrLinkDialog(getActivity(), "/logs", "扫码反馈日志",
+                "手机连接车机同一 WiFi 后扫码，可下载日志和诊断包，发给作者排查").show();
+    }
+
     /**
      * 更新日志按钮区域的可见性（仅 Debug 开启时显示）
      */

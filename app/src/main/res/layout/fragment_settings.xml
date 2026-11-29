@@ -108,6 +108,51 @@
                     android:textColor="@color/button_text" />
             </LinearLayout>
 
+            <!-- 日志与反馈入口（默认可见，车主可直接扫码导出日志） -->
+            <LinearLayout
+                android:id="@+id/layout_feedback_logs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:padding="16dp"
+                android:background="@color/card_background"
+                android:layout_marginBottom="16dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="日志与反馈"
+                        android:textColor="@color/text_primary"
+                        android:textSize="20sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="没有画面 / 启动失败时，扫码导出日志与诊断包发给作者"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="14sp"
+                        android:layout_marginTop="4dp" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btn_feedback_logs"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="扫码 →"
+                    android:textSize="16sp"
+                    android:minHeight="48dp"
+                    android:backgroundTint="#2196F3"
+                    android:textColor="@color/button_text" />
+            </LinearLayout>
+
             <!-- 使用提示入口 -->
             <LinearLayout
                 android:id="@+id/layout_usage_guide"

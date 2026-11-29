@@ -5,11 +5,15 @@ import android.net.wifi.WifiManager;
 import android.os.Environment;
 
 import com.kooo.evcam.AppLog;
+import com.kooo.evcam.CaptureProbe;
 import com.kooo.evcam.StorageHelper;
 
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
@@ -126,6 +130,10 @@ public class FileTransferServer extends NanoHTTPD {
             }
             if ("/api/logs".equals(uri)) {
                 return serveLogsJson();
+            }
+            // 一键下载诊断包（日志 + 探测报告 + 设备信息），发给作者
+            if ("/logs.zip".equals(uri) || "/api/logs.zip".equals(uri)) {
+                return serveLogsZip();
             }
 
             // API: 获取文件列表 JSON
@@ -1008,6 +1016,11 @@ public class FileTransferServer extends NanoHTTPD {
         html.append(".btn-play{background:#4CAF50;}\n");
         html.append(".btn-dl{background:#007aff;}\n");
         html.append(".empty{padding:60px 20px;text-align:center;color:#999;font-size:14px;}\n");
+        html.append(".summary{background:#fff;border-radius:10px;padding:12px;margin-bottom:8px;box-shadow:0 1px 2px rgba(0,0,0,.04);}\n");
+        html.append(".summary .t{font-size:14px;font-weight:600;margin-bottom:6px;}\n");
+        html.append(".summary .s{font-size:12px;color:#555;line-height:1.6;word-break:break-all;}\n");
+        html.append(".summary .hint{font-size:12px;color:#999;margin-top:8px;}\n");
+        html.append(".bigbtn{display:block;width:100%;border:none;border-radius:10px;background:#007aff;color:#fff;font-size:15px;padding:12px;margin-top:10px;cursor:pointer;}\n");
         html.append(".overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.92);z-index:100;overflow:auto;}\n");
         html.append(".overlay .close{position:fixed;top:14px;right:14px;color:#fff;font-size:26px;padding:8px 12px;cursor:pointer;z-index:101;}\n");
         html.append(".overlay .media-wrap{padding:52px 6px 20px;}\n");
@@ -1100,12 +1113,14 @@ public class FileTransferServer extends NanoHTTPD {
         }
 
         ArrayList<File> logFiles = new ArrayList<>();
-        // 会话日志（应用私有目录，由本服务器代为提供）
+        // 会话日志 + 探测报告（应用私有目录，由本服务器代为提供）
         File sessionDir = AppLog.getLogSessionDir(context);
-        File current = new File(sessionDir, "current_session.log");
-        File previous = new File(sessionDir, "previous_session.log");
-        if (current.exists() && current.length() > 0) logFiles.add(current);
-        if (previous.exists() && previous.length() > 0) logFiles.add(previous);
+        File[] sessionFiles = sessionDir.listFiles();
+        if (sessionFiles != null) {
+            for (File f : sessionFiles) {
+                if (f.isFile() && f.length() > 0) logFiles.add(f);
+            }
+        }
         // 历史导出的日志（Download/EVCam_Log）
         File exportDir = StorageHelper.getLogDir(context, false);
         File[] exports = (exportDir.exists() && exportDir.isDirectory()) ? exportDir.listFiles() : null;
@@ -1133,6 +1148,8 @@ public class FileTransferServer extends NanoHTTPD {
                 label = "本次运行日志";
             } else if (f.getName().equals("previous_session.log")) {
                 label = "上次运行日志";
+            } else if (f.getName().startsWith("capture_probe_")) {
+                label = "探测报告 " + f.getName().substring("capture_probe_".length());
             } else {
                 label = f.getName();
             }
@@ -1144,10 +1161,140 @@ public class FileTransferServer extends NanoHTTPD {
             items.append("}");
             count++;
         }
-        String result = "{\"success\":true,\"logs\":[" + items + "]}";
+        String summary;
+        try {
+            summary = CaptureProbe.buildQuickLine(context);
+        } catch (Throwable t) {
+            summary = "探测摘要失败: " + t;
+        }
+        String result = "{\"success\":true,\"summary\":\"" + escapeJson(summary)
+                + "\",\"logs\":[" + items + "]}";
         Response response = newFixedLengthResponse(Response.Status.OK, "application/json; charset=UTF-8", result);
         addCorsHeaders(response);
         return response;
+    }
+
+    /**
+     * 一键打包诊断包：本次/上次日志 + 所有探测报告 + 最新一份完整探测 + 设备信息。
+     * 手机扫码后点“下载诊断包”，把 zip 发给作者即可完成反馈。
+     */
+    private Response serveLogsZip() {
+        File zipFile = new File(context.getCacheDir(), "evcam_diagnostics.zip");
+        try {
+            AppLog.saveToPersistentLog(context);
+        } catch (Throwable ignored) {
+        }
+        try (ZipOutputStream zos = new ZipOutputStream(
+                new java.io.FileOutputStream(zipFile))) {
+            File sessionDir = AppLog.getLogSessionDir(context);
+
+            // 1) 现场完整探测报告（含 root/magisk/模块/socket/帧）
+            String report;
+            try {
+                report = CaptureProbe.buildReport(context, "manual-export", null, true);
+            } catch (Throwable t) {
+                report = "生成探测报告失败: " + t;
+            }
+            putZipEntry(zos, "probe_report.txt", report);
+            putZipEntry(zos, "device_info.txt", CaptureProbe.buildQuickLine(context));
+
+            // 2) 会话日志 + 历史探测报告
+            File[] files = sessionDir.listFiles();
+            if (files != null) {
+                for (File f : files) {
+                    if (!f.isFile() || f.length() <= 0) continue;
+                    String name = f.getName();
+                    if (name.equals("current_session.log") || name.equals("previous_session.log")
+                            || name.startsWith("capture_probe_")) {
+                        putZipEntry(zos, name, readText(f, 3 * 1024 * 1024));
+                    }
+                }
+            }
+
+            // 3) 摄像头诊断报告（CameraDiagnostics 落盘在 files/diagnostics 或外部目录）
+            File diagDir = new File(context.getFilesDir(), "diagnostics");
+            File externalDiag = context.getExternalFilesDir("diagnostics");
+            appendLatestDiagnostics(zos, diagDir);
+            appendLatestDiagnostics(zos, externalDiag);
+
+            // 4) 反馈说明
+            putZipEntry(zos, "readme.txt",
+                    "EVCam 诊断包\n"
+                            + "1. 请把本 zip 直接发给作者（机哥微信）。\n"
+                            + "2. 说明车型年份、安装的是普通版还是平台版、是否已安装 AVM 采集模块。\n"
+                            + "3. 说明现象：黑屏 / 只有部分机位 / 过一会断开 / 提示 EVS 启动失败等。\n");
+        } catch (Throwable t) {
+            AppLog.e(TAG, "打包诊断包失败", t);
+            Response response = newFixedLengthResponse(Response.Status.INTERNAL_ERROR,
+                    MIME_PLAINTEXT, "打包失败: " + t.getMessage());
+            addCorsHeaders(response);
+            return response;
+        }
+        try {
+            Response response = newFixedLengthResponse(Response.Status.OK,
+                    "application/zip", new FileInputStream(zipFile), zipFile.length());
+            response.addHeader("Content-Disposition",
+                    "attachment; filename=\"evcam_diagnostics.zip\"");
+            addCorsHeaders(response);
+            return response;
+        } catch (Throwable t) {
+            AppLog.e(TAG, "返回诊断包失败", t);
+            Response response = newFixedLengthResponse(Response.Status.INTERNAL_ERROR,
+                    MIME_PLAINTEXT, "读取诊断包失败: " + t.getMessage());
+            addCorsHeaders(response);
+            return response;
+        }
+    }
+
+    private void appendLatestDiagnostics(ZipOutputStream zos, File dir) {
+        try {
+            if (dir == null || !dir.isDirectory()) return;
+            File[] list = dir.listFiles();
+            if (list == null) return;
+            File latest = null;
+            for (File f : list) {
+                if (f.isFile() && f.getName().startsWith("camera_diag_")
+                        && (latest == null || f.lastModified() > latest.lastModified())) {
+                    latest = f;
+                }
+            }
+            if (latest != null) {
+                putZipEntry(zos, latest.getName(),
+                        readText(latest, 2 * 1024 * 1024));
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void putZipEntry(ZipOutputStream zos, String name, String content) throws IOException {
+        if (content == null) content = "";
+        ZipEntry entry = new ZipEntry(name);
+        zos.putNextEntry(entry);
+        byte[] bom = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+        zos.write(bom, 0, bom.length);
+        byte[] bytes = content.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        zos.write(bytes, 0, bytes.length);
+        zos.closeEntry();
+    }
+
+    /** 读取文本；超过 maxBytes 时保留末尾（日志更有价值的是最后部分）。 */
+    private String readText(File file, int maxBytes) {
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(file, "r")) {
+            long len = raf.length();
+            long start = len > maxBytes ? len - maxBytes : 0;
+            raf.seek(start);
+            byte[] buf = new byte[(int) (len - start)];
+            int off = 0;
+            while (off < buf.length) {
+                int n = raf.read(buf, off, buf.length - off);
+                if (n <= 0) break;
+                off += n;
+            }
+            String text = new String(buf, 0, off, java.nio.charset.StandardCharsets.UTF_8);
+            return start > 0 ? "（仅保留末尾 " + (maxBytes / 1024) + "KB）\n" + text : text;
+        } catch (Throwable t) {
+            return "(读取失败: " + t + ")";
+        }
     }
 
     private Response serveLogsPage() {
@@ -1171,6 +1318,11 @@ public class FileTransferServer extends NanoHTTPD {
         html.append(".btn-view{background:#4CAF50;}\n");
         html.append(".btn-dl{background:#007aff;}\n");
         html.append(".empty{padding:60px 20px;text-align:center;color:#999;font-size:14px;}\n");
+        html.append(".summary{background:#fff;border-radius:10px;padding:12px;margin-bottom:8px;box-shadow:0 1px 2px rgba(0,0,0,.04);}\n");
+        html.append(".summary .t{font-size:14px;font-weight:600;margin-bottom:6px;}\n");
+        html.append(".summary .s{font-size:12px;color:#555;line-height:1.6;word-break:break-all;}\n");
+        html.append(".summary .hint{font-size:12px;color:#999;margin-top:8px;}\n");
+        html.append(".bigbtn{display:block;width:100%;border:none;border-radius:10px;background:#007aff;color:#fff;font-size:15px;padding:12px;margin-top:10px;cursor:pointer;}\n");
         html.append(".overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:#111;z-index:100;overflow:auto;}\n");
         html.append(".overlay .top{position:sticky;top:0;background:#1a1a1a;padding:10px 12px;display:flex;gap:8px;align-items:center;z-index:2;}\n");
         html.append(".overlay .top input{flex:1;padding:8px 10px;border-radius:6px;border:none;font-size:14px;background:#333;color:#eee;}\n");
@@ -1178,8 +1330,15 @@ public class FileTransferServer extends NanoHTTPD {
         html.append(".overlay pre{color:#9cdcfe;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all;padding:12px;font-family:Menlo,Consolas,monospace;}\n");
         html.append(".overlay .hl{background:#613d00;color:#ffd666;border-radius:2px;}\n");
         html.append("</style>\n</head>\n<body>\n");
-        html.append("<div class='header'><h1>豪越L四眼卫士</h1></div>\n");
-        html.append("<div class='content' id='content'><div class='empty'>加载中...</div></div>\n");
+        html.append("<div class='header'><h1>豪越L四眼卫士 · 日志</h1></div>\n");
+        html.append("<div class='content'>");
+        html.append("<div class='summary' id='summary'><div class='t'>诊断摘要</div>");
+        html.append("<div class='s' id='summary-text'>加载中...</div>");
+        html.append("<div class='hint'>没有画面 / 提示启动失败时，先下载诊断包再发给作者。</div>");
+        html.append("<button class='bigbtn' onclick=\"location.href='/logs.zip'\">下载诊断包（日志 + 探测报告）</button>");
+        html.append("</div>");
+        html.append("<div id='content'><div class='empty'>加载中...</div></div>");
+        html.append("</div>\n");
         html.append("<div id='overlay-root'></div>\n");
         html.append("<script>\n");
         html.append("function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}\n");
@@ -1187,6 +1346,7 @@ public class FileTransferServer extends NanoHTTPD {
         html.append("x.onload=function(){\n");
         html.append("  if(x.status!==200){document.getElementById('content').innerHTML=\"<div class='empty'>加载失败</div>\";return;}\n");
         html.append("  var data=JSON.parse(x.responseText);\n");
+        html.append("  if(data.summary){document.getElementById('summary-text').textContent=data.summary;}\n");
         html.append("  var c=document.getElementById('content');\n");
         html.append("  if(!data.logs.length){c.innerHTML=\"<div class='empty'>暂无日志文件</div>\";return;}\n");
         html.append("  var html='';\n");

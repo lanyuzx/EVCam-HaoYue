@@ -95,8 +95,8 @@ public class LogcatViewerActivity extends Activity {
      */
     private void showQrLogDialog() {
         try {
-            new com.kooo.evcam.transfer.QrLinkDialog(this, "/logs", "扫码看日志",
-                    "手机需与车机连接同一 WiFi").show();
+            new com.kooo.evcam.transfer.QrLinkDialog(this, "/logs", "扫码反馈日志",
+                    "手机连接车机同一 WiFi 后扫码，可查看/下载日志和诊断包，发给作者").show();
         } catch (Exception e) {
             Toast.makeText(this, "无法打开扫码分享: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }

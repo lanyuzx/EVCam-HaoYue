@@ -650,11 +650,137 @@ public class AppConfig {
      * 23 款 VF11-A2 / IHU518G（Android 9，无 EVS）。
      * 该车机由 ecarx_avm 独占相机，EVCam 通过注入 AVM 的 LD_PRELOAD hook
      * 从 @evcam_avm 取四路帧；不需要也不应该再启动 evs_camera_daemon。
+     *
+     * <p>识别顺序（任一命中即视为 23 款）：</p>
+     * <ol>
+     *   <li>Build PRODUCT/DEVICE/MODEL/BOARD/HARDWARE 含 vf11/ihu518；</li>
+     *   <li>getprop 的 vendor/display 键含 vf11/ihu518（部分车机 Build.* 被裁剪）；</li>
+     *   <li>@evcam_avm socket 在监听且 @evcam_evs 不在（说明 AVM hook 模块已生效）。</li>
+     * </ol>
+     * 结果进程内缓存；模块安装后需重启车机/应用才会重新判定。
      */
+    private static volatile Boolean sAvmHookDeviceCache;
+    private static volatile String sGetpropCache;
+
     public static boolean isAvmHookDevice() {
+        Boolean cached = sAvmHookDeviceCache;
+        if (cached != null) return cached;
+
         String s = (android.os.Build.PRODUCT + "|" + android.os.Build.DEVICE
-                + "|" + android.os.Build.MODEL).toLowerCase(java.util.Locale.US);
-        return s.contains("vf11") || s.contains("ihu518");
+                + "|" + android.os.Build.MODEL + "|" + android.os.Build.BOARD
+                + "|" + android.os.Build.HARDWARE).toLowerCase(java.util.Locale.US);
+        boolean hit = s.contains("vf11") || s.contains("ihu518");
+        if (hit) {
+            AppLog.i(TAG, "23 款 AVM 车机识别命中: build-keys keys=" + s);
+            sAvmHookDeviceCache = true;
+            return true;
+        }
+
+        // 主线程严禁 getprop/socket 探测（进程启动 + 连接会卡住输入）。
+        // 先返回 false，后台补一次深度识别；重启应用后生效。
+        if (isMainThread()) {
+            scheduleDeepDetect();
+            return false;
+        }
+
+        String reason = "";
+        String props = getInterestingProps();
+        if (props.contains("vf11") || props.contains("ihu518")) {
+            hit = true;
+            reason = "getprop";
+        }
+        if (!hit && hasOnlyAvmSocket()) {
+            hit = true;
+            reason = "socket";
+        }
+        if (hit) {
+            AppLog.i(TAG, "23 款 AVM 车机识别命中: " + reason + " keys=" + s);
+        } else {
+            AppLog.d(TAG, "非 23 款 AVM 识别: keys=" + s);
+        }
+        sAvmHookDeviceCache = hit;
+        return hit;
+    }
+
+    private static boolean isMainThread() {
+        try {
+            return android.os.Looper.myLooper() == android.os.Looper.getMainLooper();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static void scheduleDeepDetect() {
+        if (sDeepDetectScheduled) return;
+        sDeepDetectScheduled = true;
+        new Thread(() -> {
+            try {
+                String s = (android.os.Build.PRODUCT + "|" + android.os.Build.DEVICE
+                        + "|" + android.os.Build.MODEL + "|" + android.os.Build.BOARD
+                        + "|" + android.os.Build.HARDWARE).toLowerCase(java.util.Locale.US);
+                String props = getInterestingProps();
+                boolean hit = props.contains("vf11") || props.contains("ihu518")
+                        || hasOnlyAvmSocket();
+                if (hit) {
+                    AppLog.w(TAG, "后台深度识别到 23 款 AVM: getprop/socket 命中 keys=" + s
+                            + "（重启应用后按 23 款运行）");
+                }
+            } catch (Throwable ignored) {
+            }
+        }, "AvmDetect").start();
+    }
+
+    private static volatile boolean sDeepDetectScheduled;
+
+    /** 读取一次 getprop，只保留可能携带车型的键，避免每次识别都起进程。 */
+    private static String getInterestingProps() {
+        String cached = sGetpropCache;
+        if (cached != null) return cached;
+        StringBuilder sb = new StringBuilder();
+        try {
+            Process p = new ProcessBuilder("getprop").redirectErrorStream(true).start();
+            try (java.io.BufferedReader br = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(p.getInputStream()))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    String lower = line.toLowerCase(java.util.Locale.US);
+                    if (lower.contains("ro.product") || lower.contains("ro.build.product")
+                            || lower.contains("ro.build.display")
+                            || lower.contains("ro.board") || lower.contains("ro.hardware")
+                            || lower.contains("ro.serialno")
+                            || lower.contains("persist.sys.car")) {
+                        sb.append(lower);
+                    }
+                }
+            }
+            if (!p.waitFor(1500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                p.destroy();
+            }
+        } catch (Throwable ignored) {
+        }
+        sGetpropCache = sb.toString();
+        return sGetpropCache;
+    }
+
+    /** @evcam_avm 在监听且 @evcam_evs 不在：AVM hook 已生效。 */
+    private static boolean hasOnlyAvmSocket() {
+        return socketAlive("evcam_avm") && !socketAlive("evcam_evs");
+    }
+
+    private static boolean socketAlive(String name) {
+        android.net.LocalSocket sock = new android.net.LocalSocket();
+        try {
+            sock.connect(new android.net.LocalSocketAddress(
+                    name, android.net.LocalSocketAddress.Namespace.ABSTRACT));
+            return true;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            try {
+                sock.close();
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     /** EVS 原始帧 socket：EVS 车机 @evcam_evs，23 款 AVM hook @evcam_avm。 */

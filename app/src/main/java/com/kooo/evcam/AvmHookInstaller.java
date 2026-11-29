@@ -41,8 +41,9 @@ public final class AvmHookInstaller {
     }
 
     /** 是否是 23 款（无 EVS、走 AVM hook）车机。 */
-    public static boolean isSupported() {
-        return AppConfig.isAvmHookDevice();
+    public static boolean isSupported(Context context) {
+        return AppConfig.isAvmHookDevice()
+                || (context != null && CaptureProbe.hasAvmHookSignal(context));
     }
 
     /**
@@ -72,7 +73,7 @@ public final class AvmHookInstaller {
      * 成功后需要重启车机，模块才会在开机时挂载。
      */
     public static Result install(Context context) {
-        if (!isSupported()) {
+        if (!isSupported(context)) {
             return new Result(false, "当前车型不是 23 款 VF11-A2 / IHU518G");
         }
 
