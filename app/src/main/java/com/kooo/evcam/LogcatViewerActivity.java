@@ -54,6 +54,7 @@ public class LogcatViewerActivity extends Activity {
         
         btnClear.setOnClickListener(v -> logTextView.setText(""));
         btnSave.setOnClickListener(v -> saveLogToFile());
+        findViewById(R.id.btn_qr_log).setOnClickListener(v -> showQrLogDialog());
         btnClose.setOnClickListener(v -> finish());
         
         startReadingLogs();
@@ -89,8 +90,19 @@ public class LogcatViewerActivity extends Activity {
         }
     }
 
-    private void startReadingLogs() {
-        isRunning = true;
+    /**
+     * 弹出扫码看日志对话框：手机在同一 WiFi 下扫码即可查看/导出日志
+     */
+    private void showQrLogDialog() {
+        try {
+            new com.kooo.evcam.transfer.QrLinkDialog(this, "/logs", "扫码看日志",
+                    "手机需与车机连接同一 WiFi").show();
+        } catch (Exception e) {
+            Toast.makeText(this, "无法打开扫码分享: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void startReadingLogs() {        isRunning = true;
         logThread = new Thread(() -> {
             Process process = null;
             BufferedReader reader = null;

@@ -256,8 +256,13 @@ public class MainActivity extends AppCompatActivity {
         public void run() {
             if (isFinishing() || isDestroyed()) return;
             if (!LicenseManager.isUsable(MainActivity.this)) {
-                AppLog.w(TAG, "试用/授权到期，退出主界面");
-                startActivity(new Intent(MainActivity.this, LicenseActivity.class));
+                AppLog.w(TAG, "试用/授权到期，停止录制并退出主界面");
+                EvsRecordingService.stop(MainActivity.this);
+                Intent expired = new Intent(MainActivity.this, LicenseActivity.class);
+                expired.putExtra(LicenseActivity.EXTRA_TRIAL_EXPIRED, true);
+                expired.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                startActivity(expired);
                 finish();
                 return;
             }
@@ -309,7 +314,12 @@ public class MainActivity extends AppCompatActivity {
         LicenseManager.ensureTrialStarted(this);
         if (!LicenseManager.isUsable(this)) {
             AppLog.w(TAG, "未激活且试用已结束，跳转授权激活页");
-            startActivity(new Intent(this, LicenseActivity.class));
+            EvsRecordingService.stop(this);
+            Intent expired = new Intent(this, LicenseActivity.class);
+            expired.putExtra(LicenseActivity.EXTRA_TRIAL_EXPIRED, true);
+            expired.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(expired);
             finish();
             return;
         }
@@ -5464,7 +5474,12 @@ public class MainActivity extends AppCompatActivity {
         // 试用到期后即使 Activity 还活着，也立刻退出主界面。
         if (!LicenseManager.isUsable(this)) {
             AppLog.w(TAG, "授权/试用已失效，退出主界面");
-            startActivity(new Intent(this, LicenseActivity.class));
+            EvsRecordingService.stop(this);
+            Intent expired = new Intent(this, LicenseActivity.class);
+            expired.putExtra(LicenseActivity.EXTRA_TRIAL_EXPIRED, true);
+            expired.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(expired);
             finish();
             return;
         }

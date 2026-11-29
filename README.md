@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/License-GPLv3-blue?style=flat-square" alt="License"/>
   </p>
 
-  [项目文档](docs/README.md) · [v153 更新说明](docs/更新文案_v153.md) · [安装教程](docs/ON_CAR_INSTALL_APP_MANAGER.md)
+  [项目文档](docs/README.md) · [v154 更新说明](docs/更新文案_v154.md) · [安装教程](docs/ON_CAR_INSTALL_APP_MANAGER.md)
 </div>
 
 ---
@@ -26,11 +26,11 @@
 > 视频存在延迟，可能卡顿、撕裂或中断，不能替代原厂后视镜、倒车影像或盲区监测。
 > 使用前请阅读 [免责声明](免责声明.md)。
 
-> **当前版本：v1.7.3 / versionCode 153 / `1.7.3-test-11280005`**（2026-11-28）
+> **当前版本：v1.7.3 / versionCode 154 / `1.7.3-test-11292029`**（2026-11-29）
 >
 > - `platform`：平台签名版，`sharedUserId=android.uid.shell`，装完即用（推荐）
 > - `standard`：普通签名版，首次安装后需要一次性本地 ADB 授权
-> - 首次启动自动开始 **24 小时试用**；试用结束必须输入与安装码匹配的授权码
+> - 首次启动自动开始 **1 天试用**；试用结束必须输入与安装码匹配的 **9 位注册码**
 > - 本分支只适配 **26 款 VX11-A5（Android 9）**；24/25 款 VX11_A3 请使用 24/25 分支，不要混装
 >
 > 工作区（APK、归档、原生采集端）说明见 [`../README.md`](../README.md)。
@@ -72,7 +72,7 @@ cam0 = front    cam1 = back    cam2 = left    cam3 = right
 |---|---|
 | 26 款 hook 取流 + 四路预览 | ✅ 实车通过 |
 | 四路分段录制 / 拍照 / 回放 | ✅ |
-| H.265/HEVC 默认压缩 | ✅ v152 |
+| 3 分钟分段 / AVC 录制 | ✅ v154 |
 | 反复倒挡 360 卡死优化 | ✅ v152（hook 去阻塞 + init 幂等 + 软暂停） |
 | 后台录制 / App 启动自恢复 | ✅ |
 | 看门狗断流重启 | ✅ 6 秒巡检 / 15 秒无帧 |
@@ -84,16 +84,17 @@ cam0 = front    cam1 = back    cam2 = left    cam3 = right
 | 功能 | 说明 |
 |---|---|
 | 四路 EVS 录制 | 前 / 后 / 左 / 右同步录制，1280×800，分段写入 MP4 |
-| H.265 压缩 | 默认 HEVC，清晰档约 2.2 Mbps/路，四路约 4GB/小时 |
-| H.264 兼容 | 无 HEVC 硬编、用户强制兼容或 HEVC 配置失败时自动回退 |
+| 3 分钟分段 | 默认分段 5 分钟 → 3 分钟，单文件更小，方便回放与转发 |
+| AVC 录制 | 主分支实测 HEVC 驱动发紫，v154 起固定 AVC，清晰档 4 Mbps/路 |
 | 四路拍照 | 一次保存 `front/back/left/right` 四张照片 |
-| 24 小时试用 | 首次启动自动开始；移除通用码，试用结束必须输入与安装码匹配的授权码 |
-| 循环覆盖 | 视频上限 5 / 10 / 15GB（默认 10GB），5 分钟分段，按整段清理最旧录像 |
+| 1 天试用 + 9 位注册码 | 首次启动自动开始；移除通用码/6 位码/长码，仅接受按安装码生成的 9 位注册码 |
+| 循环覆盖 | 视频上限 5 / 10 / 15GB（默认 10GB），3 分钟分段，按整段清理最旧录像 |
 | 后台录制 | 前台服务 + WakeLock，Activity 退后台继续录 |
 | 看门狗 | 客户端断流或 hook 退出自动重启，30 秒冷却 |
 | 360 / 倒车软暂停 | 倒挡期间 hook 停采、原生 360 独占管线，退出约 4 秒后恢复 |
 | 局域网预览 | MJPEG：`http://<车机IP>:<端口>/stream` |
-| 扫码互传 | 回放页选择视频/照片后生成二维码，手机浏览器直接下载 |
+| 扫码看日志 | 设置/诊断/日志页生成二维码，同一 WiFi 手机浏览、导出日志 |
+| 扫码看回放 | 回放页生成二维码，同一 WiFi 手机浏览、播放、下载视频和照片 |
 | 悬浮窗 / 息屏录制 | 录制状态悬浮按钮；熄屏自动录制、亮屏停止 |
 | 诊断与日志 | 摄像头诊断、原始四路测试、Logcat 查看、CPU/内存浮层 |
 | 补盲 / 超视 | VHAL 转向灯、车门信号触发浮层；画面依赖 Camera2，26 款需按实车确认 |
@@ -339,8 +340,8 @@ com.kooo.evcam.RemoteFeatures.ENABLED = false
 | 清理方式 | 按时间戳整段删除，保护最新段和正在写的段 |
 | 存储位置 | 内部存储 / U 盘 |
 | 画质档位 | 标准 / 清晰 / 证据（下个分段生效） |
-| 编码 | 默认 HEVC；无硬编或强制兼容时回退 H.264 |
-| 估算大小 | 清晰档 HEVC 约 4GB/小时；H.264 约 7.2GB/小时 |
+| 编码 | 固定 H.264/AVC；HEVC 因车机驱动发紫已禁用 |
+| 估算大小 | 清晰档 AVC 约 7.2GB/小时（3 分钟分段） |
 
 ### 软件设置
 
@@ -348,7 +349,7 @@ com.kooo.evcam.RemoteFeatures.ENABLED = false
 
 - 分段时长、存储位置、存储上限（5/10/15GB）
 - **EVS 录像画质**：标准 / 清晰 / 证据
-- **强制 H.264 编码**：默认关闭（优先 H.265/HEVC）
+- **强制 H.264 编码**：当前固定 AVC，开关仅保留兼容
 - 悬浮窗、时间角标
 - 开机自启、启动自动录制、息屏录制
 - 保活服务、防止休眠
@@ -375,7 +376,7 @@ v4l2 / MIPI CSI / MTK ISP
                       └─ EvsRecordingService
                            └─ EvsRecordingManager
                                 └─ 4 × EvsVideoRecorder
-                                     YUYV → NV12 → MediaCodec HEVC/H.264 → MP4
+                                     YUYV → NV12 → MediaCodec H.264 → MP4
 ```
 
 启动方式：
@@ -405,9 +406,9 @@ start evsapp
 | `EvsRawClient` | 连接 `@evcam_evs`，解析 40 字节头 + YUYV 帧 |
 | `EvsRecordingService` | 前台服务 + WakeLock + 看门狗 + 倒挡软暂停 |
 | `EvsRecordingManager` | 四路机位映射、分段切换、存储清理 |
-| `EvsVideoRecorder` | 单路 YUYV → NV12 → HEVC/H.264 → MP4 |
+| `EvsVideoRecorder` | 单路 YUYV → NV12 → H.264 → MP4 |
 | `AvmForegroundMonitor` | 检测 360/倒车前台状态 |
-| `LicenseManager` | 离线授权：安装码 + 6 位短码 / ECDSA 长码 |
+| `LicenseManager` / `TrialManager` | 1 天试用 + 9 位注册码（按安装码生成） |
 | `BlindSpotService` | 补盲浮层、转向灯/车门联动 |
 | `VhalSignalObserver` | VHAL gRPC 车辆信号 |
 | `StorageCleanupManager` | 整段清理、空间保护 |
@@ -524,18 +525,17 @@ adb logcat -d -s EvsHook EvsRecordingService EvsCaptureStarter
 
 ### 4. 录像文件太大
 
-v152 默认 H.265/HEVC「清晰」档约 **4GB/小时**（4 路合计）。
+v154 默认 AVC「清晰」档约 **7.2GB/小时**（4 路合计），3 分钟分段。
 如果仍然偏大：
 
 - 设置 → EVS 画质 → **标准**；
 - 或把存储上限设为 5GB；
-- 需要 PC 兼容时再打开「强制 H.264 编码」，空间会回到约 7.2GB/小时。
+- 当前固定 AVC，HEVC 因车机驱动发紫已禁用；可切到「标准」档降低码率。
 
-### 5. 日志显示 `HEVC segment failed, fallback to H.264`
+### 5. 为什么不是 H.265 了
 
-说明车机 HEVC 编码器不支持 ByteBuffer(NV12) 输入，或四路并发 HEVC 失败。
-App 会自动回退 H.264，录像不中断；后续分段继续用 H.264。
-需要强制省空间可尝试减少同时录制的路数，或等待后续 Surface 输入方案。
+主分支实车验证发现车机 HEVC 硬编码器帧间预测有驱动缺陷：I 帧正常，P/B 帧 UV 饱和导致整幅发紫，且帧率/GOP 不可控。
+v154 起固定 AVC，等待供应商驱动修复后再恢复 HEVC。
 
 ### 6. 录像 0 字节 / 录制失败
 
@@ -554,20 +554,22 @@ v136 起远程模块已停用，不是配置问题。需要恢复时把 `RemoteF
 
 ### 9. 试用 / 未激活 / 安装码变化
 
-- 首次启动自动开始 **24 小时试用**，试用期间不需要输入授权码；
-- 试用结束会跳转授权页，必须输入与安装码匹配的 6 位短码或长授权码；
+- 首次启动自动开始 **1 天试用**，试用期间不需要输入注册码；
+- 试用结束会跳转注册码页，必须输入与安装码匹配的 **9 位注册码**；
 - 清除应用数据不会重新获得一天试用：试用开始时间同时写在公共存储和 `/data/local/tmp`；
 - 卸载或清除应用数据会生成新的安装码，旧授权失效；覆盖安装不会失效；
-- v153 起已移除固定通用码 `687465`，不再存在“任何车都能用”的码。
+- v154 起已移除固定通用码、旧 6 位码和长授权码，不再存在“任何车都能用”的码。
 
 ## 🗺️ 路线图
 
 - [x] 26 款 VX11-A5 hook 取流
 - [x] 四路预览、录制、拍照、回放
 - [x] 倒挡软暂停与反复倒挡优化
-- [x] H.265/HEVC 默认压缩
-- [x] 24 小时试用与授权码收紧
+- [x] H.265 试制（v154 因驱动发紫回退 AVC）
+- [x] 1 天试用与 9 位注册码统一
 - [x] 新应用图标 / 启动图标
+- [x] 扫码看日志 / 扫码看回放
+- [x] 3 分钟分段与 AVC 录制
 - [x] 后台录制、看门狗、平台签名零命令安装
 - [ ] 24 小时长跑、温度与内存验证
 - [ ] hook 系统级开机自启（不依赖 App 启动）
@@ -581,8 +583,9 @@ v136 起远程模块已停用，不是配置问题。需要恢复时把 `RemoteF
 | 文档 | 内容 |
 |---|---|
 | [`docs/README.md`](docs/README.md) | 全部文档索引 |
-| [`docs/更新文案_v153.md`](docs/更新文案_v153.md) | v153：24 小时试用、移除通用码、新图标 |
-| [`docs/更新文案_v152.md`](docs/更新文案_v152.md) | v152：H.265 压缩 + 倒挡 360 优化 |
+| [`docs/更新文案_v154.md`](docs/更新文案_v154.md) | v154：3 分钟分段、9 位注册码、扫码看日志/回放、加微到期页 |
+| [`docs/更新文案_v153.md`](docs/更新文案_v153.md) | v153：24 小时试用、移除通用码、新图标（历史） |
+| [`docs/更新文案_v152.md`](docs/更新文案_v152.md) | v152：H.265 试制 + 倒挡 360 优化（H.265 已回退） |
 | [`docs/VX11A5_CAMERA_SUBSYSTEM.md`](docs/VX11A5_CAMERA_SUBSYSTEM.md) | **26 款主文档**：VX11-A5 摄像头子系统全景 |
 | [`docs/EVS_VX11A5_ANDROID9_NOTES.md`](docs/EVS_VX11A5_ANDROID9_NOTES.md) | Android 9 EVS 适配排查记录 |
 | [`docs/EVS_VX11A5_ENGINE_PROBE.md`](docs/EVS_VX11A5_ENGINE_PROBE.md) | `bdstar.render.engine` 探测与 hook 方案 |

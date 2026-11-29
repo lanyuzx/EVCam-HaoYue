@@ -156,7 +156,14 @@ public final class AppLog {
         }
         return logDir;
     }
-    
+
+    /**
+     * 获取会话日志所在目录（filesDir/logs），供扫码看日志等功能读取会话日志文件。
+     */
+    public static File getLogSessionDir(Context context) {
+        return getLogDirectory(context);
+    }
+
     /**
      * 保存当前日志到持久化文件
      * 建议在 Activity.onStop() 或 onDestroy() 中调用

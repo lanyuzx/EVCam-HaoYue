@@ -62,6 +62,7 @@ public class CameraDiagnosticsActivity extends Activity {
         probeButton.setOnClickListener(v -> confirmProbe());
         saveButton.setOnClickListener(v -> saveCurrentReport(true));
         shareButton.setOnClickListener(v -> shareCurrentReport());
+        findViewById(R.id.btn_diag_qr).setOnClickListener(v -> showQrLogDialog());
         closeButton.setOnClickListener(v -> finish());
 
         // 从桌面「摄像头诊断」图标直接进入时，包可能还没授予 CAMERA 权限。
@@ -185,8 +186,20 @@ public class CameraDiagnosticsActivity extends Activity {
         }
     }
 
-    private void shareCurrentReport() {
-        if (currentReport == null || currentReport.isEmpty()) {
+    /**
+     * 弹出扫码看日志对话框：先静默保存当前报告，确保手机端日志列表包含最新报告
+     */
+    private void showQrLogDialog() {
+        saveCurrentReport(false);
+        try {
+            new com.kooo.evcam.transfer.QrLinkDialog(this, "/logs", "扫码看日志",
+                    "手机需与车机连接同一 WiFi").show();
+        } catch (Exception e) {
+            Toast.makeText(this, "无法打开扫码分享: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void shareCurrentReport() {        if (currentReport == null || currentReport.isEmpty()) {
             Toast.makeText(this, "报告为空，请先扫描", Toast.LENGTH_SHORT).show();
             return;
         }

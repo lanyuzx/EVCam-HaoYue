@@ -6,7 +6,7 @@ This file provides guidance to Claude Code when working with code in this reposi
 
 EVCam is an Android dashcam app for the 2026 Geely Haoyue L (ECARX VX11-A5 / IHU631G, Android 9). The surround-view cameras are not exposed through Camera2, and the vendor EVS HAL is single-client, so the primary capture path is an `LD_PRELOAD` hook inside the native `evsengine` renderer: it mirrors the 5120x800 YUYV banner into four 1280x800 lanes over abstract socket `@evcam_evs`. Camera2 code is retained internally as a development fallback but is not used on Haoyue L. It supports four-lane segmented recording, photo capture, playback, blind-spot overlays, and an offline license. Licensed under GPL-3.0.
 
-Current release line: v1.7.3 / versionCode 153 (`standard` and `platform` product flavors).
+Current release line: v1.7.3 / versionCode 154 (`standard` and `platform` product flavors).
 
 ## Build Commands
 
@@ -61,7 +61,7 @@ Single-module Android project (`app/`). Package: `com.kooo.evcam`.
 | `recording/` | Recording controller shared by capture paths |
 | `service/` | Blind-spot, recording, and floating overlay services |
 | `stream/` | MJPEG / raw TCP / UDP frame streaming |
-| `transfer/` | HTTP file transfer server, QR code dialog |
+| `transfer/` | HTTP file transfer server, QR transfer / QR log / QR playback dialogs |
 | `panoramic/` | Panoramic / secondary-display engine |
 
 ### Core Classes (top-level package)
@@ -75,7 +75,7 @@ Single-module Android project (`app/`). Package: `com.kooo.evcam`.
 - **EvsCaptureStarter** — Copies/starts/restarts the `evs9_hook.so` injection via direct `su` or local ADB (`HOOK_MODE=true`)
 - **EvsRawClient** — Connects to `@evcam_evs`, parses 40-byte frames + YUYV
 - **EvsRecordingManager** — Maps `cam0..3` to `front/back/left/right`, segment rotation and cleanup
-- **EvsVideoRecorder** — YUYV → NV12 → MediaCodec HEVC/H.264 → MediaMuxer
+- **EvsVideoRecorder** — YUYV → NV12 → MediaCodec H.264 → MediaMuxer (HEVC disabled in v154)
 - **EvsRecordingService** — Foreground EVS recording service with watchdog and 360 soft-pause
 - **AvmForegroundMonitor** — Detects native 360/reverse foreground; triggers hook soft-pause
 - **BlindSpotService** — Blind-spot monitoring triggered by turn signals and doors
@@ -112,22 +112,34 @@ Single-module Android project (`app/`). Package: `com.kooo.evcam`.
 - Hook binary lives in `app/src/main/assets/evs_hook/evs9_hook.so`; source is
   `avm_probe/evs9_hook.cpp`. Bump `HOOK_VERSION` when replacing the `.so`.
 - EVS recording quality is `AppConfig.getEvsQuality()`: standard / clear / evidence.
-  `EvsVideoRecorder` prefers H.265/HEVC (about 55% of the H.264 bitrate), falls back to
-  H.264 if HEVC is unavailable or fails, and re-reads quality per segment. Video storage is
-  5/10/15 GB (default 10 GB), 5-minute segments.
+  `EvsVideoRecorder` uses H.264/AVC: the car HEVC encoder has a driver-level purple-frame
+  defect, so `HEVC_ENABLED=false`. It keeps encoder stall self-heal and re-reads quality per
+  segment. Video storage is 5/10/15 GB (default 10 GB); segments default to **3 minutes**.
 - Design/evolution details: `docs/VX11A5_CAMERA_SUBSYSTEM.md`,
   `docs/EVS_VX11A5_ANDROID9_NOTES.md`, `docs/EVS_VX11A5_ENGINE_PROBE.md`.
 
 ### License / Activation
 
-- `LicenseManager` is the single entry point: 24-hour trial on first launch, then a
-  6-digit short code or ECDSA long code bound to the 9-digit install code.
-- The old universal code (`687465`) was removed in v153. Do not reintroduce a
-  code that bypasses the install-code binding.
-- Trial markers are written to prefs, public storage and `/data/local/tmp`; keep this
-  behavior when refactoring. Clock rollback over 5 minutes ends the trial.
+- `TrialManager` owns the 1-day trial; `LicenseManager` owns the 9-digit registration code
+  generated from the 9-digit install code (`HMAC-SHA256(secret, "evcam-short-v1|install") % 1e9`).
+- Fixed universal codes, 6-digit short codes and ECDSA long codes were removed in v154.
+  Do not reintroduce a code that bypasses the install-code binding.
+- Trial markers are written to prefs, external media dirs, public storage and
+  `/data/local/tmp`; keep this behavior when refactoring. Clock rollback ends the trial.
+  v153 trial markers are migrated so upgrading does not grant a new day.
 - `MainActivity`, `EvsRecordingService`, `BootReceiver` and `CameraForegroundService`
   use `LicenseManager.isUsable()` (activated OR trial active), not `isActivated()`.
+- Trial expiry opens `LicenseActivity` with `EXTRA_TRIAL_EXPIRED`, showing the two
+  "机哥微信" QR images (`pay_wechat_jige1/2`).
+
+### QR Log / QR Playback
+
+- `FileTransferServer` serves `/logs` and `/api/logs` for session log browsing/download,
+  and `/videos` and `/api/videos` for video/photo playback and download.
+- `QrLinkDialog` starts the server and shows the WiFi URL as a QR code.
+- Entry points: Settings, Camera diagnostics, Logcat viewer (logs); video/photo playback
+  fragments (videos).
+- Keep both pages on the same port and require the phone and car to be on the same WiFi.
 
 ### Remote Control Architecture
 

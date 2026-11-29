@@ -73,16 +73,6 @@ public class SettingsFragment extends Fragment {
     
     private AppConfig appConfig;
     
-    // 悬浮窗相关
-    private SwitchMaterial floatingWindowSwitch;
-    private LinearLayout floatingWindowSettingsLayout;
-    private Spinner floatingWindowSizeSpinner;
-    private SeekBar floatingWindowAlphaSeekBar;
-    private TextView floatingWindowAlphaText;
-    private static final String[] FLOATING_SIZE_OPTIONS = {"超小", "特小", "小", "中", "大", "超大", "特大", "特特大", "PLUS大", "MAX大"};
-    private boolean isInitializingFloatingSize = false;
-    private int lastAppliedFloatingSize = -1;  // 记录上次应用的大小，避免重复触发
-    
     // 车型配置相关（当前版本固定豪越 L）
     
     // 录制模式配置相关
@@ -233,6 +223,17 @@ public class SettingsFragment extends Fragment {
             }
         });
 
+        // 设置扫码看日志按钮监听器
+        Button qrLogsButton = view.findViewById(R.id.btn_qr_logs);
+        if (qrLogsButton != null) {
+            qrLogsButton.setOnClickListener(v -> {
+                if (getActivity() != null && !getActivity().isFinishing()) {
+                    new com.kooo.evcam.transfer.QrLinkDialog(getActivity(), "/logs", "扫码看日志",
+                            "手机需与车机连接同一 WiFi").show();
+                }
+            });
+        }
+
         // 设置一键上传日志按钮监听器
         uploadLogsButton.setOnClickListener(v -> {
             if (getContext() != null && appConfig != null) {
@@ -250,9 +251,10 @@ public class SettingsFragment extends Fragment {
         // 初始化版本更新功能
         initVersionUpdate(view);
         
-        // 初始化使用提示入口
+        // 初始化使用提示入口（2026-11-29 起展示《风险与免责声明》）
         Button btnUsageGuide = view.findViewById(R.id.btn_usage_guide);
-        btnUsageGuide.setOnClickListener(v -> showUsageGuideDialog());
+        btnUsageGuide.setOnClickListener(v ->
+                new RiskDisclaimerDialogFragment().show(getChildFragmentManager(), "risk_disclaimer"));
 
         // 初始化权限设置入口
         Button btnPermissionSettings = view.findViewById(R.id.btn_permission_settings);
@@ -314,7 +316,7 @@ public class SettingsFragment extends Fragment {
         forceH264Switch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (getContext() != null && appConfig != null) {
                 appConfig.setForceH264Encoding(isChecked);
-                String message = isChecked ? "已切换为 H.264 兼容编码，下一段录制生效" : "已切换为 H.265/HEVC 编码，下一段录制生效";
+                String message = "当前固定 H.264/AVC，HEVC 因驱动缺陷暂时禁用";
                 Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show();
                 AppLog.d("SettingsFragment", message);
             }
@@ -496,8 +498,7 @@ public class SettingsFragment extends Fragment {
             }
         }
 
-        // 初始化悬浮窗设置
-        initFloatingWindowSettings(view);
+        initRecordingFloatingSettings(view);
 
         // 初始化录制悬浮按钮设置
         initRecordingFloatingSettings(view);
@@ -520,110 +521,9 @@ public class SettingsFragment extends Fragment {
         return view;
     }
     
-    /**
-     * 显示使用提示对话框
-     */
-    private void showUsageGuideDialog() {
-        if (getContext() == null) return;
+    
 
-        // 创建自定义对话框
-        android.app.Dialog dialog = new android.app.Dialog(getContext());
-        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-        dialog.setContentView(R.layout.dialog_first_launch_guide);
-        dialog.setCancelable(true);
-
-        // 设置对话框窗口属性
-        android.view.Window window = dialog.getWindow();
-        if (window != null) {
-            // 设置背景透明（让圆角生效）
-            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
-            // 设置对话框宽度
-            android.view.WindowManager.LayoutParams params = window.getAttributes();
-            params.width = (int) (getResources().getDisplayMetrics().widthPixels * 0.85);
-            window.setAttributes(params);
-        }
-
-        // 加载二维码图片
-        android.widget.ImageView ivQrcode = dialog.findViewById(R.id.iv_qrcode);
-        loadQrcodeImage(ivQrcode);
-
-        // 设置确认按钮点击事件
-        dialog.findViewById(R.id.btn_confirm).setOnClickListener(v -> dialog.dismiss());
-
-        dialog.show();
-    }
-
-    /**
-     * 加载打赏二维码图片（URL经过混淆处理）
-     */
-    private void loadQrcodeImage(android.widget.ImageView imageView) {
-        if (getActivity() == null || getContext() == null) return;
-        
-        // 根据屏幕密度动态设置二维码尺寸
-        // 低DPI大屏设备使用更大尺寸，高DPI设备使用适中尺寸
-        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-        float density = dm.density;
-        int screenWidthPx = dm.widthPixels;
-        
-        // 计算二维码尺寸（像素）
-        // density: mdpi=1.0, hdpi=1.5, xhdpi=2.0, xxhdpi=3.0, xxxhdpi=4.0
-        int qrcodeSizePx;
-        if (density <= 1.0f) {
-            // mdpi 或更低密度（大屏低DPI设备）：使用屏幕宽度的25%
-            qrcodeSizePx = (int) (screenWidthPx * 0.25f);
-        } else if (density <= 1.5f) {
-            // hdpi：使用屏幕宽度的22%
-            qrcodeSizePx = (int) (screenWidthPx * 0.22f);
-        } else if (density <= 2.0f) {
-            // xhdpi：使用屏幕宽度的20%
-            qrcodeSizePx = (int) (screenWidthPx * 0.20f);
-        } else {
-            // xxhdpi 及以上（高密度设备）：使用屏幕宽度的18%
-            qrcodeSizePx = (int) (screenWidthPx * 0.18f);
-        }
-        
-        // 设置ImageView尺寸
-        android.view.ViewGroup.LayoutParams params = imageView.getLayoutParams();
-        params.width = qrcodeSizePx;
-        params.height = qrcodeSizePx;
-        imageView.setLayoutParams(params);
-        
-        // URL混淆存储，防止被轻易修改
-        // 原始URL经过Base64编码后分段存储
-        final String[] p = {
-            "aHR0cHM6Ly9ldmNhbS5jaGF0d2Vi", // 第一段
-            "LmNsb3VkLzE3Njk0NzcxOTc4NTUu", // 第二段  
-            "anBn"                           // 第三段
-        };
-        
-        new Thread(() -> {
-            try {
-                // 组合并解码URL
-                String encoded = p[0] + p[1] + p[2];
-                String url = new String(android.util.Base64.decode(encoded, android.util.Base64.DEFAULT));
-                
-                // 下载图片
-                java.net.URL imageUrl = new java.net.URL(url);
-                java.net.HttpURLConnection conn = (java.net.HttpURLConnection) imageUrl.openConnection();
-                conn.setConnectTimeout(5000);
-                conn.setReadTimeout(5000);
-                conn.setDoInput(true);
-                conn.connect();
-                
-                java.io.InputStream is = conn.getInputStream();
-                final android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeStream(is);
-                is.close();
-                conn.disconnect();
-                
-                // 在主线程更新UI
-                if (bitmap != null && getActivity() != null) {
-                    getActivity().runOnUiThread(() -> imageView.setImageBitmap(bitmap));
-                }
-            } catch (Exception e) {
-                AppLog.e("SettingsFragment", "加载二维码图片失败: " + e.getMessage());
-            }
-        }).start();
-    }
+    
 
     /**
      * 打开权限设置页面
@@ -637,62 +537,6 @@ public class SettingsFragment extends Fragment {
         transaction.commit();
     }
     
-    /**
-     * 初始化悬浮窗设置
-     */
-    private void initFloatingWindowSettings(View view) {
-        floatingWindowSwitch = view.findViewById(R.id.switch_floating_window);
-        floatingWindowSettingsLayout = view.findViewById(R.id.layout_floating_window_settings);
-        floatingWindowSizeSpinner = view.findViewById(R.id.spinner_floating_window_size);
-        floatingWindowAlphaSeekBar = view.findViewById(R.id.seekbar_floating_window_alpha);
-        floatingWindowAlphaText = view.findViewById(R.id.tv_floating_window_alpha_value);
-        
-        if (floatingWindowSwitch == null || getContext() == null || appConfig == null) {
-            return;
-        }
-        
-        // 初始化悬浮窗开关状态
-        boolean floatingEnabled = appConfig.isFloatingWindowEnabled();
-        floatingWindowSwitch.setChecked(floatingEnabled);
-        updateFloatingWindowSettingsVisibility(floatingEnabled);
-        
-        // 设置悬浮窗开关监听器
-        floatingWindowSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (getContext() == null || appConfig == null) {
-                return;
-            }
-            
-            // 检查悬浮窗权限
-            if (isChecked && !WakeUpHelper.hasOverlayPermission(getContext())) {
-                Toast.makeText(getContext(), "请先在权限设置中授权悬浮窗权限", Toast.LENGTH_SHORT).show();
-                buttonView.setChecked(false);
-                WakeUpHelper.requestOverlayPermission(getContext());
-                return;
-            }
-            
-            appConfig.setFloatingWindowEnabled(isChecked);
-            updateFloatingWindowSettingsVisibility(isChecked);
-            
-            if (isChecked) {
-                FloatingWindowService.start(getContext());
-                Toast.makeText(getContext(), "悬浮窗已开启", Toast.LENGTH_SHORT).show();
-                
-                if (getActivity() instanceof MainActivity) {
-                    ((MainActivity) getActivity()).broadcastCurrentRecordingState();
-                }
-            } else {
-                FloatingWindowService.stop(getContext());
-                Toast.makeText(getContext(), "悬浮窗已关闭", Toast.LENGTH_SHORT).show();
-            }
-        });
-        
-        // 初始化悬浮窗大小选择器
-        initFloatingWindowSizeSpinner();
-        
-        // 初始化悬浮窗透明度滑块
-        initFloatingWindowAlphaSeekBar();
-    }
-
     /**
      * 初始化定制键唤醒设置
      */
@@ -767,177 +611,9 @@ public class SettingsFragment extends Fragment {
         });
     }
     
-    /**
-     * 初始化悬浮窗大小选择器
-     */
-    private void initFloatingWindowSizeSpinner() {
-        if (floatingWindowSizeSpinner == null || getContext() == null) {
-            return;
-        }
         
-        isInitializingFloatingSize = true;
         
-        // 记录当前保存的大小值
-        lastAppliedFloatingSize = appConfig.getFloatingWindowSize();
-        
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(
-                getContext(),
-                R.layout.spinner_item,
-                FLOATING_SIZE_OPTIONS
-        );
-        adapter.setDropDownViewResource(R.layout.spinner_dropdown_item);
-        floatingWindowSizeSpinner.setAdapter(adapter);
-        
-        floatingWindowSizeSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                int sizeDp;
-                String sizeName;
-                switch (position) {
-                    case 0:
-                        sizeDp = AppConfig.FLOATING_SIZE_TINY;
-                        sizeName = "超小";
-                        break;
-                    case 1:
-                        sizeDp = AppConfig.FLOATING_SIZE_EXTRA_SMALL;
-                        sizeName = "特小";
-                        break;
-                    case 2:
-                        sizeDp = AppConfig.FLOATING_SIZE_SMALL;
-                        sizeName = "小";
-                        break;
-                    case 3:
-                        sizeDp = AppConfig.FLOATING_SIZE_MEDIUM;
-                        sizeName = "中";
-                        break;
-                    case 4:
-                        sizeDp = AppConfig.FLOATING_SIZE_LARGE;
-                        sizeName = "大";
-                        break;
-                    case 5:
-                        sizeDp = AppConfig.FLOATING_SIZE_EXTRA_LARGE;
-                        sizeName = "超大";
-                        break;
-                    case 6:
-                        sizeDp = AppConfig.FLOATING_SIZE_HUGE;
-                        sizeName = "特大";
-                        break;
-                    case 7:
-                        sizeDp = AppConfig.FLOATING_SIZE_GIANT;
-                        sizeName = "特特大";
-                        break;
-                    case 8:
-                        sizeDp = AppConfig.FLOATING_SIZE_PLUS;
-                        sizeName = "PLUS大";
-                        break;
-                    default:
-                        sizeDp = AppConfig.FLOATING_SIZE_MAX;
-                        sizeName = "MAX大";
-                        break;
-                }
-                
-                // 初始化阶段不处理
-                if (isInitializingFloatingSize) {
-                    return;
-                }
-                
-                // 与上次应用的值相同，不重复处理
-                if (sizeDp == lastAppliedFloatingSize) {
-                    return;
-                }
-                
-                lastAppliedFloatingSize = sizeDp;
-                appConfig.setFloatingWindowSize(sizeDp);
-                
-                if (getContext() != null && appConfig.isFloatingWindowEnabled()) {
-                    FloatingWindowService.sendUpdateFloatingWindow(getContext());
-                    Toast.makeText(getContext(), "悬浮窗大小已设置为「" + sizeName + "」", Toast.LENGTH_SHORT).show();
-                }
-            }
-            
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
-        
-        // 根据当前保存的尺寸确定选中项
-        int currentSize = appConfig.getFloatingWindowSize();
-        int selectedIndex;
-        if (currentSize <= AppConfig.FLOATING_SIZE_TINY) {
-            selectedIndex = 0;  // 超小
-        } else if (currentSize <= AppConfig.FLOATING_SIZE_EXTRA_SMALL) {
-            selectedIndex = 1;  // 特小
-        } else if (currentSize <= AppConfig.FLOATING_SIZE_SMALL) {
-            selectedIndex = 2;  // 小
-        } else if (currentSize <= AppConfig.FLOATING_SIZE_MEDIUM) {
-            selectedIndex = 3;  // 中
-        } else if (currentSize <= AppConfig.FLOATING_SIZE_LARGE) {
-            selectedIndex = 4;  // 大
-        } else if (currentSize <= AppConfig.FLOATING_SIZE_EXTRA_LARGE) {
-            selectedIndex = 5;  // 超大
-        } else if (currentSize <= AppConfig.FLOATING_SIZE_HUGE) {
-            selectedIndex = 6;  // 特大
-        } else if (currentSize <= AppConfig.FLOATING_SIZE_GIANT) {
-            selectedIndex = 7;  // 特特大
-        } else if (currentSize <= AppConfig.FLOATING_SIZE_PLUS) {
-            selectedIndex = 8;  // PLUS大
-        } else {
-            selectedIndex = 9;  // MAX大
-        }
-        floatingWindowSizeSpinner.setSelection(selectedIndex);
-        
-        floatingWindowSizeSpinner.post(() -> {
-            isInitializingFloatingSize = false;
-        });
-    }
-    
-    /**
-     * 初始化悬浮窗透明度滑块
-     */
-    private void initFloatingWindowAlphaSeekBar() {
-        if (floatingWindowAlphaSeekBar == null || floatingWindowAlphaText == null || getContext() == null) {
-            return;
-        }
-        
-        floatingWindowAlphaSeekBar.setMax(80);
-        
-        int currentAlpha = appConfig.getFloatingWindowAlpha();
-        floatingWindowAlphaSeekBar.setProgress(currentAlpha - 20);
-        floatingWindowAlphaText.setText(currentAlpha + "%");
-        
-        floatingWindowAlphaSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                int alpha = progress + 20;
-                floatingWindowAlphaText.setText(alpha + "%");
-            }
-            
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {
-            }
-            
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-                int alpha = seekBar.getProgress() + 20;
-                appConfig.setFloatingWindowAlpha(alpha);
-                
-                if (getContext() != null && appConfig.isFloatingWindowEnabled()) {
-                    FloatingWindowService.sendUpdateFloatingWindow(getContext());
-                }
-            }
-        });
-    }
-    
-    /**
-     * 更新悬浮窗设置区域的可见性
-     */
-    private void updateFloatingWindowSettingsVisibility(boolean visible) {
-        if (floatingWindowSettingsLayout != null) {
-            floatingWindowSettingsLayout.setVisibility(visible ? View.VISIBLE : View.GONE);
-        }
-    }
-
-    /**
+        /**
      * 初始化录制悬浮按钮设置
      */
     private void initRecordingFloatingSettings(View view) {
@@ -1134,16 +810,6 @@ public class SettingsFragment extends Fragment {
             
             // 更新存储占用大小显示（已经是异步的）
             updateStorageUsedSizeDisplay();
-        }
-        
-        // 更新悬浮窗开关状态
-        if (floatingWindowSwitch != null && getContext() != null && appConfig != null) {
-            boolean hasPermission = WakeUpHelper.hasOverlayPermission(getContext());
-            boolean isEnabled = appConfig.isFloatingWindowEnabled();
-            
-            if (isEnabled && hasPermission) {
-                FloatingWindowService.start(getContext());
-            }
         }
     }
     

@@ -922,7 +922,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="开启后使用 H.264 兼容路径（EVS 与 MediaCodec 模式均生效），用于解决个别车机在 H.265 下的闪烁或录制失败；默认关闭，使用 H.265/HEVC 以获得更好压缩率"
+                        android:text="当前 v154 固定使用 H.264/AVC：车机 HEVC 硬编码器存在发紫缺陷，已暂时禁用 H.265。此开关仅保留兼容"
                         android:textColor="@color/text_secondary"
                         android:textSize="16sp"
                         android:layout_marginTop="4dp" />
@@ -1624,6 +1624,18 @@
                     android:textSize="18sp"
                     android:minHeight="56dp"
                     android:backgroundTint="@color/button_background"
+                    android:textColor="@color/button_text"
+                    android:layout_marginEnd="8dp" />
+
+                <Button
+                    android:id="@+id/btn_qr_logs"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="扫码看日志"
+                    android:textSize="18sp"
+                    android:minHeight="56dp"
+                    android:backgroundTint="#2196F3"
                     android:textColor="@color/button_text"
                     android:layout_marginEnd="8dp" />
 

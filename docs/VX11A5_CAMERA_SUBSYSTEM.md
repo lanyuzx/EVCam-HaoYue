@@ -237,7 +237,7 @@ RenderInit / ConfigUtils::parseCameraId / getCameraConfig / getSurfaceFormat
 5. **hook 注入会短暂打断原生 360**（stop evsapp/evsengine 再起，约 2–3 秒）。
 6. **车机热点 IP 漂移**（.9/.118/.133…），adbd 掉线需 `arp` 重发现。
 7. **`vendor.camera.error=2` / `vendor.evs.status.err=1`**：非零但 hook 录制正常，属 vendor 自留状态位。
-8. **LicenseManager**：App 需激活；未激活只有 24 小时试用。v153 起取消固定通用测试码，授权码必须与安装码匹配。
+8. **LicenseManager / TrialManager**：首次安装只有 1 天试用；v154 起只接受按安装码生成的 9 位注册码，固定通用码、旧 6 位码和长授权码全部移除。
 
 ---
 

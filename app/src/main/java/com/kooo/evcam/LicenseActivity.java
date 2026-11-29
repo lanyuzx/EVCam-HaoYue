@@ -9,7 +9,6 @@ import android.os.Bundle;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextUtils;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -30,12 +29,13 @@ public class LicenseActivity extends AppCompatActivity {
     private static final String TAG = "LicenseActivity";
 
     public static final String EXTRA_MANAGE = "manage";
+    public static final String EXTRA_TRIAL_EXPIRED = "trial_expired";
 
     private TextView tvInstallCode;
     private TextView tvStatus;
     private TextView tvTitle;
     private TextView tvSubtitle;
-    private TextView tvSwitchLong;
+    private View trialExpiredPanel;
     private EditText etLicense;
     private Button btnActivate;
     private Button btnCopy;
@@ -43,19 +43,21 @@ public class LicenseActivity extends AppCompatActivity {
     private Button btnBack;
 
     private boolean manageMode = false;
-    private boolean longMode = false;
+    private boolean trialExpired = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         AppLog.init(this);
+        TrialManager.ensureStarted(this);
 
         manageMode = getIntent().getBooleanExtra(EXTRA_MANAGE, false);
+        boolean activated = LicenseManager.isActivated(this);
+        trialExpired = getIntent().getBooleanExtra(EXTRA_TRIAL_EXPIRED, false)
+                || (!activated && TrialManager.isExpired(this));
 
-        LicenseManager.ensureTrialStarted(this);
-
-        // 正常启动且已激活/试用中：不显示激活页，直接进主界面。
-        if (!manageMode && LicenseManager.isUsable(this)) {
+        // 正常启动且已激活：不显示激活页，直接进主界面。
+        if (!manageMode && activated) {
             openMain();
             return;
         }
@@ -66,25 +68,33 @@ public class LicenseActivity extends AppCompatActivity {
         tvSubtitle = findViewById(R.id.tv_license_subtitle);
         tvInstallCode = findViewById(R.id.tv_install_code);
         tvStatus = findViewById(R.id.tv_license_status);
-        tvSwitchLong = findViewById(R.id.tv_switch_long);
+        trialExpiredPanel = findViewById(R.id.trial_expired_panel);
         etLicense = findViewById(R.id.et_license);
         btnActivate = findViewById(R.id.btn_activate);
         btnCopy = findViewById(R.id.btn_copy_install_code);
         btnPaste = findViewById(R.id.btn_paste_license);
         btnBack = findViewById(R.id.btn_license_back);
 
-        applyLicenseInputMode();
-        tvSwitchLong.setOnClickListener(v -> {
-            longMode = !longMode;
-            applyLicenseInputMode();
-        });
+        // 2026-11-28 起只支持 9 位注册码激活，长授权码入口已移除。
+        etLicense.setSingleLine(true);
+        etLicense.setInputType(InputType.TYPE_CLASS_NUMBER);
+        etLicense.setFilters(new InputFilter[]{new InputFilter.LengthFilter(9)});
 
         String installCode = LicenseManager.getInstallCode(this);
         tvInstallCode.setText(installCode);
 
-        if (manageMode) {
+        if (trialExpired && !LicenseManager.isActivated(this)) {
+            tvTitle.setText("试用期已届满");
+            tvSubtitle.setText(TrialManager.TRIAL_LABEL + "试用期限已届满。本软件开发投入大量时间精力，如需继续使用，请添加下方任一机哥微信，把安装码发给机哥获取注册码激活。");
+            if (trialExpiredPanel != null) trialExpiredPanel.setVisibility(View.VISIBLE);
+        } else if (manageMode) {
             tvTitle.setText("授权管理");
             tvSubtitle.setText("覆盖安装不会失效；卸载或清除应用数据后需要重新激活。");
+            if (trialExpiredPanel != null) trialExpiredPanel.setVisibility(View.GONE);
+        } else {
+            tvTitle.setText("应用激活");
+            tvSubtitle.setText("把上方安装码发给机哥获取 9 位注册码。");
+            if (trialExpiredPanel != null) trialExpiredPanel.setVisibility(View.GONE);
         }
 
         refreshStatus();
@@ -98,57 +108,23 @@ public class LicenseActivity extends AppCompatActivity {
 
         if (manageMode && LicenseManager.isActivated(this)) {
             btnActivate.setText("重新激活");
-        } else if (manageMode && LicenseManager.isTrialActive(this)) {
-            btnActivate.setText("立即激活");
         }
     }
 
     private void refreshStatus() {
         boolean activated = LicenseManager.isActivated(this);
-        boolean trial = !activated && LicenseManager.isTrialActive(this);
-        String trialText = LicenseManager.describeTrial(this);
         if (activated) {
             tvStatus.setTextColor(Color.parseColor("#2E7D32"));
             tvStatus.setText("状态：已激活\n" + LicenseManager.describeLicense(this));
-            etLicense.setHint(longMode ? "粘贴长授权码" : "输入 6 位数字授权码");
-        } else if (trial) {
-            tvStatus.setTextColor(Color.parseColor("#EF6C00"));
-            tvStatus.setText("状态：未激活\n" + trialText
-                    + "\n试用结束后需输入与安装码匹配的授权码。");
-            etLicense.setHint(longMode ? "粘贴长授权码" : "输入 6 位数字授权码");
-        } else {
+            if (trialExpiredPanel != null) trialExpiredPanel.setVisibility(View.GONE);
+        } else if (trialExpired || TrialManager.isExpired(this)) {
+            trialExpired = true;
             tvStatus.setTextColor(Color.parseColor("#C62828"));
-            tvStatus.setText("状态：未激活\n" + trialText
-                    + "\n请把上方安装码发给作者，获取授权码后输入到下方。");
-            etLicense.setHint(longMode ? "粘贴长授权码" : "输入 6 位数字授权码");
-        }
-    }
-
-    /** 6 位短码用数字键盘；长码用多行文本框。 */
-    private void applyLicenseInputMode() {
-        if (etLicense == null) return;
-        etLicense.setText("");
-        etLicense.setSingleLine(!longMode);
-        if (longMode) {
-            etLicense.setInputType(InputType.TYPE_CLASS_TEXT
-                    | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                    | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-            etLicense.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4096)});
-            etLicense.setGravity(Gravity.TOP | Gravity.START);
-            etLicense.setMinLines(3);
-            etLicense.setMaxLines(8);
-            etLicense.setTextSize(15);
-            etLicense.setHint("在这里粘贴长授权码");
-            if (tvSwitchLong != null) tvSwitchLong.setText("使用 6 位短码");
+            tvStatus.setText("状态：试用期已届满\n请添加机哥微信获取 9 位注册码并激活。");
+            if (trialExpiredPanel != null) trialExpiredPanel.setVisibility(View.VISIBLE);
         } else {
-            etLicense.setInputType(InputType.TYPE_CLASS_NUMBER);
-            etLicense.setFilters(new InputFilter[]{new InputFilter.LengthFilter(6)});
-            etLicense.setGravity(Gravity.CENTER);
-            etLicense.setMinLines(1);
-            etLicense.setMaxLines(1);
-            etLicense.setTextSize(26);
-            etLicense.setHint("输入 6 位数字授权码");
-            if (tvSwitchLong != null) tvSwitchLong.setText("使用长授权码（旧版）");
+            tvStatus.setTextColor(Color.parseColor("#EF6C00"));
+            tvStatus.setText("状态：试用中\n" + TrialManager.describeRemaining(this));
         }
     }
 
@@ -178,11 +154,6 @@ public class LicenseActivity extends AppCompatActivity {
                 return;
             }
             String value = text.toString().trim();
-            // 短码模式下粘贴到长授权码时，自动切到长码模式。
-            if (!longMode && value.length() > 6) {
-                longMode = true;
-                applyLicenseInputMode();
-            }
             etLicense.setText(value);
             etLicense.setSelection(etLicense.getText().length());
         } catch (Throwable t) {
