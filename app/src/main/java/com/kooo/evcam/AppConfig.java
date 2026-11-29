@@ -50,6 +50,8 @@ public class AppConfig {
     private static final String KEY_PHOTO_STORAGE_LIMIT_GB = "photo_storage_limit_gb";  // 图片存储限制（GB）
     // EVS 循环录制默认值迁移标记（旧默认 10GB/1 分钟 -> 5GB/5 分钟）
     private static final String KEY_EVS_LOOP_MIGRATION = "evs_loop_migration_v1";
+    /** v152（2026-11-28）：分段时长默认值 5 分钟 -> 3 分钟的一次性迁移标记 */
+    private static final String KEY_SEGMENT_3MIN_MIGRATION = "segment_3min_migration_v1";
     // EVS 画质与存储默认值迁移标记（v109：默认清晰画质，5GB -> 20GB）
     private static final String KEY_EVS_QUALITY_MIGRATION = "evs_quality_migration_v1";
     // v112：运动/低光证据码率提升，20GB -> 50GB
@@ -411,6 +413,7 @@ public class AppConfig {
         this.prefs = this.context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
         migrateEvsLoopDefaults();
         migrateEvsQualityDefaults();
+        migrateSegmentDefault3Min();
     }
 
     /**
@@ -433,6 +436,22 @@ public class AppConfig {
         editor.putBoolean(KEY_EVS_LOOP_MIGRATION, true);
         editor.apply();
         AppLog.d(TAG, "EVS 循环录制默认值迁移: 视频上限=5GB, 分段=5分钟");
+    }
+
+    /**
+     * v152（2026-11-28）：车机 HEVC 编码器发紫缺陷回退 AVC 后，为控制单文件
+     * 大小（单路 5 分钟约 50MB -> 3 分钟约 30MB），分段时长默认值由 5 分钟
+     * 调整为 3 分钟。只执行一次；手动设过 1/3 分钟的设备不受影响。
+     * 局限：手动选 5 分钟与"从未改过默认值"无法区分，这类设备也会被迁移为 3 分钟。
+     */
+    private void migrateSegmentDefault3Min() {
+        if (prefs.getBoolean(KEY_SEGMENT_3MIN_MIGRATION, false)) return;
+        int segment = prefs.getInt(KEY_SEGMENT_DURATION_MINUTES, -1);
+        if (segment == -1 || segment == SEGMENT_DURATION_5_MIN) {
+            prefs.edit().putInt(KEY_SEGMENT_DURATION_MINUTES, SEGMENT_DURATION_3_MIN).apply();
+        }
+        prefs.edit().putBoolean(KEY_SEGMENT_3MIN_MIGRATION, true).apply();
+        AppLog.d(TAG, "分段时长默认值迁移: 分段=3分钟");
     }
 
     /**
@@ -1668,10 +1687,10 @@ public class AppConfig {
     
     /**
      * 获取分段时长（分钟）
-     * @return 分段时长，单位分钟，默认为5分钟
+     * @return 分段时长，单位分钟，默认为3分钟（v152 起）
      */
     public int getSegmentDurationMinutes() {
-        return prefs.getInt(KEY_SEGMENT_DURATION_MINUTES, SEGMENT_DURATION_5_MIN);
+        return prefs.getInt(KEY_SEGMENT_DURATION_MINUTES, SEGMENT_DURATION_3_MIN);
     }
     
     /**

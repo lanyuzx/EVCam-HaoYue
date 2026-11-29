@@ -35,6 +35,15 @@ public class EvsVideoRecorder {
 
     private static final String MIME_AVC = MediaFormat.MIMETYPE_VIDEO_AVC;
     private static final String MIME_HEVC = MediaFormat.MIMETYPE_VIDEO_HEVC;
+    /**
+     * HEVC 总开关（2026-11-28 决策，勿轻易回退）。
+     * 实车验证发现车机 HEVC 硬编码器的帧间预测通路存在驱动级缺陷：
+     * I 帧颜色正常，P/B 帧 UV 全画面饱和(≈250)致整幅发紫，回放与实时预览同现；
+     * 且该编码器实测无视 GOP/CBR 目标并擅自插入 B 帧（29 秒仅 2 个 I 帧、
+     * 均码率仅约 500kbps、帧率跌至 6.5fps）。
+     * 供应商驱动修复前禁用 HEVC，恢复时改回 true 即可。
+     */
+    private static final boolean HEVC_ENABLED = false;
     /** HEVC 同画质约需 AVC 的 70% 码率；不支持 HEVC 时回退 AVC 原码率。 */
     private static final float HEVC_BITRATE_SCALE = 0.70f;
     private static final String PREF_ENCODER = "evs_encoder";
@@ -90,8 +99,9 @@ public class EvsVideoRecorder {
         this.width = width;
         this.height = height;
         // 23 款 VF11 的 MTK HEVC 编码器不支持 4 路并发，默认直接用 AVC；
-        // 其它车型仍 HEVC 优先，运行期失败会回退并持久化 hevc_disabled。
-        forceAvc = AppConfig.isAvmHookDevice()
+        // 2026-11-28 起总开关 HEVC_ENABLED=false，HEVC 驱动发紫缺陷修复前一律 AVC。
+        forceAvc = !HEVC_ENABLED
+                || AppConfig.isAvmHookDevice()
                 || this.context.getSharedPreferences(PREF_ENCODER, Context.MODE_PRIVATE)
                         .getBoolean(KEY_HEVC_DISABLED, false);
         applyQualityConfig();
@@ -101,7 +111,7 @@ public class EvsVideoRecorder {
     /**
      * 读取当前 EVS 画质设置（v113 保守模式，daemon 10fps）：
      *   标准：2Mbps/路，10fps，2 秒 I 帧
-     *   清晰：4Mbps/路，10fps，1 秒 I 帧（默认）
+     *   清晰：4Mbps/路，10fps，2 秒 I 帧（默认）
      *   证据：6Mbps/路，10fps，1 秒 I 帧
      * 分段切换时会重新调用，设置改完下个分段生效。
      */
