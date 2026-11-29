@@ -2707,8 +2707,8 @@ public class AppConfig {
      * @return true 表示启用时间角标
      */
     public boolean isTimestampWatermarkEnabled() {
-        // 默认关闭时间角标
-        return prefs.getBoolean(KEY_TIMESTAMP_WATERMARK_ENABLED, false);
+        // v155 起默认开启：EVS 四路录像右上角烧录 yyyy-MM-dd HH:mm:ss
+        return prefs.getBoolean(KEY_TIMESTAMP_WATERMARK_ENABLED, true);
     }
 
     // ==================== 视频编码器配置相关方法 ====================

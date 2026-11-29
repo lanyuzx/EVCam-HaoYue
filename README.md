@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/License-GPLv3-blue?style=flat-square" alt="License"/>
   </p>
 
-  [项目文档](docs/README.md) · [v154 更新说明](docs/更新文案_v154.md) · [安装教程](docs/ON_CAR_INSTALL_APP_MANAGER.md)
+  [项目文档](docs/README.md) · [v157 更新说明](docs/更新文案_v157.md) · [安装教程](docs/ON_CAR_INSTALL_APP_MANAGER.md)
 </div>
 
 ---
@@ -26,7 +26,7 @@
 > 视频存在延迟，可能卡顿、撕裂或中断，不能替代原厂后视镜、倒车影像或盲区监测。
 > 使用前请阅读 [免责声明](免责声明.md)。
 
-> **当前版本：v1.7.3 / versionCode 154 / `1.7.3-test-11292029`**（2026-11-29）
+> **当前版本：v1.7.3 / versionCode 157 / `1.7.3-test-11292231`**（2026-11-29）
 >
 > - `platform`：平台签名版，`sharedUserId=android.uid.shell`，装完即用（推荐）
 > - `standard`：普通签名版，首次安装后需要一次性本地 ADB 授权
@@ -85,7 +85,8 @@ cam0 = front    cam1 = back    cam2 = left    cam3 = right
 |---|---|
 | 四路 EVS 录制 | 前 / 后 / 左 / 右同步录制，1280×800，分段写入 MP4 |
 | 3 分钟分段 | 默认分段 5 分钟 → 3 分钟，单文件更小，方便回放与转发 |
-| AVC 录制 | 主分支实测 HEVC 驱动发紫，v154 起固定 AVC，清晰档 4 Mbps/路 |
+| 时间角标 | 四路录像右上角烧录 `yyyy-MM-dd HH:mm:ss`，默认开启 |
+| AVC 录制 | 主分支实测 HEVC 驱动发紫，v155 起固定 AVC，清晰档 3 Mbps/路 |
 | 四路拍照 | 一次保存 `front/back/left/right` 四张照片 |
 | 1 天试用 + 9 位注册码 | 首次启动自动开始；移除通用码/6 位码/长码，仅接受按安装码生成的 9 位注册码 |
 | 循环覆盖 | 视频上限 5 / 10 / 15GB（默认 10GB），3 分钟分段，按整段清理最旧录像 |
@@ -341,7 +342,7 @@ com.kooo.evcam.RemoteFeatures.ENABLED = false
 | 存储位置 | 内部存储 / U 盘 |
 | 画质档位 | 标准 / 清晰 / 证据（下个分段生效） |
 | 编码 | 固定 H.264/AVC；HEVC 因车机驱动发紫已禁用 |
-| 估算大小 | 清晰档 AVC 约 7.2GB/小时（3 分钟分段） |
+| 估算大小 | 清晰档 AVC 约 5.4GB/小时（3 分钟分段） |
 
 ### 软件设置
 
@@ -525,7 +526,7 @@ adb logcat -d -s EvsHook EvsRecordingService EvsCaptureStarter
 
 ### 4. 录像文件太大
 
-v154 默认 AVC「清晰」档约 **7.2GB/小时**（4 路合计），3 分钟分段。
+v155 默认 AVC「清晰」档 3 Mbps/路，四路约 **5.4GB/小时**，3 分钟分段。
 如果仍然偏大：
 
 - 设置 → EVS 画质 → **标准**；
@@ -570,6 +571,7 @@ v136 起远程模块已停用，不是配置问题。需要恢复时把 `RemoteF
 - [x] 新应用图标 / 启动图标
 - [x] 扫码看日志 / 扫码看回放
 - [x] 3 分钟分段与 AVC 录制
+- [x] 四路录像右上角时间角标
 - [x] 后台录制、看门狗、平台签名零命令安装
 - [ ] 24 小时长跑、温度与内存验证
 - [ ] hook 系统级开机自启（不依赖 App 启动）
@@ -583,7 +585,10 @@ v136 起远程模块已停用，不是配置问题。需要恢复时把 `RemoteF
 | 文档 | 内容 |
 |---|---|
 | [`docs/README.md`](docs/README.md) | 全部文档索引 |
-| [`docs/更新文案_v154.md`](docs/更新文案_v154.md) | v154：3 分钟分段、9 位注册码、扫码看日志/回放、加微到期页 |
+| [`docs/更新文案_v157.md`](docs/更新文案_v157.md) | v157：时间角标改用采集时间 |
+| [`docs/更新文案_v156.md`](docs/更新文案_v156.md) | v156：四路录像右上角时间角标（历史） |
+| [`docs/更新文案_v155.md`](docs/更新文案_v155.md) | v155：清晰档 3 Mbps、3 分钟分段，单路约 67.5MB |
+| [`docs/更新文案_v154.md`](docs/更新文案_v154.md) | v154：9 位注册码、扫码看日志/回放、加微到期页 |
 | [`docs/更新文案_v153.md`](docs/更新文案_v153.md) | v153：24 小时试用、移除通用码、新图标（历史） |
 | [`docs/更新文案_v152.md`](docs/更新文案_v152.md) | v152：H.265 试制 + 倒挡 360 优化（H.265 已回退） |
 | [`docs/VX11A5_CAMERA_SUBSYSTEM.md`](docs/VX11A5_CAMERA_SUBSYSTEM.md) | **26 款主文档**：VX11-A5 摄像头子系统全景 |
