@@ -98,12 +98,6 @@ public class CameraForegroundService extends Service {
                     AppLog.d(TAG, "远程查看已停用，跳过远程服务启动");
                 }
                 
-                // 启动悬浮窗（如果已启用）
-                if (appConfig.isFloatingWindowEnabled()) {
-                    AppLog.d(TAG, "悬浮窗已启用，从 Service 启动悬浮窗...");
-                    FloatingWindowService.start(this);
-                }
-                
                 // 启动补盲选项服务 (副屏/主屏悬浮窗/转向灯联动/模拟按钮)
                 if (appConfig.isSecondaryDisplayEnabled() || appConfig.isMainFloatingEnabled()
                         || appConfig.isTurnSignalLinkageEnabled() || appConfig.isMockTurnSignalFloatingEnabled()) {
@@ -276,12 +270,6 @@ public class CameraForegroundService extends Service {
             AppConfig appConfig = new AppConfig(this);
             if (!appConfig.isAutoStartOnBoot()) {
                 return;  // 未开启开机自启动，跳过
-            }
-            
-            // 检查并启动悬浮窗
-            if (appConfig.isFloatingWindowEnabled() && !FloatingWindowService.isRunning()) {
-                AppLog.d(TAG, "悬浮窗未运行，重新启动...");
-                FloatingWindowService.start(this);
             }
             
             // 检查并启动远程服务（如果未运行）
