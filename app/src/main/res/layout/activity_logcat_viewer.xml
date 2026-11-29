@@ -29,6 +29,15 @@
             android:textColor="#FFFFFF"
             android:layout_marginStart="8dp" />
 
+        <Button
+            android:id="@+id/btn_qr_log"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="扫码"
+            android:backgroundTint="#2196F3"
+            android:textColor="#FFFFFF"
+            android:layout_marginStart="8dp" />
+
         <View
             android:layout_width="0dp"
             android:layout_height="0dp"
