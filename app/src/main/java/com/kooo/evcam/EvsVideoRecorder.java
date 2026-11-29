@@ -80,6 +80,12 @@ public class EvsVideoRecorder {
     private boolean muxerStarted = false;
     private File currentFile;
     private long segmentStartNs;
+    /** 分段墙钟锚点：wallMs = segmentWallBaseMs + (frame.timestampNs - segmentMonoBaseNs)/1e6 */
+    private long segmentWallBaseMs;
+    private long segmentMonoBaseNs;
+    /** 录像时间水印（机位+时间），按设置开关启用。 */
+    private TimeWatermark watermark;
+    private boolean watermarkEnabled;
 
     private final ArrayBlockingQueue<EvsFrame> queue = new ArrayBlockingQueue<>(6);
     private byte[] nv12;
@@ -103,6 +109,7 @@ public class EvsVideoRecorder {
         this.height = height;
         hevc = isHevcSupported();
         mime = hevc ? MIME_HEVC : MIME_AVC;
+        watermark = new TimeWatermark(position);
         applyQualityConfig();
         nv12 = new byte[width * height * 3 / 2];
         AppLog.i(TAG, "codec=" + (hevc ? "HEVC" : "AVC") + " position=" + position);
@@ -141,6 +148,8 @@ public class EvsVideoRecorder {
             bitrate = Math.max(500_000, (int) (bitrate * 0.62f));
         }
         minFrameIntervalNs = 1_000_000_000L / Math.max(1, frameRate);
+        // 时间水印开关（与设置页「时间角标」同一个 key），下个分段生效
+        watermarkEnabled = new AppConfig(context).isTimestampWatermarkEnabled();
     }
 
     /** 同时有 HEVC 编码器和解码器才启用，避免录完车机播不了。 */
@@ -298,7 +307,10 @@ public class EvsVideoRecorder {
                     MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             trackIndex = -1;
             muxerStarted = false;
-            segmentStartNs = System.nanoTime();
+            long monoNow = System.nanoTime();
+            segmentStartNs = monoNow;
+            segmentMonoBaseNs = monoNow;
+            segmentWallBaseMs = System.currentTimeMillis();
             lastPtsSlot = -1;
             firstPtsSlot = -1;
 
@@ -452,6 +464,13 @@ public class EvsVideoRecorder {
             } catch (Throwable ignored) {
             }
             return false;
+        }
+
+        // 时间水印：机位 + 时间，叠加在 Y 平面（失败静默跳过，不影响录制）
+        if (watermarkEnabled && watermark != null) {
+            long frameWallMs = segmentWallBaseMs
+                    + (frame.timestampNs - segmentMonoBaseNs) / 1_000_000L;
+            watermark.draw(nv12, width, height, frameWallMs);
         }
 
         ByteBuffer input;

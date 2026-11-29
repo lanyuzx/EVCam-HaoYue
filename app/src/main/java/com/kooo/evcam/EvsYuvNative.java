@@ -68,4 +68,22 @@ public final class EvsYuvNative {
     public static native int yuyvToRgb565(byte[] src, int srcSize, byte[] dst,
                                           int width, int height, int stride,
                                           int step);
+
+    /**
+     * 把 ARGB 贴图按 alpha 混合到 NV12/I420 的 Y 平面（左下角/左上角时间水印用）。
+     * U/V 平面不动（黑白文字为中性色，不影响色度）。
+     *
+     * @param nv12   frame 的 YUV 数据，长度至少 width*height*3/2
+     * @param width  帧宽
+     * @param height 帧高
+     * @param argb   贴图像素（ARGB_8888）
+     * @param ow     贴图宽
+     * @param oh     贴图高
+     * @param x      叠加位置（帧坐标，左上角）
+     * @param y      叠加位置（帧坐标，左上角）
+     * @return 写入像素数，失败返回 -1
+     */
+    public static native int blendArgbToY(byte[] nv12, int width, int height,
+                                          int[] argb, int ow, int oh,
+                                          int x, int y);
 }
