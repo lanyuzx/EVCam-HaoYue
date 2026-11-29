@@ -55,8 +55,8 @@ public class EvsVideoRecorder {
     private static final int COLOR_I420 = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar;     // 19
 
     // 画质参数在 applyQualityConfig() 中按设置刷新，下个分段生效。
-    private int bitrate = 4_000_000;
-    private int effectiveBitrate = 4_000_000;
+    private int bitrate = 3_000_000;
+    private int effectiveBitrate = 3_000_000;
     private String mime = MIME_AVC;
     private int frameRate = 10;
     private int iFrameIntervalSec = 2;
@@ -81,9 +81,13 @@ public class EvsVideoRecorder {
     private int receivedFrames;
     /** HEVC 运行时资源不足时置位，后续分段直接用 AVC，避免重复失败。 */
     private boolean forceAvc;
+    /** 分段开始时的墙钟时间，用于把帧的 monotonic 时间换算成录制时间。 */
+    private long segmentWallStartMs;
 
     private final ArrayBlockingQueue<EvsFrame> queue = new ArrayBlockingQueue<>(6);
     private byte[] nv12;
+    /** 右上角时间角标；关闭时间角标时为 null。 */
+    private EvsTimestampOverlay timestampOverlay;
     private final MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
     private volatile long droppedFrames;
     private volatile long lastDropLogAt;
@@ -106,12 +110,17 @@ public class EvsVideoRecorder {
                         .getBoolean(KEY_HEVC_DISABLED, false);
         applyQualityConfig();
         nv12 = new byte[width * height * 3 / 2];
+        if (new AppConfig(context).isTimestampWatermarkEnabled()) {
+            timestampOverlay = new EvsTimestampOverlay(width, height);
+        }
+        AppLog.i(TAG, "avcOnly=" + forceAvc + " position=" + position
+                + " timestampOverlay=" + (timestampOverlay != null));
     }
 
     /**
      * 读取当前 EVS 画质设置（v113 保守模式，daemon 10fps）：
      *   标准：2Mbps/路，10fps，2 秒 I 帧
-     *   清晰：4Mbps/路，10fps，2 秒 I 帧（默认）
+     *   清晰：3Mbps/路，10fps，2 秒 I 帧（默认）
      *   证据：6Mbps/路，10fps，1 秒 I 帧
      * 分段切换时会重新调用，设置改完下个分段生效。
      */
@@ -124,7 +133,7 @@ public class EvsVideoRecorder {
                 iFrameIntervalSec = 1;
                 break;
             case AppConfig.EVS_QUALITY_CLEAR:
-                bitrate = 4_000_000;
+                bitrate = 3_000_000;
                 frameRate = 10;
                 // GOP 2s：减少关键帧开销，同码率下画面更稳。
                 iFrameIntervalSec = 2;
@@ -205,6 +214,14 @@ public class EvsVideoRecorder {
         try {
             // 用户可能在上个分段修改了画质，这里重新读取。
             applyQualityConfig();
+            // 时间角标开关允许在下个分段生效。
+            if (new AppConfig(context).isTimestampWatermarkEnabled()) {
+                if (timestampOverlay == null) {
+                    timestampOverlay = new EvsTimestampOverlay(width, height);
+                }
+            } else {
+                timestampOverlay = null;
+            }
 
             File dir = StorageHelper.getFinalVideoDir(context);
             if (dir == null || (!dir.exists() && !dir.mkdirs())) {
@@ -229,6 +246,7 @@ public class EvsVideoRecorder {
             trackIndex = -1;
             muxerStarted = false;
             segmentStartNs = System.nanoTime();
+            segmentWallStartMs = System.currentTimeMillis();
             lastPtsSlot = -1;
             firstPtsSlot = -1;
 
@@ -430,6 +448,23 @@ public class EvsVideoRecorder {
         if (size <= 0) {
             encoder.queueInputBuffer(inputIndex, 0, 0, 0, 0);
             return;
+        }
+
+        if (timestampOverlay != null) {
+            // 角标只改 Y 平面。优先用帧的采集时间，而不是编码线程当前时间：
+            // frame.timestampNs 与 segmentStartNs 都来自 CLOCK_MONOTONIC，
+            // 队列延迟不会再让角标比画面晚 1 秒。
+            long wallMs = System.currentTimeMillis();
+            if (frame.timestampNs > 0 && segmentWallStartMs > 0) {
+                long deltaMs = (frame.timestampNs - segmentStartNs) / 1_000_000L;
+                if (deltaMs < 0) deltaMs = 0;
+                long candidate = segmentWallStartMs + deltaMs;
+                // 采集时间不应超过当前时间太多；异常时回退到墙钟。
+                if (candidate <= System.currentTimeMillis() + 2000L) {
+                    wallMs = candidate;
+                }
+            }
+            timestampOverlay.draw(nv12, wallMs);
         }
 
         ByteBuffer input = encoder.getInputBuffer(inputIndex);

@@ -312,7 +312,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="运动/低光证据建议选「证据」；清晰约 7.2GB/h，证据约 10.8GB/h"
+                        android:text="运动/低光证据建议选「证据」；清晰约 5.4GB/h，证据约 10.8GB/h"
                         android:textColor="@color/text_secondary"
                         android:textSize="14sp"
                         android:layout_marginTop="4dp" />
@@ -881,7 +881,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="在保存的视频/图片左上角添加时间水印，视频角标仅在MediaCodec模式下有效（略微影响性能）"
+                        android:text="在保存的视频/图片右上角添加时间水印；EVS 四路录制默认开启，格式 yyyy-MM-dd HH:mm:ss"
                         android:textColor="@color/text_secondary"
                         android:textSize="16sp"
                         android:layout_marginTop="4dp" />
