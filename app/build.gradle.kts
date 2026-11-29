@@ -60,8 +60,6 @@ android {
 
     buildTypes {
         debug {
-            // 作者测试通用码只进 debug 包，release 包为空。
-            buildConfigField("String", "AUTHOR_MASTER_CODE", "\"132978465\"")
         }
         release {
             isMinifyEnabled = false
@@ -69,7 +67,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            buildConfigField("String", "AUTHOR_MASTER_CODE", "\"\"")
         }
     }
 
