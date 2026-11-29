@@ -7,7 +7,6 @@ import android.os.Looper;
 import com.kooo.evcam.AppConfig;
 import com.kooo.evcam.AppLog;
 import com.kooo.evcam.CameraForegroundService;
-import com.kooo.evcam.FloatingWindowService;
 import com.kooo.evcam.WakeUpHelper;
 import com.kooo.evcam.remote.core.ChatIdentifier;
 import com.kooo.evcam.remote.core.RecordingContext;
@@ -205,9 +204,6 @@ public abstract class RemoteCommandHandler {
         CameraForegroundService.start(context, platformName + " 远程录制", 
                 "正在录制 " + durationSeconds + " 秒视频...");
         
-        // 发送录制状态广播
-        FloatingWindowService.sendRecordingStateChanged(context, true);
-        
         // 设置自动停止定时器
         setupAutoStop(ctx, durationSeconds);
     }
@@ -229,9 +225,6 @@ public abstract class RemoteCommandHandler {
             
             // 停止前台服务
             CameraForegroundService.stop(context);
-            
-            // 发送录制状态广播
-            FloatingWindowService.sendRecordingStateChanged(context, false);
             
             // 更新状态
             isPreparingRecording = false;

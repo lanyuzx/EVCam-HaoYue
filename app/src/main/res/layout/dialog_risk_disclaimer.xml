@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 风险与免责声明弹框（文案源自 hyauto.soutai.cloud 官网免责声明） -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/dialog_rounded_background">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="20dp">
+
+            <!-- 标题 -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:text="风险与免责声明"
+                android:textSize="24sp"
+                android:textStyle="bold"
+                android:textColor="@color/dialog_guide_title"
+                android:layout_marginTop="4dp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="6dp"
+                android:text="请仔细阅读以下条款，继续使用即表示已知悉并接受全部内容"
+                android:textSize="13sp"
+                android:textColor="@color/text_secondary" />
+
+            <!-- 条款卡片容器（代码动态填充） -->
+            <LinearLayout
+                android:id="@+id/disclaimer_items"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_marginTop="14dp" />
+
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- 确认按钮 -->
+    <Button
+        android:id="@+id/btn_agree_disclaimer"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginStart="20dp"
+        android:layout_marginEnd="20dp"
+        android:layout_marginBottom="20dp"
+        android:layout_marginTop="8dp"
+        android:text="我已阅读并同意"
+        android:textSize="17sp"
+        android:backgroundTint="@color/button_accent"
+        android:textColor="#FFFFFF" />
+</LinearLayout>

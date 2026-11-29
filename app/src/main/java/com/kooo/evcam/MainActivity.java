@@ -581,20 +581,6 @@ public class MainActivity extends AppCompatActivity {
         // 检查是否有启动时传入的远程命令（冷启动）
         handleRemoteCommandFromIntent(getIntent());
 
-        // 启动悬浮窗服务（如果已启用）
-        if (appConfig.isFloatingWindowEnabled() && WakeUpHelper.hasOverlayPermission(this)) {
-            FloatingWindowService.start(this);
-            AppLog.d(TAG, "悬浮窗服务已启动");
-            
-            // 延迟发送当前状态（等待服务启动完成）
-            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-                // 发送当前录制状态
-                broadcastCurrentRecordingState();
-                // 应用在前台，隐藏悬浮窗
-                FloatingWindowService.sendAppForegroundState(this, true);
-            }, 500);
-        }
-
         // 启动录制悬浮按钮服务（如果已启用，默认开启）
         if (appConfig.isRecordingFloatingEnabled() && WakeUpHelper.hasOverlayPermission(this)) {
             Intent intent = new Intent(this, com.kooo.evcam.service.RecordingFloatingService.class);
@@ -2558,110 +2544,9 @@ public class MainActivity extends AppCompatActivity {
             clearAllNavigationChecks();
             navigationView.setCheckedItem(R.id.nav_settings);
 
-            // 显示引导弹窗
-            showFirstLaunchGuideDialog();
+            // 显示风险声明弹窗（需同意才能继续）
+            new RiskDisclaimerDialogFragment().show(getSupportFragmentManager(), "risk_disclaimer");
         }, 300);
-    }
-
-    /**
-     * 显示首次启动引导弹窗（美化版）
-     */
-    private void showFirstLaunchGuideDialog() {
-        // 创建自定义对话框
-        android.app.Dialog dialog = new android.app.Dialog(this);
-        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-        dialog.setContentView(R.layout.dialog_first_launch_guide);
-        dialog.setCancelable(false);
-
-        // 设置对话框窗口属性
-        android.view.Window window = dialog.getWindow();
-        if (window != null) {
-            // 设置背景透明（让圆角生效）
-            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
-            // 设置对话框宽度
-            android.view.WindowManager.LayoutParams params = window.getAttributes();
-            params.width = (int) (getResources().getDisplayMetrics().widthPixels * 0.85);
-            window.setAttributes(params);
-        }
-
-        // 加载二维码图片
-        android.widget.ImageView ivQrcode = dialog.findViewById(R.id.iv_qrcode);
-        loadQrcodeImage(ivQrcode);
-
-        // 设置确认按钮点击事件
-        dialog.findViewById(R.id.btn_confirm).setOnClickListener(v -> dialog.dismiss());
-
-        dialog.show();
-    }
-
-    /**
-     * 加载打赏二维码图片（URL经过混淆处理）
-     */
-    private void loadQrcodeImage(android.widget.ImageView imageView) {
-        // 根据屏幕密度动态设置二维码尺寸
-        // 低DPI大屏设备使用更大尺寸，高DPI设备使用适中尺寸
-        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-        float density = dm.density;
-        int screenWidthPx = dm.widthPixels;
-        
-        // 计算二维码尺寸（像素）
-        // density: mdpi=1.0, hdpi=1.5, xhdpi=2.0, xxhdpi=3.0, xxxhdpi=4.0
-        int qrcodeSizePx;
-        if (density <= 1.0f) {
-            // mdpi 或更低密度（大屏低DPI设备）：使用屏幕宽度的25%
-            qrcodeSizePx = (int) (screenWidthPx * 0.25f);
-        } else if (density <= 1.5f) {
-            // hdpi：使用屏幕宽度的22%
-            qrcodeSizePx = (int) (screenWidthPx * 0.22f);
-        } else if (density <= 2.0f) {
-            // xhdpi：使用屏幕宽度的20%
-            qrcodeSizePx = (int) (screenWidthPx * 0.20f);
-        } else {
-            // xxhdpi 及以上（高密度设备）：使用屏幕宽度的18%
-            qrcodeSizePx = (int) (screenWidthPx * 0.18f);
-        }
-        
-        // 设置ImageView尺寸
-        android.view.ViewGroup.LayoutParams params = imageView.getLayoutParams();
-        params.width = qrcodeSizePx;
-        params.height = qrcodeSizePx;
-        imageView.setLayoutParams(params);
-        
-        // URL混淆存储，防止被轻易修改
-        // 原始URL经过Base64编码后分段存储
-        final String[] p = {
-            "aHR0cHM6Ly9ldmNhbS5jaGF0d2Vi", // 第一段
-            "LmNsb3VkLzE3Njk0NzcxOTc4NTUu", // 第二段  
-            "anBn"                           // 第三段
-        };
-        
-        new Thread(() -> {
-            try {
-                // 组合并解码URL
-                String encoded = p[0] + p[1] + p[2];
-                String url = new String(android.util.Base64.decode(encoded, android.util.Base64.DEFAULT));
-                
-                // 下载图片
-                java.net.URL imageUrl = new java.net.URL(url);
-                java.net.HttpURLConnection conn = (java.net.HttpURLConnection) imageUrl.openConnection();
-                conn.setConnectTimeout(5000);
-                conn.setReadTimeout(5000);
-                conn.setDoInput(true);
-                conn.connect();
-                
-                java.io.InputStream is = conn.getInputStream();
-                final android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeStream(is);
-                is.close();
-                conn.disconnect();
-                
-                // 在主线程更新UI
-                if (bitmap != null) {
-                    runOnUiThread(() -> imageView.setImageBitmap(bitmap));
-                }
-            } catch (Exception e) {
-                AppLog.e(TAG, "加载二维码图片失败: " + e.getMessage());
-            }
-        }).start();
     }
 
     /**
@@ -4499,9 +4384,6 @@ public class MainActivity extends AppCompatActivity {
                 // 注意：录制计时器延迟到首次写入回调中启动
                 // 这样计时从"有效录制"开始，而不是从"尝试录制"开始
 
-                // 发送录制状态广播（通知悬浮窗）
-                FloatingWindowService.sendRecordingStateChanged(this, true);
-
                 // 显示提示：优先显示回退提示（每次冷启动只显示一次）
                 if (isFallback && !AppConfig.isSdFallbackShownThisSession()) {
                     AppConfig.setSdFallbackShownThisSession(true);
@@ -4545,9 +4427,6 @@ public class MainActivity extends AppCompatActivity {
             // 停止录制计时器
             stopRecordingTimer();
 
-            // 发送录制状态广播（通知悬浮窗）
-            FloatingWindowService.sendRecordingStateChanged(this, false);
-
             Toast.makeText(this, "录制已停止", Toast.LENGTH_SHORT).show();
             AppLog.d(TAG, "Recording stopped, foreground service stopped");
         } else {
@@ -4580,9 +4459,6 @@ public class MainActivity extends AppCompatActivity {
         telegramBotManager = null;
         telegramApiClient = null;
 
-        // 释放悬浮窗服务
-        FloatingWindowService.stop(this);
-        
         // 释放持续唤醒锁
         WakeUpHelper.releasePersistentWakeLock();
 
@@ -5476,13 +5352,6 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * 发送当前录制状态广播（供悬浮窗服务查询）
-     */
-    public void broadcastCurrentRecordingState() {
-        FloatingWindowService.sendRecordingStateChanged(this, isRecording);
-    }
-    
-    /**
      * 重启存储清理任务（配置更改后调用）
      */
     public void restartStorageCleanupTask() {
@@ -5534,11 +5403,6 @@ public class MainActivity extends AppCompatActivity {
         // 暂停心跳推图（进入后台时）
         if (heartbeatManager != null) {
             heartbeatManager.pause();
-        }
-        
-        // 通知悬浮窗服务：应用进入后台，显示悬浮窗
-        if (appConfig.isFloatingWindowEnabled()) {
-            FloatingWindowService.sendAppForegroundState(this, false);
         }
         
         // 根据是否正在录制，决定如何处理摄像头
@@ -5619,11 +5483,6 @@ public class MainActivity extends AppCompatActivity {
         hasBeenResumedOnce = true;
         
         AppLog.d(TAG, "onResume called, wasInBackground=" + wasInBackground + ", isRecording=" + isRecording + ", firstResume=" + wasFirstResume);
-        
-        // 通知悬浮窗服务：应用进入前台，隐藏悬浮窗
-        if (appConfig.isFloatingWindowEnabled()) {
-            FloatingWindowService.sendAppForegroundState(this, true);
-        }
         
         // 返回前台时，检查摄像头连接状态
         if (cameraManager != null && wasInBackground) {
