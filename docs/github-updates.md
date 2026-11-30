@@ -1,6 +1,6 @@
 # GitHub 在线更新
 
-车机从 `lanyuzx/EVCam-HaoYue` 的 GitHub Releases 读取 `update-platform.json` 或
+从 v156 开始，车机从公开仓库 `lanyuzx/EVCam-HaoYue-Releases` 的 GitHub Releases 读取 `update-platform.json` 或
 `update-standard.json`。用户先覆盖安装一次带更新器的版本。在设置中检查并下载更新，
 停车停止录像后，由系统安装器确认覆盖安装。正式版不应指向草稿或预发布版本。
 

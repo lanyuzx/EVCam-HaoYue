@@ -33,7 +33,7 @@ import okhttp3.ResponseBody;
 
 /** Checks a signed manifest on GitHub Releases and prepares a matching APK for Android's installer. */
 public final class VersionUpdateManager {
-    private static final String RELEASES = "https://github.com/lanyuzx/EVCam-HaoYue/releases/";
+    private static final String RELEASES = "https://github.com/lanyuzx/EVCam-HaoYue-Releases/releases/";
     private static final String PUBLIC_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDOAq4AN+BCB3B5bZIyBA1FZIIyxqEcqkIMD9o0qBP7Stct34zjkWl62KHdHqoMfGvnpZejiQr9gTb/yMQY3hYQ==";
     private static final int MAX_MANIFEST = 64 * 1024;
     private static final long MAX_APK = 256L * 1024 * 1024;
