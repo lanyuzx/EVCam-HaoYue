@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="disclaimer_card">#F5F7FA</color>
+    <color name="disclaimer_border">#DDE3EB</color>
+    <color name="disclaimer_body">#364152</color>
+    <color name="disclaimer_warning">#FFF2E5</color>
+    <color name="disclaimer_warning_text">#873813</color>
+    <color name="disclaimer_action">#215F9D</color>
+</resources>

@@ -3,10 +3,7 @@ package com.kooo.evcam;
 import android.app.Dialog;
 import android.graphics.Color;
 import android.os.Bundle;
-import android.view.Gravity;
-import android.view.LayoutInflater;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -23,8 +20,6 @@ import androidx.fragment.app.DialogFragment;
  * 六条条款文案与 hyauto.soutai.cloud 官网免责声明保持一致（2026-11-29 同步）。
  */
 public class RiskDisclaimerDialogFragment extends DialogFragment {
-
-    private static final String TAG = "RiskDisclaimer";
 
     /** {编号, 标题, 正文, 附加警示(可为空)} */
     private static final String[][] ITEMS = {
@@ -61,15 +56,15 @@ public class RiskDisclaimerDialogFragment extends DialogFragment {
         if (window != null) {
             window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
             WindowManager.LayoutParams params = window.getAttributes();
-            params.width = (int) (requireContext().getResources().getDisplayMetrics().widthPixels * 0.88);
-            params.height = (int) (requireContext().getResources().getDisplayMetrics().heightPixels * 0.80);
+            android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+            params.width = Math.min(Math.round(metrics.widthPixels * 0.92f), dp(940));
+            params.height = Math.round(metrics.heightPixels * 0.86f);
             window.setAttributes(params);
         }
 
         LinearLayout container = dialog.findViewById(R.id.disclaimer_items);
-        LayoutInflater inflater = LayoutInflater.from(requireContext());
         for (String[] item : ITEMS) {
-            container.addView(buildItemView(inflater, container, item));
+            container.addView(buildItemView(item));
         }
 
         Button agreeButton = dialog.findViewById(R.id.btn_agree_disclaimer);
@@ -79,65 +74,56 @@ public class RiskDisclaimerDialogFragment extends DialogFragment {
     }
 
     /** 构建单条条款卡片视图。 */
-    private View buildItemView(LayoutInflater inflater, ViewGroup parent, String[] item) {
+    private View buildItemView(String[] item) {
         android.content.Context ctx = requireContext();
-        float dp = ctx.getResources().getDisplayMetrics().density;
 
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        cardParams.topMargin = (int) (8 * dp);
+        cardParams.bottomMargin = dp(8);
         card.setLayoutParams(cardParams);
-        int pad = (int) (12 * dp);
-        card.setPadding(pad, pad, pad, pad);
-        card.setBackgroundResource(R.drawable.camera_label_background_multiview);
-
-        // 第一行：编号 + 标题
-        LinearLayout header = new LinearLayout(ctx);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        card.addView(header, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        TextView no = new TextView(ctx);
-        no.setText(item[0]);
-        no.setTextSize(13);
-        no.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        no.setTextColor(0xFFEF6C00);
-        header.addView(no);
+        card.setBackgroundResource(R.drawable.disclaimer_card_background);
+        card.setPadding(dp(14), dp(10), dp(14), dp(10));
 
         TextView title = new TextView(ctx);
-        title.setText("  " + item[1]);
-        title.setTextSize(15);
+        title.setText(item[0] + "  " + item[1]);
+        title.setTextSize(16);
         title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        title.setTextColor(ctx.getResources().getColor(R.color.text_primary, null));
-        header.addView(title);
+        title.setTextColor(ctx.getColor(R.color.text_primary));
+        title.setAccessibilityHeading(true);
+        card.addView(title);
 
         // 正文
         TextView text = new TextView(ctx);
         text.setText(item[2]);
-        text.setTextSize(13);
-        text.setLineSpacing(0, 1.15f);
-        text.setTextColor(ctx.getResources().getColor(R.color.text_secondary, null));
+        text.setTextSize(15);
+        text.setLineSpacing(dp(3), 1f);
+        text.setTextColor(ctx.getColor(R.color.disclaimer_body));
         LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        textParams.topMargin = (int) (4 * dp);
+        textParams.topMargin = dp(4);
         card.addView(text, textParams);
 
         // 附加警示（如第 03 条长时间录制警示）
         if (item[3] != null) {
             TextView warn = new TextView(ctx);
             warn.setText("⚠ " + item[3]);
-            warn.setTextSize(12);
-            warn.setLineSpacing(0, 1.15f);
-            warn.setTextColor(0xFFC62828);
+            warn.setTextSize(14);
+            warn.setLineSpacing(dp(3), 1f);
+            warn.setTextColor(ctx.getColor(R.color.disclaimer_warning_text));
+            warn.setBackgroundResource(R.drawable.disclaimer_warning_background);
+            warn.setPadding(dp(10), dp(8), dp(10), dp(8));
             LinearLayout.LayoutParams warnParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            warnParams.topMargin = (int) (6 * dp);
+            warnParams.topMargin = dp(8);
             card.addView(warn, warnParams);
         }
 
         return card;
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 }
