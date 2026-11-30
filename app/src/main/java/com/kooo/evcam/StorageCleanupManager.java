@@ -78,7 +78,7 @@ public class StorageCleanupManager {
         try {
             int limitGb = appConfig.getVideoStorageLimitGb();
             if (limitGb <= 0) return;
-            cleanupDirectory(StorageHelper.getVideoDir(context),
+            cleanupDirectory(getVideoQuotaDirectory(),
                     limitGb * GB_TO_BYTES, "视频", protectedSegment);
         } catch (Throwable t) {
             AppLog.w(TAG, "静默视频清理失败: " + t.getMessage());
@@ -141,7 +141,7 @@ public class StorageCleanupManager {
         // 检测并清理视频
         if (videoLimitGb > 0) {
             CleanupResult videoResult = cleanupDirectory(
-                StorageHelper.getVideoDir(context),
+                getVideoQuotaDirectory(),
                 videoLimitGb * GB_TO_BYTES,
                 "视频",
                 null
@@ -219,7 +219,7 @@ public class StorageCleanupManager {
         if (directory == null || !directory.exists() || !directory.isDirectory()) {
             return new CleanupResult();
         }
-        File[] files = directory.listFiles(File::isFile);
+        File[] files = directory.listFiles(StorageCleanupManager::isCleanupFile);
         if (files == null || files.length == 0) {
             return new CleanupResult();
         }
@@ -257,7 +257,7 @@ public class StorageCleanupManager {
             AppLog.w(TAG, typeName + "目录不存在: " + (directory != null ? directory.getAbsolutePath() : "null"));
             return result;
         }
-        File[] files = directory.listFiles(File::isFile);
+        File[] files = directory.listFiles(StorageCleanupManager::isCleanupFile);
         if (files == null || files.length == 0) {
             AppLog.d(TAG, typeName + "目录为空");
             return result;
@@ -290,7 +290,7 @@ public class StorageCleanupManager {
                                          String typeName, String protectedSegment) {
         final int MIN_KEEP_SEGMENTS = 2;
         CleanupResult result = new CleanupResult();
-        File[] files = directory.listFiles(File::isFile);
+        File[] files = directory.listFiles(StorageCleanupManager::isCleanupFile);
         if (files == null || files.length == 0) return result;
 
         long current = 0;
@@ -352,10 +352,16 @@ public class StorageCleanupManager {
         return result;
     }
 
-    /**
-     * 文件名 yyyyMMdd_HHmmss_front.mp4 -> yyyyMMdd_HHmmss 分段键。
-     * 不是四路后缀的文件（例如照片）各自成组，避免把一整天的照片当成一段删掉。
-     */
+    private File getVideoQuotaDirectory() {
+        return appConfig.isEvsModeEnabled()
+                ? StorageHelper.getVideoDir(context, false) : StorageHelper.getVideoDir(context);
+    }
+
+    private static boolean isCleanupFile(File file) {
+        return file.isFile() && !file.getName().endsWith(EvsUsbRelay.PART_SUFFIX);
+    }
+
+    /** 四路文件按时间戳分组，其它文件各自成组。 */
     private static String segmentKey(String name) {
         // 录制中的文件是 .mp4.tmp，先去掉 .tmp，再按四路后缀分组
         String base = name;

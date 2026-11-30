@@ -44,6 +44,8 @@ public class LicenseActivity extends AppCompatActivity {
 
     private boolean manageMode = false;
     private boolean trialExpired = false;
+    private View restoreLicenseButton;
+    private boolean returningFromStorageSettings;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -74,6 +76,8 @@ public class LicenseActivity extends AppCompatActivity {
         btnCopy = findViewById(R.id.btn_copy_install_code);
         btnPaste = findViewById(R.id.btn_paste_license);
         btnBack = findViewById(R.id.btn_license_back);
+        restoreLicenseButton = findViewById(R.id.btn_restore_local_license);
+        restoreLicenseButton.setOnClickListener(v -> openStorageSettings());
 
         // 2026-11-28 起只支持 9 位注册码激活，长授权码入口已移除。
         etLicense.setSingleLine(true);
@@ -89,7 +93,7 @@ public class LicenseActivity extends AppCompatActivity {
             if (trialExpiredPanel != null) trialExpiredPanel.setVisibility(View.VISIBLE);
         } else if (manageMode) {
             tvTitle.setText("授权管理");
-            tvSubtitle.setText("覆盖安装不会失效；卸载或清除应用数据后需要重新激活。");
+            tvSubtitle.setText("同一车机重装同签名版本，可从本机凭据恢复授权。");
             if (trialExpiredPanel != null) trialExpiredPanel.setVisibility(View.GONE);
         } else {
             tvTitle.setText("应用激活");
@@ -99,7 +103,7 @@ public class LicenseActivity extends AppCompatActivity {
 
         refreshStatus();
 
-        btnCopy.setOnClickListener(v -> copyInstallCode(installCode));
+        btnCopy.setOnClickListener(v -> copyInstallCode(LicenseManager.getInstallCode(this)));
         btnPaste.setOnClickListener(v -> pasteLicense());
         btnActivate.setOnClickListener(v -> doActivate());
         if (btnBack != null) {
@@ -113,9 +117,14 @@ public class LicenseActivity extends AppCompatActivity {
 
     private void refreshStatus() {
         boolean activated = LicenseManager.isActivated(this);
+        boolean recoverySaved = activated && LicenseManager.isRecoverySaved();
+        boolean needsStorage = android.os.Build.VERSION.SDK_INT >= 30
+                && !android.os.Environment.isExternalStorageManager() && !recoverySaved;
+        restoreLicenseButton.setVisibility(needsStorage ? View.VISIBLE : View.GONE);
         if (activated) {
             tvStatus.setTextColor(Color.parseColor("#2E7D32"));
-            tvStatus.setText("状态：已激活\n" + LicenseManager.describeLicense(this));
+            tvStatus.setText("状态：已激活\n" + LicenseManager.describeLicense(this)
+                    + (recoverySaved ? "\n本机重装凭据已保存" : "\n本机重装凭据未保存"));
             if (trialExpiredPanel != null) trialExpiredPanel.setVisibility(View.GONE);
         } else if (trialExpired || TrialManager.isExpired(this)) {
             trialExpired = true;
@@ -125,6 +134,18 @@ public class LicenseActivity extends AppCompatActivity {
         } else {
             tvStatus.setTextColor(Color.parseColor("#EF6C00"));
             tvStatus.setText("状态：试用中\n" + TrialManager.describeRemaining(this));
+        }
+    }
+
+    private void openStorageSettings() {
+        try {
+            Intent intent = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    android.net.Uri.fromParts("package", getPackageName(), null));
+            returningFromStorageSettings = true;
+            startActivity(intent);
+        } catch (RuntimeException e) {
+            returningFromStorageSettings = false;
+            Toast.makeText(this, "无法打开存储权限设置", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -174,7 +195,7 @@ public class LicenseActivity extends AppCompatActivity {
             tvStatus.setText("激活失败：" + result.message);
             return;
         }
-        Toast.makeText(this, "激活成功", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, result.message, Toast.LENGTH_LONG).show();
         refreshStatus();
         if (!manageMode) {
             openMain();
@@ -213,6 +234,17 @@ public class LicenseActivity extends AppCompatActivity {
         super.onResume();
         // 从系统设置/剪贴板返回后刷新状态。
         if (tvStatus != null) {
+            if (returningFromStorageSettings) {
+                returningFromStorageSettings = false;
+                LicenseManager.retryRecoveryBackup(this);
+            }
+            if (LicenseManager.isActivated(this)) {
+                if (!manageMode) {
+                    openMain();
+                    return;
+                }
+                tvInstallCode.setText(LicenseManager.getInstallCode(this));
+            }
             refreshStatus();
         }
     }

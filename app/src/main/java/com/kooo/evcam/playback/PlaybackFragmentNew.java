@@ -33,6 +33,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import android.widget.PopupMenu;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.kooo.evcam.EvsUsbRelay;
 import com.kooo.evcam.MainActivity;
 import com.kooo.evcam.R;
 import com.kooo.evcam.StorageHelper;
@@ -620,13 +621,13 @@ public class PlaybackFragmentNew extends Fragment {
         dateSections.clear();
 
         File saveDir = StorageHelper.getVideoDir(getContext());
-        if (!saveDir.exists() || !saveDir.isDirectory()) {
-            showEmptyState();
-            return;
-        }
-
         File[] files = saveDir.listFiles((dir, name) -> name.toLowerCase().endsWith(".mp4"));
         List<File> allFiles = new ArrayList<>();
+        File[] pending = EvsUsbRelay.getPendingDirectory(requireContext()).listFiles(
+                (dir, name) -> name.endsWith(".mp4"));
+        if (pending != null) {
+            allFiles.addAll(Arrays.asList(pending));
+        }
         if (files != null) {
             allFiles.addAll(Arrays.asList(files));
         }

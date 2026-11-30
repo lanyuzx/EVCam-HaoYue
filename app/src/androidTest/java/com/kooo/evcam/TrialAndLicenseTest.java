@@ -127,7 +127,7 @@ public class TrialAndLicenseTest {
         }
         javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
         mac.init(new javax.crypto.spec.SecretKeySpec(
-                hexToBytes("6f652a6e6ee35a4f447607e9be093e56dda2c06349943a44af00a0b537aef4a9"),
+                hexToBytes(BuildConfig.LEGACY_LICENSE_SECRET),
                 "HmacSHA256"));
         byte[] out = mac.doFinal(("evcam-short-v1|" + normalizedBuilder)
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -231,6 +231,23 @@ public class TrialAndLicenseTest {
         assertTrue(LicenseManager.activate(c, code).ok);
         assertTrue(LicenseManager.isActivated(c));
         license.edit().clear().commit();
+    }
+
+    @Test
+    public void licenseRecoveryIsBoundToDeviceAndLicense() throws Exception {
+        Context c = context();
+        c.getSharedPreferences("license", Context.MODE_PRIVATE).edit().clear().commit();
+        String installCode = LicenseManager.getInstallCode(c);
+        Method compute = LicenseManager.class.getDeclaredMethod("computeShortCode", String.class);
+        compute.setAccessible(true);
+        String code = (String) compute.invoke(null, installCode);
+        String device = "device-A";
+        String record = LicenseManager.createRecoveryRecord(device, installCode, code);
+        assertEquals(installCode, LicenseManager.verifyRecoveryRecord(device, record)[0]);
+        assertEquals(null, LicenseManager.verifyRecoveryRecord("device-B", record));
+        assertEquals(null, LicenseManager.verifyRecoveryRecord(device,
+                LicenseManager.createRecoveryRecord(device, installCode, "000000000")));
+        c.getSharedPreferences("license", Context.MODE_PRIVATE).edit().clear().commit();
     }
 
     @Test

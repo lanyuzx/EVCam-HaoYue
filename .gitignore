@@ -10,3 +10,9 @@ local.properties
 *.log
 captures/
 .trae/
+*.jks
+*.keystore
+*.pk8
+*.p12
+*.key
+*.pem

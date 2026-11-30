@@ -95,6 +95,7 @@ public class EvsRecordingService extends Service {
     private volatile EvsRecordingManager manager;
     private PowerManager.WakeLock wakeLock;
     private NotificationManager notificationManager;
+    private EvsUsbRelay usbRelay;
 
     private volatile boolean running = false;
     private volatile boolean destroyed = false;
@@ -169,6 +170,7 @@ public class EvsRecordingService extends Service {
         serviceStartedAt = SystemClock.uptimeMillis();
         lastRestartAt = serviceStartedAt;
         acquireWakeLock();
+        usbRelay = new EvsUsbRelay(this);
         new Thread(this::startRecording, "EvsServiceStart").start();
         startWatchdog();
         startAvmWatch();
@@ -576,6 +578,10 @@ public class EvsRecordingService extends Service {
         avmResuming = false;
         stopWatchdog();
         stopAvmWatch();
+        if (usbRelay != null) {
+            usbRelay.stop();
+            usbRelay = null;
+        }
         synchronized (lifecycleLock) {
             if (manager != null) {
                 manager.stop();

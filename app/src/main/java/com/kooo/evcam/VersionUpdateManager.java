@@ -3,442 +3,265 @@ package com.kooo.evcam;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.os.Environment;
+import android.content.pm.Signature;
 import android.os.Handler;
 import android.os.Looper;
+
+import com.google.gson.Gson;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
+import java.security.MessageDigest;
+import java.security.PublicKey;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.Base64;
+import java.util.HashSet;
+import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.Call;
-import okhttp3.Callback;
+import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 
-/**
- * 版本更新管理器
- * 负责检查新版本和下载 APK 文件
- */
-public class VersionUpdateManager {
-    private static final String TAG = "VersionUpdateManager";
-    
-    // 默认更新服务器配置
-    private static final String VERSION_FILE = "version.txt";
-    // APK 文件名格式：EVCam-v{版本号}-release.apk
-    private static final String APK_FILE_PATTERN = "EVCam-v%s-release.apk";
-    
+/** Checks a signed manifest on GitHub Releases and prepares a matching APK for Android's installer. */
+public final class VersionUpdateManager {
+    private static final String TRACK = "haoyue-l-2023";
+    private static final String TRACK_METADATA = "com.kooo.evcam.UPDATE_TRACK";
+    private static final String RELEASES = "https://github.com/lanyuzx/EVCam-HaoYue-Releases/releases/";
+    private static final String RELEASE_TAG = "haoyue-l-2023-stable";
+    private static final String PUBLIC_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDOAq4AN+BCB3B5bZIyBA1FZIIyxqEcqkIMD9o0qBP7Stct34zjkWl62KHdHqoMfGvnpZejiQr9gTb/yMQY3hYQ==";
+    private static final int MAX_MANIFEST = 64 * 1024;
+    private static final long MAX_APK = 256L * 1024 * 1024;
+    private static final Gson JSON = new Gson();
+    private static final OkHttpClient HTTP = new OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(10, TimeUnit.MINUTES)
+            .followSslRedirects(false)
+            .build();
+
     private final Context context;
-    private final AppConfig appConfig;
-    private final OkHttpClient httpClient;
-    private final Handler mainHandler;
-    
-    // 当前下载任务，用于取消
-    private Call currentDownloadCall;
-    
-    /**
-     * 版本检查回调
-     */
-    public interface UpdateCheckCallback {
-        /**
-         * 发现新版本
-         * @param newVersion 新版本号
-         */
-        void onUpdateAvailable(String newVersion);
-        
-        /**
-         * 已是最新版本
-         */
-        void onNoUpdate();
-        
-        /**
-         * 检查失败
-         * @param error 错误信息
-         */
-        void onError(String error);
-    }
-    
-    /**
-     * 下载回调
-     */
-    public interface DownloadCallback {
-        /**
-         * 下载进度更新
-         * @param progress 进度百分比 (0-100)
-         */
-        void onProgress(int progress);
-        
-        /**
-         * 下载完成
-         * @param apkFile 下载的 APK 文件
-         */
-        void onComplete(File apkFile);
-        
-        /**
-         * 下载失败
-         * @param error 错误信息
-         */
-        void onError(String error);
-    }
-    
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private volatile Call download;
+
     public VersionUpdateManager(Context context) {
         this.context = context.getApplicationContext();
-        this.appConfig = new AppConfig(context);
-        this.mainHandler = new Handler(Looper.getMainLooper());
-        
-        // 配置 OkHttpClient
-        this.httpClient = new OkHttpClient.Builder()
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(60, TimeUnit.SECONDS)
-                .writeTimeout(60, TimeUnit.SECONDS)
-                .build();
     }
-    
-    /**
-     * 获取当前应用版本号
-     */
+
+    public interface UpdateCheckCallback {
+        void onUpdateAvailable(Update update);
+        void onNoUpdate();
+        void onError(String error);
+    }
+
+    public interface DownloadCallback {
+        void onProgress(int progress);
+        void onComplete(File file);
+        void onError(String error);
+    }
+
+    public static final class Update {
+        String track;
+        String flavor;
+        String packageName;
+        String versionName;
+        long versionCode;
+        long size;
+        String sha256;
+        String tag;
+        String notes;
+    }
+
+    private static final class SignedManifest {
+        String payload;
+        String signature;
+    }
+
     public String getCurrentVersion() {
         try {
-            PackageInfo packageInfo = context.getPackageManager()
-                    .getPackageInfo(context.getPackageName(), 0);
-            return packageInfo.versionName;
+            return installed().versionName;
         } catch (PackageManager.NameNotFoundException e) {
-            AppLog.e(TAG, "获取版本号失败: " + e.getMessage());
             return "unknown";
         }
     }
-    
-    /**
-     * 获取更新服务器基础 URL
-     */
-    private String getBaseUrl() {
-        String url = appConfig.getUpdateServerUrl();
-        if (url == null || url.isEmpty()) {
-            return null;
-        }
-        // 确保 URL 以 / 结尾
-        if (!url.endsWith("/")) {
-            url += "/";
-        }
-        return url;
+
+    private PackageInfo installed() throws PackageManager.NameNotFoundException {
+        return context.getPackageManager().getPackageInfo(context.getPackageName(),
+                PackageManager.GET_SIGNING_CERTIFICATES);
     }
-    
-    /**
-     * 检查是否配置了更新服务器
-     */
-    public boolean isUpdateServerConfigured() {
-        String url = appConfig.getUpdateServerUrl();
-        return url != null && !url.isEmpty();
-    }
-    
-    /**
-     * 检查更新
-     */
+
     public void checkUpdate(UpdateCheckCallback callback) {
-        String baseUrl = getBaseUrl();
-        if (baseUrl == null) {
-            mainHandler.post(() -> callback.onError("未配置更新服务器地址"));
-            return;
-        }
-        
-        String versionUrl = baseUrl + VERSION_FILE;
-        AppLog.d(TAG, "检查版本更新: " + versionUrl);
-        
-        Request request = new Request.Builder()
-                .url(versionUrl)
-                .get()
-                .build();
-        
-        httpClient.newCall(request).enqueue(new Callback() {
-            @Override
-            public void onFailure(Call call, IOException e) {
-                AppLog.e(TAG, "版本检查失败: " + e.getMessage());
-                mainHandler.post(() -> callback.onError("网络错误: " + e.getMessage()));
-            }
-            
-            @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                try {
-                    if (!response.isSuccessful()) {
-                        AppLog.e(TAG, "版本检查失败，HTTP 状态码: " + response.code());
-                        mainHandler.post(() -> callback.onError("服务器错误: " + response.code()));
-                        return;
-                    }
-                    
-                    ResponseBody body = response.body();
-                    if (body == null) {
-                        mainHandler.post(() -> callback.onError("服务器返回空响应"));
-                        return;
-                    }
-                    
-                    String remoteVersion = body.string().trim();
-                    AppLog.d(TAG, "服务器版本: " + remoteVersion);
-                    
-                    // 验证版本号格式
-                    if (!isValidVersionFormat(remoteVersion)) {
-                        mainHandler.post(() -> callback.onError("无效的版本号格式: " + remoteVersion));
-                        return;
-                    }
-                    
-                    String currentVersion = getCurrentVersion();
-                    AppLog.d(TAG, "当前版本: " + currentVersion + ", 远程版本: " + remoteVersion);
-                    
-                    if (isNewerVersion(remoteVersion, currentVersion)) {
-                        mainHandler.post(() -> callback.onUpdateAvailable(remoteVersion));
-                    } else {
-                        mainHandler.post(() -> callback.onNoUpdate());
-                    }
-                } finally {
-                    response.close();
+        Call request = HTTP.newCall(new Request.Builder()
+                .url(RELEASES + "download/" + RELEASE_TAG + "/update-" + TRACK + "-" + BuildConfig.FLAVOR + ".json")
+                .build());
+        request.timeout().timeout(30, TimeUnit.SECONDS);
+        HTTP.dispatcher().executorService().execute(() -> {
+            try (Response response = request.execute()) {
+                ResponseBody body = requireBody(response);
+                if (body.source().request(MAX_MANIFEST + 1L)) {
+                    throw new IOException("更新清单过大");
                 }
-            }
-        });
-    }
-    
-    /**
-     * 下载 APK 文件
-     * @param newVersion 新版本号，用于构建文件名和命名本地文件
-     */
-    public void downloadApk(String newVersion, DownloadCallback callback) {
-        String baseUrl = getBaseUrl();
-        if (baseUrl == null) {
-            mainHandler.post(() -> callback.onError("未配置更新服务器地址"));
-            return;
-        }
-        
-        // 根据版本号构建 APK 文件名
-        String apkFileName = String.format(APK_FILE_PATTERN, newVersion);
-        String apkUrl = baseUrl + apkFileName;
-        AppLog.d(TAG, "开始下载 APK: " + apkUrl);
-        
-        Request request = new Request.Builder()
-                .url(apkUrl)
-                .get()
-                .build();
-        
-        currentDownloadCall = httpClient.newCall(request);
-        currentDownloadCall.enqueue(new Callback() {
-            @Override
-            public void onFailure(Call call, IOException e) {
-                currentDownloadCall = null;
-                if (call.isCanceled()) {
-                    AppLog.d(TAG, "下载已取消");
-                    mainHandler.post(() -> callback.onError("下载已取消"));
+                byte[] bytes = body.source().readByteArray();
+                Update update = verifyManifest(bytes, PUBLIC_KEY, BuildConfig.FLAVOR, context.getPackageName());
+                if (update.versionCode > installed().getLongVersionCode()) {
+                    main.post(() -> callback.onUpdateAvailable(update));
                 } else {
-                    AppLog.e(TAG, "下载失败: " + e.getMessage());
-                    mainHandler.post(() -> callback.onError("下载失败: " + e.getMessage()));
+                    main.post(callback::onNoUpdate);
                 }
-            }
-            
-            @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                currentDownloadCall = null;
-                
-                if (!response.isSuccessful()) {
-                    AppLog.e(TAG, "下载失败，HTTP 状态码: " + response.code());
-                    mainHandler.post(() -> callback.onError("服务器错误: " + response.code()));
-                    response.close();
-                    return;
-                }
-                
-                ResponseBody body = response.body();
-                if (body == null) {
-                    mainHandler.post(() -> callback.onError("服务器返回空响应"));
-                    return;
-                }
-                
-                try {
-                    // 获取文件大小
-                    long contentLength = body.contentLength();
-                    AppLog.d(TAG, "APK 文件大小: " + contentLength + " bytes");
-                    
-                    // 创建目标文件
-                    File downloadDir = Environment.getExternalStoragePublicDirectory(
-                            Environment.DIRECTORY_DOWNLOADS);
-                    if (!downloadDir.exists()) {
-                        downloadDir.mkdirs();
-                    }
-                    
-                    // 文件名：EVCam_版本号.apk
-                    String fileName = "EVCam_" + newVersion + ".apk";
-                    File apkFile = new File(downloadDir, fileName);
-                    
-                    // 如果文件已存在，先删除
-                    if (apkFile.exists()) {
-                        apkFile.delete();
-                    }
-                    
-                    // 写入文件
-                    InputStream inputStream = body.byteStream();
-                    FileOutputStream outputStream = new FileOutputStream(apkFile);
-                    
-                    byte[] buffer = new byte[8192];
-                    long downloadedBytes = 0;
-                    int bytesRead;
-                    int lastProgress = 0;
-                    
-                    while ((bytesRead = inputStream.read(buffer)) != -1) {
-                        outputStream.write(buffer, 0, bytesRead);
-                        downloadedBytes += bytesRead;
-                        
-                        // 计算进度
-                        if (contentLength > 0) {
-                            int progress = (int) (downloadedBytes * 100 / contentLength);
-                            if (progress != lastProgress) {
-                                lastProgress = progress;
-                                final int finalProgress = progress;
-                                mainHandler.post(() -> callback.onProgress(finalProgress));
-                            }
-                        }
-                    }
-                    
-                    outputStream.flush();
-                    outputStream.close();
-                    inputStream.close();
-                    
-                    AppLog.d(TAG, "APK 下载完成: " + apkFile.getAbsolutePath());
-                    mainHandler.post(() -> callback.onComplete(apkFile));
-                    
-                } catch (IOException e) {
-                    AppLog.e(TAG, "保存文件失败: " + e.getMessage());
-                    mainHandler.post(() -> callback.onError("保存文件失败: " + e.getMessage()));
-                } finally {
-                    response.close();
-                }
+            } catch (Exception e) {
+                AppLog.w("VersionUpdate", "检查失败: " + e.getClass().getSimpleName());
+                main.post(() -> callback.onError(userError(e, "更新清单校验失败")));
             }
         });
     }
-    
-    /**
-     * 取消当前下载
-     */
-    public void cancelDownload() {
-        if (currentDownloadCall != null && !currentDownloadCall.isCanceled()) {
-            currentDownloadCall.cancel();
-            AppLog.d(TAG, "取消下载");
+
+    static Update verifyManifest(byte[] bytes, String publicKey, String flavor, String packageName)
+            throws GeneralSecurityException, IOException {
+        SignedManifest envelope = JSON.fromJson(new String(bytes, StandardCharsets.UTF_8), SignedManifest.class);
+        if (envelope == null || envelope.payload == null || envelope.signature == null) {
+            throw new IOException("缺少更新清单签名");
         }
-    }
-    
-    /**
-     * 验证版本号格式
-     * 支持格式：1.0.0、1.0.0-test-01301530 等
-     */
-    private boolean isValidVersionFormat(String version) {
-        if (version == null || version.isEmpty()) {
-            return false;
+        byte[] payload = Base64.getDecoder().decode(envelope.payload);
+        PublicKey key = KeyFactory.getInstance("EC").generatePublic(
+                new X509EncodedKeySpec(Base64.getDecoder().decode(publicKey)));
+        java.security.Signature verifier = java.security.Signature.getInstance("SHA256withECDSA");
+        verifier.initVerify(key);
+        verifier.update(payload);
+        if (!verifier.verify(Base64.getDecoder().decode(envelope.signature))) {
+            throw new IOException("更新清单签名不匹配");
         }
-        // 简单验证：至少包含一个数字和一个点
-        return version.matches("^\\d+\\.\\d+.*$");
+        Update update = JSON.fromJson(new String(payload, StandardCharsets.UTF_8), Update.class);
+        if (update == null || !TRACK.equals(update.track)
+                || !flavor.equals(update.flavor) || !packageName.equals(update.packageName)
+                || update.versionCode <= 0 || update.size <= 0 || update.size > MAX_APK
+                || update.sha256 == null || !update.sha256.matches("[0-9a-f]{64}")
+                || update.tag == null || !update.tag.matches("v[0-9][0-9A-Za-z._-]{0,63}")
+                || update.versionName == null || !update.versionName.matches("[0-9][0-9A-Za-z._-]{0,63}")
+                || (update.notes != null && update.notes.length() > 4000)) {
+            throw new IOException("更新清单与当前版本不匹配或内容无效");
+        }
+        return update;
     }
-    
-    /**
-     * 比较版本号，判断 newVersion 是否比 currentVersion 更新
-     * 支持格式：1.0.3、1.0.3-test-01301530
-     * 
-     * 规则：
-     * 1. 主版本号不同时，数字大的更新（1.0.4 > 1.0.3-test-xxx > 1.0.3）
-     * 2. 主版本号相同时，有 -test- 后缀的比没有后缀的更新（1.0.3-test-xxx > 1.0.3）
-     * 3. 都有 -test- 后缀时，比较时间戳（1.0.3-test-02032310 > 1.0.3-test-02031200）
-     */
-    private boolean isNewerVersion(String newVersion, String currentVersion) {
+
+    public synchronized void downloadApk(Update update, DownloadCallback callback) {
+        if (download != null) {
+            main.post(() -> callback.onError("已有更新正在下载"));
+            return;
+        }
+        Call call = HTTP.newCall(new Request.Builder().url(RELEASES + "download/" + update.tag
+                + "/EVCam-" + TRACK + "-" + update.flavor + ".apk").build());
+        download = call;
+        HTTP.dispatcher().executorService().execute(() -> downloadApk(call, update, callback));
+    }
+
+    private void downloadApk(Call call, Update update, DownloadCallback callback) {
+        File partial = null;
+        File ready = null;
+        String error = null;
         try {
-            // 提取主版本号部分（去掉 -test-xxx 后缀）
-            String newMain = extractMainVersion(newVersion);
-            String currentMain = extractMainVersion(currentVersion);
-            
-            // 分割版本号
-            String[] newParts = newMain.split("\\.");
-            String[] currentParts = currentMain.split("\\.");
-            
-            // 比较主版本号每个部分
-            int maxLength = Math.max(newParts.length, currentParts.length);
-            for (int i = 0; i < maxLength; i++) {
-                int newPart = i < newParts.length ? parseVersionPart(newParts[i]) : 0;
-                int currentPart = i < currentParts.length ? parseVersionPart(currentParts[i]) : 0;
-                
-                if (newPart > currentPart) {
-                    return true;
-                } else if (newPart < currentPart) {
-                    return false;
-                }
+            File directory = new File(context.getCacheDir(), "updates");
+            if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("无法创建更新目录");
+            if (directory.getUsableSpace() < update.size + 64L * 1024 * 1024) {
+                throw new IOException("车机空间不足，无法下载更新");
             }
-            
-            // 主版本号相同，比较后缀
-            boolean newIsTest = newVersion.contains("-test-");
-            boolean currentIsTest = currentVersion.contains("-test-");
-            
-            // 测试版 > 正式版（主版本号相同时）
-            if (newIsTest && !currentIsTest) {
-                return true;  // 新版本是测试版，当前是正式版，测试版更新
+            partial = File.createTempFile("update-", ".part", directory);
+            try (Response response = call.execute()) {
+                saveApk(requireBody(response), partial, update, callback);
             }
-            
-            if (!newIsTest && currentIsTest) {
-                return false;  // 新版本是正式版，当前是测试版，不算更新
-            }
-            
-            // 两者都是测试版，比较时间戳
-            if (newIsTest && currentIsTest) {
-                String newTimestamp = extractTestTimestamp(newVersion);
-                String currentTimestamp = extractTestTimestamp(currentVersion);
-                return newTimestamp.compareTo(currentTimestamp) > 0;
-            }
-            
-            // 两者都是正式版且版本号相同
-            return false;
+            verifyApk(partial, update);
+            if (call.isCanceled()) throw new IOException("下载已取消");
+            File candidate = new File(directory, "EVCam-" + update.flavor + "-" + update.versionCode + ".apk");
+            if (!partial.renameTo(candidate)) throw new IOException("无法保存更新包");
+            ready = candidate;
         } catch (Exception e) {
-            AppLog.e(TAG, "版本比较失败: " + e.getMessage());
-            return false;
+            error = call.isCanceled() ? "下载已取消" : userError(e, "APK 校验或下载失败");
+        } finally {
+            if (partial != null && partial.exists()) partial.delete();
+            download = null;
         }
+        File result = ready;
+        String message = error;
+        if (result != null) main.post(() -> callback.onComplete(result));
+        else main.post(() -> callback.onError(message));
     }
-    
-    /**
-     * 提取主版本号（去掉 -test-xxx 后缀）
-     */
-    private String extractMainVersion(String version) {
-        int testIndex = version.indexOf("-test-");
-        if (testIndex > 0) {
-            return version.substring(0, testIndex);
-        }
-        // 处理其他可能的后缀（如 -alpha、-beta）
-        int dashIndex = version.indexOf("-");
-        if (dashIndex > 0) {
-            return version.substring(0, dashIndex);
-        }
-        return version;
-    }
-    
-    /**
-     * 提取测试版时间戳
-     */
-    private String extractTestTimestamp(String version) {
-        int testIndex = version.indexOf("-test-");
-        if (testIndex > 0 && testIndex + 6 < version.length()) {
-            return version.substring(testIndex + 6);
-        }
-        return "";
-    }
-    
-    /**
-     * 解析版本号部分为整数
-     */
-    private int parseVersionPart(String part) {
-        try {
-            // 处理可能的非数字字符（如 "3a" -> 3）
-            StringBuilder digits = new StringBuilder();
-            for (char c : part.toCharArray()) {
-                if (Character.isDigit(c)) {
-                    digits.append(c);
-                } else {
-                    break;
-                }
+
+    private void saveApk(ResponseBody body, File partial, Update update, DownloadCallback callback)
+            throws IOException, GeneralSecurityException {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        long bytes = 0;
+        int last = -1;
+        try (InputStream in = body.byteStream(); FileOutputStream out = new FileOutputStream(partial)) {
+            byte[] buffer = new byte[64 * 1024];
+            int count;
+            while ((count = in.read(buffer)) != -1) {
+                bytes += count;
+                if (bytes > update.size) throw new IOException("APK 大小与清单不符");
+                digest.update(buffer, 0, count);
+                out.write(buffer, 0, count);
+                int progress = (int) (bytes * 100 / update.size);
+                if (progress != last) main.post(() -> callback.onProgress(progress));
+                last = progress;
             }
-            return digits.length() > 0 ? Integer.parseInt(digits.toString()) : 0;
-        } catch (NumberFormatException e) {
-            return 0;
         }
+        if (bytes != update.size || !MessageDigest.isEqual(digest.digest(), decodeHex(update.sha256))) {
+            throw new IOException("APK 大小或 SHA-256 校验失败");
+        }
+    }
+
+    private void verifyApk(File file, Update update) throws Exception {
+        PackageInfo current = installed();
+        PackageInfo apk = context.getPackageManager().getPackageArchiveInfo(file.getPath(),
+                PackageManager.GET_SIGNING_CERTIFICATES | PackageManager.GET_META_DATA);
+        if (apk == null || !context.getPackageName().equals(apk.packageName)
+                || apk.applicationInfo == null || apk.applicationInfo.metaData == null
+                || !TRACK.equals(apk.applicationInfo.metaData.getString(TRACK_METADATA))
+                || update.versionCode != apk.getLongVersionCode() || !update.versionName.equals(apk.versionName)
+                || update.versionCode <= current.getLongVersionCode()
+                || !java.util.Objects.equals(apk.sharedUserId, current.sharedUserId)
+                || apk.signingInfo == null || current.signingInfo == null
+                || !signers(apk).equals(signers(current)) || signers(apk).isEmpty()) {
+            throw new IOException("APK 包名、版本、签名或安装类型不匹配");
+        }
+    }
+
+    private static HashSet<Signature> signers(PackageInfo info) {
+        return new HashSet<>(Arrays.asList(info.signingInfo.getApkContentsSigners()));
+    }
+
+    private static byte[] decodeHex(String hex) {
+        byte[] bytes = new byte[hex.length() / 2];
+        for (int i = 0; i < bytes.length; i++) {
+            bytes[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+        }
+        return bytes;
+    }
+
+    private static ResponseBody requireBody(Response response) throws IOException {
+        HttpUrl url = response.request().url();
+        if (!url.isHttps() || !(url.host().equals("github.com") || url.host().equals("release-assets.githubusercontent.com"))) {
+            throw new IOException("更新下载地址无效");
+        }
+        if (response.code() == 404) throw new IOException("GitHub 尚无适用的正式更新，或发布仓库不可访问");
+        if (!response.isSuccessful() || response.body() == null) throw new IOException("GitHub HTTP " + response.code());
+        return response.body();
+    }
+
+    private static String userError(Exception e, String fallback) {
+        if (e.getClass() == IOException.class && e.getMessage() != null) return e.getMessage();
+        if (e instanceof IOException) return "无法连接 GitHub 或下载被中断";
+        return fallback;
+    }
+
+    public void cancelDownload() {
+        Call call = download;
+        if (call != null) call.cancel();
     }
 }

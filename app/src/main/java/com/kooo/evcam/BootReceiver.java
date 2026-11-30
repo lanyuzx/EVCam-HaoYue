@@ -53,25 +53,12 @@ public class BootReceiver extends BroadcastReceiver {
      * 参考应用0：收到广播后直接启动服务，不做任何检查
      */
     private void startForegroundServiceImmediately(Context context) {
-        try {
-            AppLog.d(TAG, "立即启动前台服务...");
-            
-            // 直接启动前台服务，不检查任何配置
-            // 这是保活应用的关键做法：无条件启动
-            Intent serviceIntent = new Intent(context, CameraForegroundService.class);
-            serviceIntent.putExtra("title", "豪越L四眼卫士 开机启动");
-            serviceIntent.putExtra("content", "服务正在运行");
-            
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(serviceIntent);
-            } else {
-                context.startService(serviceIntent);
-            }
-            
-            AppLog.d(TAG, "前台服务启动成功");
-        } catch (Exception e) {
-            AppLog.e(TAG, "启动前台服务失败: " + e.getMessage(), e);
-        }
+        // 统一走 CameraForegroundService.start()：内部会检查 CAMERA 权限。
+        // 开机时权限若尚未授予，直接用 startForegroundService 会在 5 秒后
+        // 触发 ForegroundServiceDidNotStartInTimeException，把进程打崩。
+        AppLog.d(TAG, "立即启动前台服务...");
+        CameraForegroundService.start(context, "豪越L四眼卫士 开机启动", "服务正在运行");
+        AppLog.d(TAG, "前台服务启动请求已发送");
 
         // 开机同时拉起 EVS 四路录制服务。
         // 开机时 adbd / su 可能还没就绪，服务内的看门狗会自动重试。

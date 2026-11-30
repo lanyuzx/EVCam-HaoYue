@@ -6,6 +6,8 @@ import android.os.Environment;
 
 import com.kooo.evcam.AppLog;
 import com.kooo.evcam.CaptureProbe;
+import com.kooo.evcam.EvsUsbRelay;
+import com.kooo.evcam.LicenseRecoveryStore;
 import com.kooo.evcam.StorageHelper;
 
 import java.io.File;
@@ -865,6 +867,7 @@ public class FileTransferServer extends NanoHTTPD {
     /** 采集视频与照片库目录（内部存储 + U 盘，不依赖当前存储配置）。 */
     private LinkedHashSet<File> collectMediaDirs() {
         LinkedHashSet<File> dirs = new LinkedHashSet<>();
+        dirs.add(EvsUsbRelay.getPendingDirectory(context));
         // 内部存储标准路径
         dirs.add(new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), StorageHelper.VIDEO_DIR_NAME));
         dirs.add(new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), StorageHelper.PHOTO_DIR_NAME));
@@ -1546,7 +1549,7 @@ public class FileTransferServer extends NanoHTTPD {
                     // 先排序：文件夹在前，文件在后
                     java.util.List<File> fileList = new java.util.ArrayList<>();
                     for (File f : files) {
-                        if (!f.isHidden()) {
+                        if (!f.isHidden() && !LicenseRecoveryStore.isRecoveryFile(f)) {
                             fileList.add(f);
                         }
                     }
@@ -1776,7 +1779,7 @@ public class FileTransferServer extends NanoHTTPD {
             }
         }
 
-        if (file == null || !file.exists()) {
+        if (file == null || !file.exists() || LicenseRecoveryStore.isRecoveryFile(file)) {
             Response response = newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "File not found");
             addCorsHeaders(response);
             return response;
