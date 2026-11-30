@@ -17,14 +17,26 @@ EVCam 离线授权码生成器（作者端，勿随 APK 分发）。
 import argparse
 import hashlib
 import hmac
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 
-# 必须与 Android 端 LicenseManager.SHORT_SECRET_HEX 完全一致
-SHORT_SECRET_HEX = "6f652a6e6ee35a4f447607e9be093e56dda2c06349943a44af00a0b537aef4a9"
+def load_secret() -> bytes:
+    private_dir = Path(os.environ.get("EVCAM_PRIVATE_DIR", Path.home() / ".evcam-private"))
+    try:
+        for line in (private_dir / "build.properties").read_text().splitlines():
+            name, _, value = line.partition("=")
+            if name.strip() == "license.secret":
+                secret = bytes.fromhex(value.strip())
+                if len(secret) == 32:
+                    return secret
+    except (OSError, ValueError):
+        pass
+    raise SystemExit("缺少有效的本地授权密钥配置")
+
 SHORT_PREFIX = "evcam-short-v1|"
 SHORT_LENGTH = 9
 SHORT_MOD = 1_000_000_000
@@ -36,7 +48,7 @@ def normalize_code(code: str) -> str:
 
 def short_code(code: str) -> str:
     mac = hmac.new(
-        bytes.fromhex(SHORT_SECRET_HEX),
+        load_secret(),
         (SHORT_PREFIX + normalize_code(code)).encode("utf-8"),
         hashlib.sha256,
     ).digest()

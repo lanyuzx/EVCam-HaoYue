@@ -1,6 +1,15 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
 }
+
+val privateDir = file(System.getenv("EVCAM_PRIVATE_DIR") ?: "${System.getProperty("user.home")}/.evcam-private")
+val privateConfig = Properties().apply {
+    privateDir.resolve("build.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+}
+val legacySecret = privateConfig.getProperty("license.secret", "")
+require(legacySecret.isEmpty() || legacySecret.matches(Regex("[0-9a-fA-F]{64}"))) { "Invalid legacy license key" }
 
 android {
     namespace = "com.kooo.evcam"
@@ -11,22 +20,26 @@ android {
     // release：普通 APK（走本地 ADB 授权）
     // platform：平台签名 APK（sharedUserId=android.uid.shell，可直接 su，无需 ADB 授权）
     // 只有 keystore/platform.jks 存在时才会创建 platform 变体。
-    val platformKeystore = file("../keystore/platform.jks")
-    val hasPlatformKey = platformKeystore.exists()
+    val platformKeystore = privateDir.resolve("platform.jks")
+    fun hasSigning(flavor: String, file: File) = file.isFile &&
+        listOf("storePassword", "keyAlias", "keyPassword").all { !privateConfig.getProperty("$flavor.$it").isNullOrBlank() }
+    val hasPlatformKey = hasSigning("platform", platformKeystore)
+    val releaseKeystore = privateDir.resolve("release.jks")
+    val hasReleaseKey = hasSigning("standard", releaseKeystore)
 
     signingConfigs {
-        create("release") {
-            storeFile = file("../keystore/release.jks")
-            storePassword = "android"
-            keyAlias = "apkeasytool"
-            keyPassword = "android"
+        if (hasReleaseKey) create("release") {
+            storeFile = releaseKeystore
+            storePassword = privateConfig.getProperty("standard.storePassword")
+            keyAlias = privateConfig.getProperty("standard.keyAlias")
+            keyPassword = privateConfig.getProperty("standard.keyPassword")
         }
         if (hasPlatformKey) {
             create("platform") {
                 storeFile = platformKeystore
-                storePassword = "android"
-                keyAlias = "platform"
-                keyPassword = "android"
+                storePassword = privateConfig.getProperty("platform.storePassword")
+                keyAlias = privateConfig.getProperty("platform.keyAlias")
+                keyPassword = privateConfig.getProperty("platform.keyPassword")
             }
         }
     }
@@ -36,7 +49,8 @@ android {
         minSdk = 28
         targetSdk = 36
         versionCode = 155
-        versionName = "1.7.3-test-11292342"
+        versionName = "1.7.3-test-11302037"
+        buildConfigField("String", "LEGACY_LICENSE_SECRET", "\"$legacySecret\"")
 
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -68,7 +82,7 @@ android {
     productFlavors {
         create("standard") {
             dimension = "dist"
-            signingConfig = signingConfigs.getByName("release")
+            if (hasReleaseKey) signingConfig = signingConfigs.getByName("release")
         }
         if (hasPlatformKey) {
             create("platform") {
@@ -81,6 +95,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    buildFeatures { buildConfig = true }
 
     sourceSets {
         getByName("main") {

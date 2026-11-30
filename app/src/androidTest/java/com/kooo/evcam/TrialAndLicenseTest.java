@@ -125,7 +125,7 @@ public class TrialAndLicenseTest {
         }
         javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
         mac.init(new javax.crypto.spec.SecretKeySpec(
-                hexToBytes("6f652a6e6ee35a4f447607e9be093e56dda2c06349943a44af00a0b537aef4a9"),
+                hexToBytes(BuildConfig.LEGACY_LICENSE_SECRET),
                 "HmacSHA256"));
         byte[] out = mac.doFinal(("evcam-short-v1|" + normalizedBuilder)
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8));

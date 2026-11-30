@@ -241,8 +241,10 @@ public class EvsVideoRecorder {
             // 用户可能在上个分段修改了画质，这里重新读取。
             applyQualityConfig();
 
-            File dir = StorageHelper.getFinalVideoDir(context);
-            if (dir == null || (!dir.exists() && !dir.mkdirs())) {
+            File dir = new AppConfig(context).isUsingExternalSdCard()
+                    ? EvsUsbRelay.getPendingDirectory(context)
+                    : StorageHelper.getFinalVideoDir(context);
+            if (dir == null || (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory())) {
                 AppLog.e(TAG, "no video dir");
                 return;
             }
@@ -558,17 +560,21 @@ public class EvsVideoRecorder {
             encoder = null;
         }
 
+        boolean finalized = false;
         try {
             if (muxer != null) {
-                if (muxerStarted) {
-                    try {
-                        muxer.stop();
-                    } catch (Throwable ignored) {
+                MediaMuxer closingMuxer = muxer;
+                try {
+                    if (muxerStarted) {
+                        closingMuxer.stop();
+                        finalized = true;
                     }
+                } finally {
+                    closingMuxer.release();
                 }
-                muxer.release();
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            AppLog.w(TAG, "segment finalize failed: " + t.getMessage());
         } finally {
             muxer = null;
             muxerStarted = false;
@@ -579,11 +585,10 @@ public class EvsVideoRecorder {
             if (currentFile.length() < MIN_VALID_FILE_SIZE) {
                 currentFile.delete();
                 AppLog.w(TAG, "drop empty segment " + currentFile.getName());
-            } else {
+            } else if (finalized) {
                 File dest = new File(currentFile.getParentFile(),
                         currentFile.getName().replace(".mp4.tmp", ".mp4"));
-                if (dest.exists()) dest.delete();
-                if (currentFile.renameTo(dest)) {
+                if (!dest.exists() && currentFile.renameTo(dest)) {
                     AppLog.i(TAG, "segment close " + dest.getAbsolutePath()
                             + " size=" + dest.length());
                 } else {

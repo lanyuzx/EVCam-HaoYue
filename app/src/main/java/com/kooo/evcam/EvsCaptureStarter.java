@@ -201,10 +201,15 @@ public class EvsCaptureStarter {
             // 先 SIGTERM，让 daemon 自己关掉 /dev/video 和 socket，不直接 -9。
             String command = "killall evs_camera_daemon 2>/dev/null; echo DAEMON_STOPPED";
             String output;
-            if (canExecuteSu()) {
+            boolean directSu = canExecuteSu();
+            if (directSu) {
                 AppLog.i(TAG, "stopping daemon via direct su");
                 output = runDirectSu(command, 12000);
             } else {
+                if (canRunDaemonDirectly() && stopDirectDaemon()) {
+                    sLastStatus = "stop: direct exec ok";
+                    return new Result(true, "daemon stopped without adb");
+                }
                 AppLog.i(TAG, "stopping daemon via local adb");
                 output = AdbLocalShell.runRoot(context,
                         "su 0 sh -c '" + command + "'");
@@ -437,18 +442,39 @@ public class EvsCaptureStarter {
         return android.os.Process.myUid() == 2000;
     }
 
+    private static boolean stopDirectDaemon() {
+        try {
+            Process process = new ProcessBuilder("killall", "evs_camera_daemon")
+                    .redirectErrorStream(true).start();
+            readProcess(process, 1000);
+            for (int i = 0; i < 8 && (isDaemonAlive() || isSocketAvailable()); i++) {
+                Thread.sleep(100);
+            }
+            return !isDaemonAlive() && !isSocketAvailable();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (Exception e) {
+            AppLog.w(TAG, "direct daemon stop failed: " + e.getMessage());
+            return false;
+        }
+    }
+
     /**
      * 不经过 su、不经过 adb，直接以 App 自己的 shell uid 启动 daemon。
      * 适用于 su 被 SELinux 拒绝、但 SELinux 允许 shell 打开 EVS 的车机。
      */
     private static Result ensureDirectExec(Context context) {
         try {
+            if (AvmForegroundMonitor.isAvmActive(context) || !stopDirectDaemon()) {
+                return new Result(false, "AVM active or previous daemon still running");
+            }
             File tmp = new File("/data/local/tmp/evs_camera_daemon");
             copyAsset(context, "evs_hook/evs_camera_daemon", tmp);
             tmp.setExecutable(true, false);
 
-            String cmd = "killall evs_camera_daemon 2>/dev/null; sleep 1; "
-                    + "cd /data/local/tmp; "
+            if (AvmForegroundMonitor.isAvmActive(context)) return new Result(false, "AVM active");
+            String cmd = "cd /data/local/tmp; "
                     + "setsid /data/local/tmp/evs_camera_daemon "
                     + ">/data/local/tmp/evs_camera_daemon.log 2>&1 </dev/null &";
             Process p = new ProcessBuilder("sh", "-c", cmd)
@@ -456,7 +482,16 @@ public class EvsCaptureStarter {
             String out = readProcess(p, 5000);
             AppLog.i(TAG, "direct exec output: " + out);
 
-            if (!waitSocket(15000)) {
+            long deadline = android.os.SystemClock.uptimeMillis() + 5000;
+            while (!isSocketAvailable() && android.os.SystemClock.uptimeMillis() < deadline
+                    && !AvmForegroundMonitor.isAvmActive(context)) {
+                Thread.sleep(200);
+            }
+            if (AvmForegroundMonitor.isAvmActive(context)) {
+                stopDirectDaemon();
+                return new Result(false, "AVM active during direct start");
+            }
+            if (!isSocketAvailable()) {
                 sLastStatus = "ensure: direct exec socket timeout";
                 return new Result(false, "direct exec socket timeout " + out.trim());
             }
@@ -496,6 +531,14 @@ public class EvsCaptureStarter {
                 AppLog.i(TAG, "restarting daemon via direct su: " + script);
                 output = runDirectRoot(script.getAbsolutePath());
             } else {
+                if (canRunDaemonDirectly()) {
+                    Result direct = ensureDirectExec(context);
+                    if (direct.ok) return direct;
+                    AppLog.w(TAG, "restart direct exec failed: " + direct.message);
+                }
+                if (AvmForegroundMonitor.isAvmActive(context)) {
+                    return new Result(false, "AVM active");
+                }
                 String command = "su 0 sh " + script.getAbsolutePath();
                 AppLog.i(TAG, "restarting daemon via local adb: " + command);
                 output = AdbLocalShell.runRoot(context, command);

@@ -749,6 +749,15 @@
                         android:popupBackground="@color/card_background" />
 
                     <TextView
+                        android:id="@+id/tv_usb_video_storage_policy"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="按U盘容量循环"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="14sp"
+                        android:visibility="gone" />
+
+                    <TextView
                         android:id="@+id/tv_video_used_size"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -808,7 +817,7 @@
                     android:id="@+id/tv_storage_cleanup_desc"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="视频上限可选 5GB / 10GB / 15GB，默认 10GB；超限时删除较早录像，例如限制 10GB 则删到剩余 8GB"
+                    android:text="内部录像上限可选 5GB / 10GB / 15GB；EVS 的U盘录像按可用空间循环清理。"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp"
                     android:layout_marginTop="12dp" />
