@@ -39,3 +39,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build_avm_manual_test.
 - 在电脑上构建并覆盖安装 Standard Release `1.7.3-test-12020230`（`versionCode=151`）。新版避免重复显示 AVM 诊断框，并在检测到近期有效帧后关闭已有诊断框。
 - 未重启车机或重载 AVM；重启标识和 `ecarx_avm.real` PID 3524 均未变。新版启动后自动连接 `@evcam_avm`，四路帧计数增长至 `85/84/84/84`。界面检查未发现重载弹窗。未主动断流，未实测已打开弹窗在恢复出流时自动关闭的分支。
 - 正常停录后，确认 `/storage/usbotg-otg1/DCIM/EVCam_Video/20261202_023132_{back,front,left,right}.mp4` 四个文件均已封装，每路约 15.2 MB。日志确认 `timestampWatermark=true`。
+
+### 2026-12-02 重新打包与覆盖安装
+
+- 基于本地代码提交 `411bc48` 重新构建 Standard Release `1.7.3-test-12020230`（`versionCode=151`）。本地产物：`app/build/outputs/apk/standard/release/app-standard-release.apk`。
+- APK SHA-256：`9fe315c863269c7cd91bf3d5b59a6ac7c5b6de35432db2e51b643eee8a8920b3`。
+- 车机时间 02:34:23，VF11-A2 覆盖安装成功。启动后 EVCam 于 02:34:34 自动连接 `@evcam_avm`，四路帧计数在约 10 秒内从 `1/0/0/0` 增长到 `85/84/84/84`，未手动点击「重载 hook」。
+- 本轮仅更新 APK 并验证四路取流。未重启车机或重载原厂 AVM，`ecarx_avm.real` PID 仍为 3524。未复测录像落盘、断电冷启动、休眠唤醒及原厂影像。
