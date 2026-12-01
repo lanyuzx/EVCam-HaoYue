@@ -66,3 +66,13 @@ Release APK 和 AndroidTest APK 均成功构建。`EvsTimestampWatermarkTest` �
 - 版本 `1.7.3-test-12020110`（`versionCode=151`）已覆盖安装并启动。外接盘挂载点为 `/storage/usbotg-otg1`，设置页显示录像路径 `/storage/usbotg-otg1/DCIM/EVCam_Video`，当时可用空间约 6.4 GB。
 - 短录制正常结束并封装四路 MP4：`20261202_011839_{back,front,left,right}.mp4`，每个约 8.6-8.7 MB。编码日志确认四路均为 AVC、`timestampWatermark=true`，输出路径均在 U 盘目录；停止录制后四路 `segment close` 日志正常。
 - 此次验证确认 U 盘写入及文件封装成功。短时停车测试不等同于长时间录制、拔插盘或车辆行驶场景验收。
+
+## 2026-12-02 拔插 U 盘复测与最终安装
+
+- 拔出并重新插入 U 盘后，车机重新挂载 `/storage/usbotg-otg1`，容量约 6.6 GB，复测开始时可用约 6.3 GB。原有 U 盘录像文件仍可读取。
+- 重新打开 EVCam 后，设置仍保持外接 U 盘，页面显示 `/storage/usbotg-otg1/DCIM/EVCam_Video`；hook 进程 `ecarx_avm.real`、`@evcam_avm` 和四路帧流均恢复正常。
+- 拔插后的复测生成并封装四路录像：`20261202_012212_{back,front,left,right}.mp4`，每个约 17 MB；随后第二段生成 `20261202_012305_{back,front,left,right}.mp4`，每个约 19 MB。两组文件均位于 U 盘目录，未写入内部录像目录。
+- 日志确认四路帧计数增长（例如 `253/252/252/252`），编码参数为 AVC、10 fps，`timestampWatermark=true`；四路 `segment close` 均正常。
+- 使用当前代码重新构建 `Standard Release` 并覆盖安装车机：`1.7.3-test-12020110`、`versionCode=151`。安装后 EVCam 主界面启动，`@evcam_avm` 连接成功，四路计数继续增长（例如 `85/84/84/84`），U 盘仍可用约 6.1 GB。
+
+本次已完成停车状态下的安装、hook 恢复、U 盘首次写入、拔插后重新写入和重新安装验证。长时间录制、行驶场景、U 盘空间耗尽及车辆冷启动后的持续行为仍需单独验收。
