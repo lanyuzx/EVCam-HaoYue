@@ -64,7 +64,7 @@ public class PlaybackFragmentNew extends Fragment {
     private TextView emptyText;
     private TextView currentDatetime;
     private View noSelectionHint;
-    private Button btnMenu, btnRefresh, btnMultiSelect, btnHome;
+    private Button btnMenu, btnRefresh, btnMultiSelect, btnHome, btnQrRecordings;
     private Button btnSelectAll, btnDeleteSelected, btnCancelSelect, btnShareSelected;
     private TextView selectedCount;
     private View toolbar, multiSelectToolbar;
@@ -78,6 +78,7 @@ public class PlaybackFragmentNew extends Fragment {
 
     // 播放控制组件
     private Button btnPlayPause, btnViewMode, btnSpeed;
+    private QrTransferDialog activeQrDialog;
     private SeekBar seekBar;
     private TextView currentTime, totalTime;
 
@@ -118,6 +119,7 @@ public class PlaybackFragmentNew extends Fragment {
         btnRefresh = view.findViewById(R.id.btn_refresh);
         btnMultiSelect = view.findViewById(R.id.btn_multi_select);
         btnHome = view.findViewById(R.id.btn_home);
+        btnQrRecordings = view.findViewById(R.id.btn_qr_recordings);
         currentDatetime = view.findViewById(R.id.current_datetime);
 
         // 多选工具栏
@@ -280,6 +282,7 @@ public class PlaybackFragmentNew extends Fragment {
 
         // 刷新
         btnRefresh.setOnClickListener(v -> updateVideoList());
+        btnQrRecordings.setOnClickListener(v -> showQrForCurrentGroup());
 
         // 多选模式
         btnMultiSelect.setOnClickListener(v -> toggleMultiSelectMode());
@@ -880,6 +883,25 @@ public class PlaybackFragmentNew extends Fragment {
             videoFiles);
     }
 
+    private void showQrForCurrentGroup() {
+        if (currentGroup == null) {
+            Toast.makeText(getContext(), "请先选择一组录像", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        List<File> files = new ArrayList<>();
+        String[] positions = {VideoGroup.POSITION_FRONT, VideoGroup.POSITION_BACK,
+                VideoGroup.POSITION_LEFT, VideoGroup.POSITION_RIGHT};
+        for (String position : positions) {
+            File file = currentGroup.getVideoFile(position);
+            if (file != null && file.exists() && file.length() > 0) files.add(file);
+        }
+        if (files.isEmpty()) {
+            Toast.makeText(getContext(), "当前录像不存在", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        showQrTransferDialog(files, true);
+    }
+
     /**
      * 显示分享选项对话框（自定义布局）
      */
@@ -930,6 +952,10 @@ public class PlaybackFragmentNew extends Fragment {
      * 显示扫码互传对话框
      */
     private void showQrTransferDialog(List<File> videoFiles) {
+        showQrTransferDialog(videoFiles, false);
+    }
+
+    private void showQrTransferDialog(List<File> videoFiles, boolean inlinePreview) {
         // 使用 getActivity() 获取 Activity 上下文，避免 Fragment detached 问题
         android.app.Activity activity = getActivity();
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
@@ -946,7 +972,8 @@ public class PlaybackFragmentNew extends Fragment {
         
         try {
             // 使用 Activity 上下文而不是 Fragment 上下文，确保对话框在 Activity 生命周期内
-            QrTransferDialog dialog = new QrTransferDialog(activity, videoFiles);
+            QrTransferDialog dialog = new QrTransferDialog(activity, videoFiles, inlinePreview);
+            activeQrDialog = dialog;
             dialog.show();
             Log.d(TAG, "扫码互传对话框已显示");
         } catch (Exception e) {

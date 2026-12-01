@@ -16,8 +16,10 @@ import androidx.core.content.FileProvider;
 
 import com.kooo.evcam.camera.CameraManagerHolder;
 import com.kooo.evcam.camera.MultiCameraManager;
+import com.kooo.evcam.transfer.QrTransferDialog;
 
 import java.io.File;
+import java.util.Collections;
 
 /**
  * 车机端摄像头诊断页面。
@@ -37,6 +39,7 @@ public class CameraDiagnosticsActivity extends Activity {
     private Button probeButton;
     private Button saveButton;
     private Button shareButton;
+    private Button qrButton;
     private Button closeButton;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -56,12 +59,14 @@ public class CameraDiagnosticsActivity extends Activity {
         probeButton = findViewById(R.id.btn_diag_probe);
         saveButton = findViewById(R.id.btn_diag_save);
         shareButton = findViewById(R.id.btn_diag_share);
+        qrButton = findViewById(R.id.btn_diag_qr);
         closeButton = findViewById(R.id.btn_diag_close);
 
         scanButton.setOnClickListener(v -> runScan());
         probeButton.setOnClickListener(v -> confirmProbe());
         saveButton.setOnClickListener(v -> saveCurrentReport(true));
         shareButton.setOnClickListener(v -> shareCurrentReport());
+        qrButton.setOnClickListener(v -> showQrReport());
         closeButton.setOnClickListener(v -> finish());
 
         // 从桌面「摄像头诊断」图标直接进入时，包可能还没授予 CAMERA 权限。
@@ -210,6 +215,25 @@ public class CameraDiagnosticsActivity extends Activity {
             startActivity(Intent.createChooser(intent, "分享诊断报告"));
         } catch (Exception e) {
             Toast.makeText(this, "分享失败: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showQrReport() {
+        if (currentReport == null || currentReport.isEmpty()) {
+            Toast.makeText(this, "报告为空，请先扫描", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        saveCurrentReport(false);
+        if (currentReportFile == null || !currentReportFile.exists()) {
+            Toast.makeText(this, "报告保存失败，无法生成二维码", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            QrTransferDialog dialog = new QrTransferDialog(this,
+                    Collections.singletonList(currentReportFile), true);
+            dialog.show();
+        } catch (Exception e) {
+            Toast.makeText(this, "二维码启动失败: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 }

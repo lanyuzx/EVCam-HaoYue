@@ -55,6 +55,7 @@ public class QrTransferDialog extends Dialog {
     private ListView fileListView;
     private Button btnRefreshIp;
     private Button btnStopServer;
+    private Button btnCloseDialog;
 
     private FileTransferServer fileServer;
     private Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -63,6 +64,7 @@ public class QrTransferDialog extends Dialog {
     private FileListAdapter fileListAdapter;
     private String currentIp = null;
     private int currentPort = 0;
+    private final boolean inlinePreview;
     
     // 标记对话框是否正在被销毁，避免在回调中访问已销毁的视图
     private volatile boolean isDestroying = false;
@@ -93,8 +95,13 @@ public class QrTransferDialog extends Dialog {
     }
 
     public QrTransferDialog(@NonNull Context context, List<File> files) {
+        this(context, files, false);
+    }
+
+    public QrTransferDialog(@NonNull Context context, List<File> files, boolean inlinePreview) {
         super(context);
         this.filesToTransfer = files;
+        this.inlinePreview = inlinePreview;
         if (files == null || files.isEmpty()) {
             throw new IllegalArgumentException("文件列表不能为空");
         }
@@ -169,6 +176,7 @@ public class QrTransferDialog extends Dialog {
         fileListView = findViewById(R.id.file_list_view);
         btnRefreshIp = findViewById(R.id.btn_refresh_ip);
         btnStopServer = findViewById(R.id.btn_stop_server);
+        btnCloseDialog = findViewById(R.id.btn_close_dialog);
 
         // 设置对话框宽度
         if (getWindow() != null) {
@@ -208,6 +216,7 @@ public class QrTransferDialog extends Dialog {
             stopServer();
             dismiss();
         });
+        btnCloseDialog.setOnClickListener(v -> dismiss());
 
         // 复制 URL 按钮
         btnCopyUrl.setOnClickListener(v -> {
@@ -349,6 +358,7 @@ public class QrTransferDialog extends Dialog {
     private void startServer() {
         AppLog.i("QrTransferDialog", "开始启动文件传输服务器...");
         fileServer = new FileTransferServer(getContext());
+        fileServer.setInlinePreview(inlinePreview);
         
         // 设置指定的 IP 地址（用于 QR 码生成）
         String ipForQr = null;
@@ -512,6 +522,11 @@ public class QrTransferDialog extends Dialog {
                 })
                 .setNegativeButton("继续传输", null)
                 .show();
+    }
+
+    /** Explicit cleanup hook for callers that must close the temporary server. */
+    public void closeTransfer() {
+        dismiss();
     }
 
     /**

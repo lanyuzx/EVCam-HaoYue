@@ -31,6 +31,7 @@ public class FileTransferServer extends NanoHTTPD {
     private TransferCallback callback;
     private int currentPort;
     private String currentIp;
+    private boolean inlinePreview;
 
     public interface TransferCallback {
         void onServerStarted(String ipAddress, int port, String qrUrl);
@@ -52,6 +53,11 @@ public class FileTransferServer extends NanoHTTPD {
 
     public void setSpecifiedIpAddress(String ipAddress) {
         this.currentIp = ipAddress;
+    }
+
+    /** Allows a phone browser to play videos or display text instead of downloading them. */
+    public void setInlinePreview(boolean inlinePreview) {
+        this.inlinePreview = inlinePreview;
     }
 
     @Override
@@ -124,7 +130,7 @@ public class FileTransferServer extends NanoHTTPD {
                     addCorsHeaders(response);
                     return response;
                 }
-                return serveFile(fileId);
+                return serveFile(fileId, session);
             }
 
             // 404
@@ -1153,7 +1159,7 @@ public class FileTransferServer extends NanoHTTPD {
         return json.indexOf(pathWithQuotes) >= 0;
     }
 
-    private Response serveFile(String fileId) {
+    private Response serveFile(String fileId, IHTTPSession session) {
         File file = pendingFiles.get(fileId);
         
         // 如果不在预设文件中，尝试作为路径解析
@@ -1179,10 +1185,35 @@ public class FileTransferServer extends NanoHTTPD {
 
         try {
             String mimeType = getMimeType(file.getName());
+            long fileLength = file.length();
+            String range = session.getHeaders().get("range");
+            long start = 0;
+            long end = fileLength - 1;
+            boolean partial = false;
+            if (inlinePreview && range != null && range.startsWith("bytes=")) {
+                String[] bounds = range.substring(6).split("-", 2);
+                start = Long.parseLong(bounds[0]);
+                if (bounds.length > 1 && !bounds[1].isEmpty()) end = Long.parseLong(bounds[1]);
+                if (start < 0 || start >= fileLength || end < start) {
+                    Response response = newFixedLengthResponse(Response.Status.RANGE_NOT_SATISFIABLE,
+                            MIME_PLAINTEXT, "Invalid byte range");
+                    response.addHeader("Content-Range", "bytes */" + fileLength);
+                    return response;
+                }
+                end = Math.min(end, fileLength - 1);
+                partial = true;
+            }
             FileInputStream fis = new FileInputStream(file);
-            
-            Response response = newChunkedResponse(Response.Status.OK, mimeType, fis);
-            response.addHeader("Content-Disposition", "attachment; filename=\"" + file.getName() + "\"");
+            if (start > 0) fis.skip(start);
+
+            Response response = newFixedLengthResponse(
+                    partial ? Response.Status.PARTIAL_CONTENT : Response.Status.OK,
+                    mimeType, fis, end - start + 1);
+            response.addHeader("Accept-Ranges", "bytes");
+            if (partial) response.addHeader("Content-Range",
+                    "bytes " + start + "-" + end + "/" + fileLength);
+            response.addHeader("Content-Disposition", (inlinePreview ? "inline" : "attachment")
+                    + "; filename=\"" + file.getName() + "\"");
             addCorsHeaders(response);
             
             if (callback != null) {
@@ -1262,6 +1293,7 @@ public class FileTransferServer extends NanoHTTPD {
     }
 
     private String getMimeType(String fileName) {
+        if (fileName.endsWith(".txt")) return "text/plain; charset=UTF-8";
         if (fileName.endsWith(".mp4")) return "video/mp4";
         if (fileName.endsWith(".avi")) return "video/x-msvideo";
         if (fileName.endsWith(".mov")) return "video/quicktime";
