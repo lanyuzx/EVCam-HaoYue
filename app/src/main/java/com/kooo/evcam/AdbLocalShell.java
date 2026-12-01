@@ -42,6 +42,12 @@ public class AdbLocalShell {
         return new File(keyDir(context), "adbkey.pub");
     }
 
+    static void preparePublicKey(Context context) throws Exception {
+        synchronized (LOCK) {
+            ensureCrypto(context);
+        }
+    }
+
     private static AdbCrypto ensureCrypto(Context context) throws Exception {
         File dir = keyDir(context);
         File priv = new File(dir, "adbkey.pk8");

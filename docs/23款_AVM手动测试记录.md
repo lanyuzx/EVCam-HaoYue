@@ -76,3 +76,10 @@ Release APK 和 AndroidTest APK 均成功构建。`EvsTimestampWatermarkTest` �
 - 使用当前代码重新构建 `Standard Release` 并覆盖安装车机：`1.7.3-test-12020110`、`versionCode=151`。安装后 EVCam 主界面启动，`@evcam_avm` 连接成功，四路计数继续增长（例如 `85/84/84/84`），U 盘仍可用约 6.1 GB。
 
 本次已完成停车状态下的安装、hook 恢复、U 盘首次写入、拔插后重新写入和重新安装验证。长时间录制、行驶场景、U 盘空间耗尽及车辆冷启动后的持续行为仍需单独验收。
+
+## 2026-12-02 应用内 ADB 授权修复与覆盖安装
+
+- 旧版实车复现了应用内 ADB 认证失败；手动完成授权后，在车辆停稳、挂 P 挡且未使用原厂影像的条件下，点击 EVCam「重载 hook」成功。日志确认 `ecarx_avm.real` 启动、`@evcam_avm` 监听，四路帧计数增长至 `85/84/84/84`，未重启车机。
+- 23 款的「复制授权命令」现在先在应用内准备公钥，再复制适配 Magisk 的授权命令，不再依赖共享目录中的旧脚本。实车直接执行新版命令返回 `KEY_ALREADY_AUTHORIZED`。本轮保留了既有授权，没有验证新版从未授权到首次写入的分支，也没有在最终覆盖安装后再次重载正常运行的 AVM 服务。
+- Standard Release `1.7.3-test-12020149`（`versionCode=151`）构建成功，于车机时间 01:54:06 覆盖安装。启动后 EVCam 连上 `@evcam_avm`，四路帧计数增长至 `85/84/84/84`。
+- 最终安装后正常停录，确认 `/storage/usbotg-otg1/DCIM/EVCam_Video` 下四路 `20261202_015415_{back,front,left,right}.mp4` 均已封装，每路约 21.8 MB；日志确认 AVC、10 fps、`timestampWatermark=true`。本轮未复测原厂 360 和倒车影像。

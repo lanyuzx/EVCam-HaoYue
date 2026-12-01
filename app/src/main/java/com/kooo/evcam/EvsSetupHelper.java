@@ -4,6 +4,8 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.widget.Toast;
 
 import java.io.File;
@@ -43,6 +45,33 @@ public final class EvsSetupHelper {
     /** 给车主复制的短命令。 */
     public static String commandFor(File script) {
         return "su 0 sh " + script.getAbsolutePath();
+    }
+
+    /** VF11: use Magisk's global namespace without executing a script from shared storage. */
+    static String avmAuthorizationCommand() {
+        return "su -mm -c '"
+                + "key=/data/user/0/com.kooo.evcam/files/adb/adbkey.pub; "
+                + "keys=/data/misc/adb/adb_keys; "
+                + "[ -s \"$key\" ] && [ -r \"$key\" ] || { echo PUBLIC_KEY_UNAVAILABLE; exit 1; }; "
+                + "[ -f \"$keys\" ] && [ -r \"$keys\" ] || { echo ADB_KEYS_UNAVAILABLE; exit 2; }; "
+                + "grep -qxF -f \"$key\" \"$keys\" && { echo KEY_ALREADY_AUTHORIZED; exit 0; }; "
+                + "{ echo; cat \"$key\" && echo; } >> \"$keys\" || { echo ADB_KEYS_WRITE_FAILED; exit 3; }; "
+                + "grep -qxF -f \"$key\" \"$keys\" || { echo ADB_KEYS_VERIFY_FAILED; exit 4; }; "
+                + "echo KEY_AUTHORIZED'";
+    }
+
+    static void copyAvmAuthorizationCommand(Context context) {
+        Handler main = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            try {
+                AdbLocalShell.preparePublicKey(context);
+                main.post(() -> copyCommand(context, avmAuthorizationCommand()));
+            } catch (Exception e) {
+                AppLog.w("EvsSetupHelper", "AVM ADB public key preparation failed: " + e);
+                main.post(() -> Toast.makeText(context, "无法准备 EVCam 公钥，未复制授权命令",
+                        Toast.LENGTH_LONG).show());
+            }
+        }, "AvmAdbKeySetup").start();
     }
 
     public static void copyCommand(Context context, String command) {
