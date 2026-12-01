@@ -26,4 +26,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build_avm_manual_test.
 
 ## 当前验证结果
 
-2026-12-02：车机在 Magisk BusyBox standalone 环境运行只读探针，识别到唯一原厂 AVM（PID 303），连续两次通过停车及影像空闲检查。探针未请求停止或启动服务。这不能替代冷启动验收；新版模块尚未装车，未验证开机自动重载、四路录像或原厂影像。
+### 2026-12-02 停车重启验证
+
+- 装车前，车机在 Magisk BusyBox standalone 环境运行只读探针，识别到唯一原厂 AVM（PID 303），连续两次通过停车及影像空闲检查。探针未请求启停服务。
+- 正常停录后覆盖安装 Standard Release `1.7.3-test-12020216`（`versionCode=151`）及 Magisk `v3-boot-test`，经现场确认后重启车机。重启前后的 boot ID 不同。
+- 开机模块日志在 02:25:45 记录一次 init 停止请求（原厂 PID 300），02:25:48 确认唯一 `ecarx_avm.real`（PID 3524）及 `@evcam_avm` 监听，init 状态为 `running`。没有手动点击「重载 hook」。EVCam 于 02:26:00 自动连接，四路帧计数持续增长至 `420/419/419/419`。
+- 正常停录后，确认 `/storage/usbotg-otg1/DCIM/EVCam_Video/20261202_022600_{back,front,left,right}.mp4` 四个文件均已封装，每路约 37.2 MB。录制日志确认 AVC、10 fps、`timestampWatermark=true`；未目视检查水印。
+- 本轮仅验证一次停车下的软件重启及 U 盘落盘。未实测原厂 360 和倒车画面，也未复测断电冷启动、休眠唤醒及内部存储回退。维持停车测试包定位。
