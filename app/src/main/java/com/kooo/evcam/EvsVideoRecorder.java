@@ -75,6 +75,8 @@ public class EvsVideoRecorder {
 
     private final ArrayBlockingQueue<EvsFrame> queue = new ArrayBlockingQueue<>(6);
     private byte[] nv12;
+    private EvsTimestampWatermark timestampWatermark;
+    private boolean timestampWatermarkEnabled;
     private final MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
     private volatile long droppedFrames;
     private volatile long lastDropLogAt;
@@ -106,7 +108,9 @@ public class EvsVideoRecorder {
      * 分段切换时会重新调用，设置改完下个分段生效。
      */
     private void applyQualityConfig() {
-        int quality = new AppConfig(context).getEvsQuality();
+        AppConfig config = new AppConfig(context);
+        int quality = config.getEvsQuality();
+        timestampWatermarkEnabled = config.isTimestampWatermarkEnabled();
         switch (quality) {
             case AppConfig.EVS_QUALITY_EVIDENCE:
                 bitrate = 6_000_000;
@@ -195,6 +199,9 @@ public class EvsVideoRecorder {
         try {
             // 用户可能在上个分段修改了画质，这里重新读取。
             applyQualityConfig();
+            if (timestampWatermarkEnabled && timestampWatermark == null) {
+                timestampWatermark = new EvsTimestampWatermark(width, height);
+            }
 
             File dir = StorageHelper.getFinalVideoDir(context);
             if (dir == null || (!dir.exists() && !dir.mkdirs())) {
@@ -225,7 +232,8 @@ public class EvsVideoRecorder {
             AppLog.i(TAG, "segment open " + currentFile.getAbsolutePath()
                     + " fmt=" + colorFormat + " codec=" + mime
                     + " bitrate=" + effectiveBitrate
-                    + " fps=" + frameRate + " gop=" + iFrameIntervalSec + "s");
+                    + " fps=" + frameRate + " gop=" + iFrameIntervalSec + "s"
+                    + " timestampWatermark=" + timestampWatermarkEnabled);
 
             if (handler != null) {
                 handler.post(this::encodeLoop);
@@ -420,6 +428,14 @@ public class EvsVideoRecorder {
         if (size <= 0) {
             encoder.queueInputBuffer(inputIndex, 0, 0, 0, 0);
             return;
+        }
+
+        if (timestampWatermarkEnabled) {
+            // Socket timestamps use CLOCK_MONOTONIC, like Android's System.nanoTime().
+            // Use capture time rather than making queued frames look newer than they are.
+            long ageNs = Math.max(0L, System.nanoTime() - frame.timestampNs);
+            long wallTimeMs = System.currentTimeMillis() - ageNs / 1_000_000L;
+            timestampWatermark.draw(nv12, width, height, colorFormat == COLOR_NV12, wallTimeMs);
         }
 
         ByteBuffer input = encoder.getInputBuffer(inputIndex);

@@ -301,6 +301,7 @@ public class SettingsFragment extends Fragment {
             if (getContext() != null && appConfig != null) {
                 appConfig.setTimestampWatermarkEnabled(isChecked);
                 String message = isChecked ? "时间角标已开启" : "时间角标已关闭";
+                if (appConfig.isEvsModeEnabled()) message += "，下一段录像生效";
                 Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show();
                 AppLog.d("SettingsFragment", message);
             }

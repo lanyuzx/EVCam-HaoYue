@@ -2706,8 +2706,8 @@ public class AppConfig {
      * @return true 表示启用时间角标
      */
     public boolean isTimestampWatermarkEnabled() {
-        // 默认关闭时间角标
-        return prefs.getBoolean(KEY_TIMESTAMP_WATERMARK_ENABLED, false);
+        // 23 款四路录像默认启用，保留用户显式设置。
+        return prefs.getBoolean(KEY_TIMESTAMP_WATERMARK_ENABLED, isAvmHookDevice());
     }
 
     // ==================== 视频编码器配置相关方法 ====================
