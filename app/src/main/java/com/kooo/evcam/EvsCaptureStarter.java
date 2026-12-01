@@ -307,9 +307,14 @@ public class EvsCaptureStarter {
             sLastStatus = "hook: reload failed " + output.trim();
             return new Result(false, output.trim());
         } catch (Throwable t) {
-            sLastStatus = "hook: reload error " + t;
+            String message = t.getMessage() == null ? t.toString() : t.getMessage();
+            if (message.contains("AuthenticationFailed")
+                    || message.toLowerCase(java.util.Locale.US).contains("authentication")) {
+                message = "本地 ADB 未授权：请先执行一次性授权命令";
+            }
+            sLastStatus = "hook: reload error " + message;
             AppLog.e(TAG, "reloadAvmHook failed", t);
-            return new Result(false, t.toString());
+            return new Result(false, message);
         }
     }
 

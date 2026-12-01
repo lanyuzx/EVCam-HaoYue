@@ -1215,13 +1215,22 @@ public class MainActivity extends AppCompatActivity {
         if (AppConfig.isAvmHookDevice()) {
             if (evsSetupDialogShown) return;
             evsSetupDialogShown = true;
+            final boolean adbUnauthorized = reason != null
+                    && (reason.contains("ADB 未授权") || reason.contains("Authentication"));
             runOnUiThread(() -> {
                 try {
+                    String message = "23 款车机没有 EVS，需要先加载 ecarx_avm hook。\n\n"
+                            + (adbUnauthorized
+                            ? "应用内置 ADB 尚未获得车机授权。请先执行一次性授权命令，再点击“重载 hook”。\n\n"
+                            : "可以先尝试通过系统 init 安全重载 AVM hook；若重载失败，再重启车机或联系作者。\n\n")
+                            + (reason == null || adbUnauthorized ? "" : "原因：" + shortError(reason));
+                    java.io.File setupScript = EvsSetupHelper.writeSetupScript(this);
+                    String setupCommand = setupScript != null
+                            ? EvsSetupHelper.commandFor(setupScript)
+                            : "su 0 sh /sdcard/evcam_setup.sh";
                     new android.app.AlertDialog.Builder(this)
                             .setTitle("EVCam 等待 AVM hook")
-                            .setMessage("23 款车机没有 EVS，需要先加载 ecarx_avm hook。\n\n"
-                                    + (reason == null ? "" : "原因：" + shortError(reason) + "\n\n")
-                                    + "可以先尝试通过系统 init 安全重载 AVM hook；若重载失败，再重启车机或联系作者。")
+                            .setMessage(message)
                             .setPositiveButton("重载 hook", (d, w) -> {
                                 evsSetupDialogShown = false;
                                 if (evsStatusView != null) {
@@ -1242,6 +1251,8 @@ public class MainActivity extends AppCompatActivity {
                                     }
                                 }, "AvmHookReload").start();
                             })
+                            .setNeutralButton("复制授权命令",
+                                    (d, w) -> EvsSetupHelper.copyCommand(this, setupCommand))
                             .setNegativeButton("关闭", null)
                             .show();
                 } catch (Throwable t) {
