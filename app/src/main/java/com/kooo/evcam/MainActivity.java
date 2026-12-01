@@ -102,6 +102,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean nativeAvmRequested = false;
     private boolean evsAutoStartAttempted = false;
     private boolean evsSetupDialogShown = false;
+    private android.app.AlertDialog avmSetupDialog;
     private boolean evsModePersisted = false;
     private volatile String evsLastError = null;
     private final android.widget.ImageView[] evsOverlays =
@@ -1213,23 +1214,22 @@ public class MainActivity extends AppCompatActivity {
     /** EVS 启动失败时显示可操作的引导，并生成 /sdcard/evcam_setup.sh。 */
     private void showEvsSetupDialog(String reason) {
         if (AppConfig.isAvmHookDevice()) {
-            if (evsSetupDialogShown) return;
-            evsSetupDialogShown = true;
             final boolean adbUnauthorized = reason != null
                     && (reason.contains("ADB 未授权") || reason.contains("Authentication"));
             runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || avmSetupDialog != null
+                        || hasRecentEvsFrame()) return;
                 try {
                     String message = "23 款车机没有 EVS，需要先加载 ecarx_avm hook。\n\n"
                             + (adbUnauthorized
                             ? "应用内置 ADB 尚未获得车机授权。请复制命令并在有 Magisk root 权限的终端执行，确认授权成功后再点击“重载 hook”。\n\n"
                             : "EVCam 会自动等待 Magisk 模块出流。若开机后仍无画面，请检查模块；仅在车已停稳、挂 P 挡且未使用原厂 360 或倒车影像时，才手动重载。\n\n")
                             + (reason == null || adbUnauthorized ? "" : "原因：" + shortError(reason));
-                    new android.app.AlertDialog.Builder(this)
+                    android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
                             .setTitle("EVCam 等待 AVM hook")
                             .setMessage(message)
                             .setPositiveButton("重载 hook", (d, w) -> {
-                                evsSetupDialogShown = false;
-                                if (evsStatusView != null) {
+                                 if (evsStatusView != null) {
                                     evsStatusView.setText("正在重载 AVM hook…");
                                 }
                                 new Thread(() -> {
@@ -1249,11 +1249,15 @@ public class MainActivity extends AppCompatActivity {
                             })
                             .setNeutralButton("复制授权命令",
                                     (d, w) -> {
-                                        evsSetupDialogShown = false;
                                         EvsSetupHelper.copyAvmAuthorizationCommand(this);
                                     })
                             .setNegativeButton("关闭", null)
-                            .show();
+                            .create();
+                    dialog.setOnDismissListener(d -> {
+                        if (avmSetupDialog == dialog) avmSetupDialog = null;
+                    });
+                    dialog.show();
+                    avmSetupDialog = dialog;
                 } catch (Throwable t) {
                     AppLog.w(TAG, "hook dialog failed: " + t.getMessage());
                 }
@@ -1415,6 +1419,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateEvsStatus() {
+        if (avmSetupDialog != null && hasRecentEvsFrame()) avmSetupDialog.dismiss();
         if (evsStatusView == null || !evsPreviewSubscribed) return;
         // 设置/回放界面不显示 EVS 浮层，避免盖住设置项
         if (recordingLayout != null && recordingLayout.getVisibility() != View.VISIBLE) {
@@ -1458,6 +1463,12 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private boolean hasRecentEvsFrame() {
+        long last = EvsRecordingService.getEvsLastFrameUptime();
+        return EvsRecordingService.isEvsConnected() && last > 0
+                && android.os.SystemClock.uptimeMillis() - last <= 3000;
+    }
+
     private void requestNativeAvm() {
         try {
             Intent intent = new Intent();
@@ -1482,6 +1493,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void stopEvsRawPreview() {
+        if (avmSetupDialog != null) avmSetupDialog.dismiss();
         nativeAvmRequested = false;
         evsAutoStartAttempted = false;
         evsKeepAliveHandler.removeCallbacks(evsKeepAliveRunnable);

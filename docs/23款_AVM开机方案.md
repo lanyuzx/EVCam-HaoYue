@@ -33,3 +33,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build_avm_manual_test.
 - 开机模块日志在 02:25:45 记录一次 init 停止请求（原厂 PID 300），02:25:48 确认唯一 `ecarx_avm.real`（PID 3524）及 `@evcam_avm` 监听，init 状态为 `running`。没有手动点击「重载 hook」。EVCam 于 02:26:00 自动连接，四路帧计数持续增长至 `420/419/419/419`。
 - 正常停录后，确认 `/storage/usbotg-otg1/DCIM/EVCam_Video/20261202_022600_{back,front,left,right}.mp4` 四个文件均已封装，每路约 37.2 MB。录制日志确认 AVC、10 fps、`timestampWatermark=true`；未目视检查水印。
 - 本轮仅验证一次停车下的软件重启及 U 盘落盘。未实测原厂 360 和倒车画面，也未复测断电冷启动、休眠唤醒及内部存储回退。维持停车测试包定位。
+
+### 2026-12-02 等待提示回归验证
+
+- 在电脑上构建并覆盖安装 Standard Release `1.7.3-test-12020230`（`versionCode=151`）。新版避免重复显示 AVM 诊断框，并在检测到近期有效帧后关闭已有诊断框。
+- 未重启车机或重载 AVM；重启标识和 `ecarx_avm.real` PID 3524 均未变。新版启动后自动连接 `@evcam_avm`，四路帧计数增长至 `85/84/84/84`。界面检查未发现重载弹窗。未主动断流，未实测已打开弹窗在恢复出流时自动关闭的分支。
+- 正常停录后，确认 `/storage/usbotg-otg1/DCIM/EVCam_Video/20261202_023132_{back,front,left,right}.mp4` 四个文件均已封装，每路约 15.2 MB。日志确认 `timestampWatermark=true`。
