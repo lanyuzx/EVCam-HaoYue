@@ -1103,11 +1103,7 @@ public class SettingsFragment extends Fragment {
                             
                             // 更新 Spinner 选项文字
                             if (storageLocationSpinner != null) {
-                                if (hasExternalSdCard) {
-                                    storageLocationOptions = new String[] {"内部存储", "U盘"};
-                                } else {
-                                    storageLocationOptions = new String[] {"内部存储", "U盘（未检测到）"};
-                                }
+                                 storageLocationOptions = new String[] {"外接U盘", "内部存储"};
                                 ArrayAdapter<String> adapter = new ArrayAdapter<>(
                                         getContext(),
                                         R.layout.spinner_item,
@@ -1119,7 +1115,7 @@ public class SettingsFragment extends Fragment {
                                 storageLocationSpinner.setAdapter(adapter);
                                 
                                 // 恢复用户之前的选择
-                                int selectedIndex = AppConfig.STORAGE_EXTERNAL_SD.equals(currentLocation) ? 1 : 0;
+                                 int selectedIndex = AppConfig.STORAGE_EXTERNAL_SD.equals(currentLocation) ? 0 : 1;
                                 storageLocationSpinner.setSelection(selectedIndex);
                                 storageLocationSpinner.post(() -> isInitializingStorageLocation = false);
                                 // 注意：这里不弹 Toast，因为 onResume 不代表 U 盘刚插入
@@ -1551,7 +1547,7 @@ public class SettingsFragment extends Fragment {
         }
         
         // 初始化 Spinner（使用默认选项，后续异步更新）
-        storageLocationOptions = new String[] {"内部存储", "U盘（检测中...）"};
+        storageLocationOptions = new String[] {"外接U盘", "内部存储"};
         
         ArrayAdapter<String> adapter = new ArrayAdapter<>(
                 getContext(),
@@ -1567,16 +1563,16 @@ public class SettingsFragment extends Fragment {
                 String newLocation;
                 String locationName;
                 
-                if (position == 0) {
-                    newLocation = AppConfig.STORAGE_INTERNAL;
-                    locationName = "内部存储";
-                } else {
-                    newLocation = AppConfig.STORAGE_EXTERNAL_SD;
-                    locationName = "U盘";
-                    // 如果U盘不可用，显示警告但仍然允许用户选择
-                    if (!hasExternalSdCard && !isInitializingStorageLocation && getContext() != null) {
-                        Toast.makeText(getContext(), "当前未检测到U盘，录制将临时使用内部存储", Toast.LENGTH_LONG).show();
-                    }
+                 if (position == 0) {
+                     newLocation = AppConfig.STORAGE_EXTERNAL_SD;
+                     locationName = "外接U盘";
+                     // 如果U盘不可用，显示警告但仍然允许用户选择
+                     if (!hasExternalSdCard && !isInitializingStorageLocation && getContext() != null) {
+                         Toast.makeText(getContext(), "当前未检测到U盘，录制将临时使用内部存储", Toast.LENGTH_LONG).show();
+                     }
+                 } else {
+                     newLocation = AppConfig.STORAGE_INTERNAL;
+                     locationName = "内部存储";
                 }
                 
                 updateStorageLocationDescriptionAsync(newLocation);
@@ -1614,7 +1610,9 @@ public class SettingsFragment extends Fragment {
         int selectedIndex = 0;
         // 保持用户选择的存储位置，即使U盘不可用也显示选中状态
         if (AppConfig.STORAGE_EXTERNAL_SD.equals(currentLocation)) {
-            selectedIndex = 1;
+             selectedIndex = 0;
+         } else {
+             selectedIndex = 1;
         }
         storageLocationSpinner.setSelection(selectedIndex);
         
@@ -1645,11 +1643,7 @@ public class SettingsFragment extends Fragment {
                     }
                     
                     // 更新 Spinner 选项文字
-                    if (hasExternalSdCard) {
-                        storageLocationOptions = new String[] {"内部存储", "U盘"};
-                    } else {
-                        storageLocationOptions = new String[] {"内部存储", "U盘（未检测到）"};
-                    }
+                     storageLocationOptions = new String[] {"外接U盘", "内部存储"};
                     
                     ArrayAdapter<String> newAdapter = new ArrayAdapter<>(
                             getContext(),
@@ -1660,7 +1654,7 @@ public class SettingsFragment extends Fragment {
                     storageLocationSpinner.setAdapter(newAdapter);
                     
                     // 恢复用户选择
-                    storageLocationSpinner.setSelection(finalSelectedIndex);
+                     storageLocationSpinner.setSelection(AppConfig.STORAGE_EXTERNAL_SD.equals(finalCurrentLocation) ? 0 : 1);
                     
                     // 异步更新描述文字
                     updateStorageLocationDescriptionAsync(finalCurrentLocation);
@@ -1969,15 +1963,18 @@ public class SettingsFragment extends Fragment {
                     if (storageDebugButton != null) {
                         storageDebugButton.setVisibility(hasExternalSdCard ? View.GONE : View.VISIBLE);
                     }
-                    if (hasExternalSdCard && storageLocationSpinner != null) {
-                        storageLocationOptions = new String[] {"内部存储", "U盘"};
+                    if (storageLocationSpinner != null) {
+                        storageLocationOptions = new String[] {"外接U盘", "内部存储"};
                         ArrayAdapter<String> adapter = new ArrayAdapter<>(
                                 getContext(),
                                 R.layout.spinner_item,
                                 storageLocationOptions
                         );
                         adapter.setDropDownViewResource(R.layout.spinner_dropdown_item);
+                        isInitializingStorageLocation = true;
                         storageLocationSpinner.setAdapter(adapter);
+                        storageLocationSpinner.setSelection(AppConfig.STORAGE_EXTERNAL_SD.equals(appConfig.getStorageLocation()) ? 0 : 1);
+                        storageLocationSpinner.post(() -> isInitializingStorageLocation = false);
                     }
                     String currentLocation = appConfig.getStorageLocation();
                     updateStorageLocationDescriptionAsync(currentLocation);

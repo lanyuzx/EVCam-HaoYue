@@ -631,7 +631,7 @@
                         android:id="@+id/tv_storage_location_desc"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="选择视频和图片的存储位置"
+                         android:text="选择视频和图片保存到外接U盘或内部存储"
                         android:textColor="@color/text_secondary"
                         android:textSize="14sp"
                         android:layout_marginTop="4dp" />
