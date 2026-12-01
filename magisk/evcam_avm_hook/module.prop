@@ -1,6 +1,6 @@
 id=evcam_avm_hook
-name=EVCam AVM Hook (VF11/23)
-version=v1
-versionCode=1
+name=EVCam AVM Hook (VF11/23 boot test)
+version=v3-boot-test
+versionCode=3
 author=EVCam
-description=Loads EVCam's ecarx_avm frame hook at boot (4x1280x800 YUYV over @evcam_avm). Native 360 keeps working.
+description=VF11 firmware 226 workshop test: one guarded AVM restart per boot if parked and idle.

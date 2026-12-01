@@ -1,0 +1,29 @@
+# 23 款 VF11-A2：AVM Hook 开机自动加载方案
+
+## 为什么每次开机都提示重载
+
+实车为 IHU518G / Android 9 固件 226 / Magisk 25.2。车机曾安装 `v2-manual-test`：该包故意不执行开机重载。原厂 `ecarx_avm` 约在开机 2 秒时启动；之后可看到 Magisk 覆盖文件，但早先启动的进程不会切换到 wrapper，`@evcam_avm` 因此没有监听。仅覆盖安装 APK 不会改变这一点。
+
+## 方案和限制
+
+- 独立的 Magisk `v3-boot-test` 在开机完成后尝试一次，不依赖 EVCam 的本地 ADB 或应用启动。APK 只等待并自动重连，手动重载保留为停车诊断入口。
+- 仅匹配本车固件。检查覆盖文件、init 状态和唯一原厂进程；用来自当前 AVM 进程的两次新鲜状态快照确认 P 挡、零车速、无倒车或软件 AVM，以及 `dumpsys` 确认原厂影像未开启。缺信号、状态不符、超出开机窗口或已有监听则跳过，不在行驶中补跑。
+- 仅通过 init 请求停止和启动。只有 init 已停止且旧进程退出才请求一次启动；不强杀、不启动第二个实例。用唯一 `.real` 进程和 `@evcam_avm` 监听验证结果。诊断日志：`/data/adb/evcam_avm_boot.log`。
+- 这是停车测试包。日志采样和 init 操作之间没有原厂互锁，不能保证状态在操作瞬间不变；重载期间原厂影像可能短暂不可用。冷启动与原厂影像对照验证之前，不作为日常使用版本。若最终验收要求原厂影像启动全程不中断，应验证可否让 hook 随原厂 AVM 首次启动加载，而不是使用重载方案。
+
+## 构建与停车验收
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/build_avm_manual_test.ps1 -NdkPath 'D:\GREEY\SDK\ndk\28.2.13676358' -BootAuto
+```
+
+产物为 `build/avm-boot-test/evcam_avm_hook_boot_test.zip`。不使用仓库内历史 `magisk/evcam_avm_hook.zip`。不加 `-BootAuto` 仍构建原来的手动测试包。
+
+1. 停稳、挂 P 挡、不使用原厂 360 或倒车影像，正常停止 EVCam 录像，再用 Magisk 安装测试包。确认后重启车机；启动阶段保持停车且不切挡。
+2. 不点「重载 hook」，检查开机日志、唯一 `ecarx_avm.real`、`@evcam_avm` 和 EVCam 四路帧计数持续增长。若记录 `SKIP` 或 `FAIL`，先保存日志，不盲目重试。
+3. 正常停录后，检查 U 盘四个 MP4 已封装；拔出 U 盘后另测内部存储回退。再由现场人员验证原厂 360 及倒车影像，并复测冷启动与休眠唤醒。未通过前保留停车测试状态。
+4. 回退时，在 Magisk 禁用 `EVCam AVM Hook` 后停车重启，确认原厂 AVM 恢复；不要强杀服务。
+
+## 当前验证结果
+
+2026-12-02：车机在 Magisk BusyBox standalone 环境运行只读探针，识别到唯一原厂 AVM（PID 303），连续两次通过停车及影像空闲检查。探针未请求停止或启动服务。这不能替代冷启动验收；新版模块尚未装车，未验证开机自动重载、四路录像或原厂影像。

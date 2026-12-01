@@ -1222,7 +1222,7 @@ public class MainActivity extends AppCompatActivity {
                     String message = "23 款车机没有 EVS，需要先加载 ecarx_avm hook。\n\n"
                             + (adbUnauthorized
                             ? "应用内置 ADB 尚未获得车机授权。请复制命令并在有 Magisk root 权限的终端执行，确认授权成功后再点击“重载 hook”。\n\n"
-                            : "可以先尝试通过系统 init 安全重载 AVM hook；若重载失败，再重启车机或联系作者。\n\n")
+                            : "EVCam 会自动等待 Magisk 模块出流。若开机后仍无画面，请检查模块；仅在车已停稳、挂 P 挡且未使用原厂 360 或倒车影像时，才手动重载。\n\n")
                             + (reason == null || adbUnauthorized ? "" : "原因：" + shortError(reason));
                     new android.app.AlertDialog.Builder(this)
                             .setTitle("EVCam 等待 AVM hook")
@@ -1428,6 +1428,8 @@ public class MainActivity extends AppCompatActivity {
         long since = android.os.SystemClock.uptimeMillis() - last;
         if (EvsRecordingService.isAvmPaused()) {
             status = "360 占用摄像头，EVS 录制已暂停";
+        } else if (!EvsRecordingService.isEvsConnected() && AppConfig.isAvmHookDevice()) {
+            status = "等待 AVM hook（自动重连中…）";
         } else if (!EvsRecordingService.isEvsConnected()) {
             if (evsLastError != null && !evsLastError.isEmpty()) {
                 status = "EVS 启动失败：" + shortError(evsLastError);
@@ -1449,7 +1451,9 @@ public class MainActivity extends AppCompatActivity {
                     || recordingLayout.getVisibility() == View.VISIBLE);
             evsErrorView.setVisibility(showError ? View.VISIBLE : View.GONE);
             if (showError) {
-                evsErrorView.setText(status + "\n\n点这里查看原因 / 授权方法");
+                evsErrorView.setText(status + (AppConfig.isAvmHookDevice()
+                        ? "\n\n点这里查看模块状态说明"
+                        : "\n\n点这里查看原因 / 授权方法"));
             }
         }
     }

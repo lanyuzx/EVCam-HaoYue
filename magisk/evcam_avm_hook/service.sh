@@ -1,78 +1,115 @@
 #!/system/bin/sh
-# ecarx_avm starts before Magisk mounts the module overlay on this unit.
-# Restart it once after boot so the overlaid wrapper + LD_PRELOAD hook is used.
-#
-# Safety rules:
-#  - never kill -9 (can wedge the MTK ISP pipe);
-#  - never start a second instance when one is still alive;
-#  - if the running AVM is already the hooked .real binary, do nothing.
-#
-# Note: after the wrapper execs /vendor/bin/ecarx_avm.real the process name is
-# "ecarx_avm.real", so pidof ecarx_avm alone is not enough.
-LOG=/data/local/tmp/evcam_avm_module.log
+# VF11-A2 workshop build: once per boot, after Magisk mounts the overlay.
+MOD=${0%/*}
+LOG=/data/adb/evcam_avm_boot.log
+TARGET=ecarx/IHU518G/IHU518G:9/PQ2A.190405.003/226:user/dev-keys
+
 log() {
     echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"
 }
 
-avm_all_pids() {
-    echo "$(pidof ecarx_avm 2>/dev/null) $(pidof ecarx_avm.real 2>/dev/null)" \
-        | tr ' ' '\n' | grep -v '^$' | sort -u | tr '\n' ' '
+avm_pids() {
+    pids=''
+    for candidate in $(pidof ecarx_avm 2>/dev/null) $(pidof ecarx_avm.real 2>/dev/null); do
+        case " $pids " in *" $candidate "*) ;; *) pids="${pids:+$pids }$candidate";; esac
+    done
+    printf '%s\n' "$pids"
 }
 
-avm_pid() {
-    p=$(pidof ecarx_avm.real 2>/dev/null)
-    if [ -n "$p" ]; then
-        echo "$p"
-    else
-        pidof ecarx_avm 2>/dev/null
-    fi
+hook_listening() {
+    # /proc/net/unix contains both the listener and established sockets.
+    awk '$4=="00010000" && $5=="0001" && $6=="01" && $8=="@evcam_avm" { ok=1 }
+        END { exit !ok }' /proc/net/unix
 }
 
-while [ "$(getprop sys.boot_completed)" != "1" ]; do
-    sleep 2
-done
-sleep 3
+parked_sample() {
+    pid=$1
+    status=$(timeout 3 dumpsys -t 2 ecarx_avm) || return 1
+    printf '%s\n' "$status" | awk '
+        /^AVM isAVMShowIng:/ { hidden=($3=="0") }
+        /^AVM isCameraOpen:/ { closed=($3=="0") }
+        /^AVM isFactoryMode:/ { normal=($3=="0") }
+        END { exit !(hidden && closed && normal) }
+    ' || return 1
+    # Only accept fresh entries from this AVM PID, not cached boot/previous state.
+    snapshot=$(timeout 2 logcat -d -v epoch --pid="$pid" -s ecarx_avm_state) || return 1
+    now=$(date +%s) || return 1
+    printf '%s\n' "$snapshot" | awk -v now="$now" '
+        $1 ~ /^[0-9]+\.[0-9]+$/ && now-$1 <= 3 && $1-now < 1 {
+            if (/VehId=Vehicle_Gear value=/) park=($NF=="value=0x05")
+            if (/VehId=Vehicle_IPK_Speed value=/) stopped=($NF=="value=0x00")
+            if (/isReverseState=/) reverseOff=($NF ~ /,isReverseState=0$/)
+            if (/mCurAvmState->isSoftAvmState/ && /isSoftAvmState=/) softOff=($NF ~ /,isSoftAvmState=0$/)
+        }
+        END { exit !(park && stopped && reverseOff && softOff) }
+    ' || return 1
+    [ "$(getprop ecarx.camera.openstate)" = 0 ] &&
+        case "$(getprop ecarx.avm.display)" in ''|0) true;; *) false;; esac
+}
 
-all=$(avm_all_pids)
-count=$(echo "$all" | wc -w | tr -d ' ')
-if [ "$count" -gt 1 ]; then
-    log "multiple AVM instances already running: $all; refuse to start"
+overlay_ready() {
+    [ ! -e "$MOD/disable" ] && [ ! -e "$MOD/remove" ] || return 1
+    for file in bin/ecarx_avm bin/ecarx_avm.real lib64/evcam_avm_hook.so; do
+        cmp -s "/vendor/$file" "$MOD/system/vendor/$file" || return 1
+    done
+}
+
+stock_ready() {
+    [ "$(getprop init.svc.ecarx_avm)" = running ] &&
+        [ "$(avm_pids)" = "$1" ] &&
+        [ "$(readlink "/proc/$1/exe")" = /vendor/bin/ecarx_avm ] &&
+        ! hook_listening
+}
+
+main() {
+    umask 077
+    [ "$(getprop ro.build.fingerprint)" = "$TARGET" ] || exit 0
+    # /dev is recreated at boot. Leave the marker even when this run skips.
+    mkdir /dev/.evcam_avm_boot_once 2>/dev/null || exit 0
+    : > "$LOG" || exit 1
+    attempt=0
+    while [ "$(getprop sys.boot_completed)" != 1 ]; do
+        [ "$attempt" -lt 45 ] || { log 'SKIP: boot timeout'; exit 0; }
+        sleep 2
+        attempt=$((attempt+1))
+    done
+    read -r uptime _ < /proc/uptime || exit 1
+    case "${uptime%%.*}" in ''|*[!0-9]*) log 'SKIP: invalid uptime'; exit 0;; esac
+    [ "${uptime%%.*}" -le 120 ] || { log 'SKIP: outside boot window'; exit 0; }
+    hook_listening && { log 'SKIP: hook already listening'; exit 0; }
+    overlay_ready || { log 'SKIP: module overlay unavailable'; exit 0; }
+    stock=$(avm_pids)
+    case "$stock" in ''|*[!0-9]*) log 'SKIP: expected exactly one AVM process'; exit 0;; esac
+    stock_ready "$stock" || { log 'SKIP: not running stock AVM'; exit 0; }
+
+    # No delayed/background retry after boot, and no restart if any guard fails.
+    parked_sample "$stock" && sleep 1 && parked_sample "$stock" && overlay_ready && stock_ready "$stock" || {
+        log 'SKIP: P/zero speed/AVM idle not confirmed'; exit 0;
+    }
+    log "STOP: requesting init stop pid=$stock"
+    stop ecarx_avm || { log 'FAIL: init stop rejected'; exit 1; }
+    attempt=0
+    while [ "$(getprop init.svc.ecarx_avm)" != stopped ] || [ -n "$(avm_pids)" ]; do
+        [ "$attempt" -lt 10 ] || { log 'FAIL: AVM stop timeout; no duplicate start'; exit 1; }
+        sleep 1
+        attempt=$((attempt+1))
+    done
+    start ecarx_avm || { log 'FAIL: init start rejected'; exit 1; }
+    attempt=0
+    while [ "$attempt" -lt 12 ]; do
+        hooked=$(avm_pids)
+        case "$hooked" in
+            ''|*[!0-9]*) ;;
+            *) if [ "$(getprop init.svc.ecarx_avm)" = running ] &&
+                   [ "$(readlink "/proc/$hooked/exe")" = /vendor/bin/ecarx_avm.real ] && hook_listening; then
+                   log "OK: hook listening pid=$hooked"; exit 0
+               fi ;;
+        esac
+        sleep 1
+        attempt=$((attempt+1))
+    done
+    log 'FAIL: hooked AVM listener not confirmed; no extra restart'
     exit 1
-fi
+}
 
-pid=$(avm_pid)
-if [ -n "$pid" ]; then
-    exe=$(readlink /proc/$pid/exe 2>/dev/null)
-    if [ "$exe" = "/vendor/bin/ecarx_avm.real" ]; then
-        log "already hooked pid=$pid, skip restart"
-        exit 0
-    fi
-fi
-
-# Stop only through init. Wait for the process to exit; do not force-kill.
-stop ecarx_avm
-i=0
-while [ -n "$(avm_all_pids)" ] && [ $i -lt 10 ]; do
-    sleep 1
-    i=$((i+1))
-done
-all=$(avm_all_pids)
-if [ -n "$all" ]; then
-    log "stop timeout, refuse duplicate start: $all"
-    exit 1
-fi
-
-start ecarx_avm
-sleep 2
-if [ -z "$(avm_pid)" ]; then
-    log "start attempt 1 failed, retry once"
-    start ecarx_avm
-    sleep 2
-fi
-
-pid=$(avm_pid)
-if [ -z "$pid" ]; then
-    log "AVM failed to start; do not kill anything, reboot to recover"
-    exit 1
-fi
-log "AVM restarted pid=$pid exe=$(readlink /proc/$pid/exe 2>/dev/null)"
+main
