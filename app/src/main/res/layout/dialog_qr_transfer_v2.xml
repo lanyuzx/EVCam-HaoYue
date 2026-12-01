@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
+    android:layout_height="match_parent"
     android:orientation="vertical"
     android:padding="16dp"
     android:background="#FFFFFF">
@@ -9,7 +9,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="扫码互传"
+        android:text="扫码查看与下载"
         android:textSize="20sp"
         android:textStyle="bold"
         android:textColor="#1A1A1A"
@@ -35,7 +35,7 @@
     <!-- 二维码区域 -->
     <FrameLayout
         android:layout_width="200dp"
-        android:layout_height="200dp"
+        android:layout_height="180dp"
         android:layout_gravity="center_horizontal"
         android:layout_marginBottom="12dp"
         android:background="#FFFFFF"
@@ -129,7 +129,9 @@
     <ListView
         android:id="@+id/file_list_view"
         android:layout_width="match_parent"
-        android:layout_height="120dp"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:minHeight="72dp"
         android:layout_marginBottom="12dp"
         android:background="#F5F5F5"
         android:divider="#DDDDDD"
@@ -147,7 +149,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="刷新"
+            android:text="刷新地址"
             android:textSize="14sp"
             android:layout_marginEnd="8dp" />
 

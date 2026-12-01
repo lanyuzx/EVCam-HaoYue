@@ -181,8 +181,9 @@ public class QrTransferDialog extends Dialog {
         // 设置对话框宽度
         if (getWindow() != null) {
             getWindow().setLayout(
-                    (int) (getContext().getResources().getDisplayMetrics().widthPixels * 0.85),
-                    android.view.WindowManager.LayoutParams.WRAP_CONTENT
+                    Math.min((int) (getContext().getResources().getDisplayMetrics().widthPixels * 0.92),
+                            (int) (getContext().getResources().getDisplayMetrics().density * 560)),
+                    (int) (getContext().getResources().getDisplayMetrics().heightPixels * 0.90)
             );
         }
     }

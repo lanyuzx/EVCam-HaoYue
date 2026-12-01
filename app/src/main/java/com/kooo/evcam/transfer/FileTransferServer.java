@@ -98,6 +98,12 @@ public class FileTransferServer extends NanoHTTPD {
                 return response;
             }
 
+            if (Method.HEAD.equals(method) && uri.startsWith("/download/")) {
+                String fileId = java.net.URLDecoder.decode(
+                        uri.substring("/download/".length()).replace("+", "%2B"), "UTF-8");
+                return serveFileHead(fileId);
+            }
+
             // 主页 - 文件列表
             if ("/".equals(uri) || "/index.html".equals(uri)) {
                 return serveFileListPage();
@@ -122,7 +128,7 @@ public class FileTransferServer extends NanoHTTPD {
             if (uri.startsWith("/download/")) {
                 String fileId = uri.substring("/download/".length());
                 try {
-                    fileId = java.net.URLDecoder.decode(fileId, "UTF-8");
+                    fileId = java.net.URLDecoder.decode(fileId.replace("+", "%2B"), "UTF-8");
                 } catch (Exception e) {
                     AppLog.e(TAG, "URL解码失败: " + fileId, e);
                     Response response = newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, 
@@ -226,7 +232,7 @@ public class FileTransferServer extends NanoHTTPD {
                     boolean isVideo = ext.matches("mp4|avi|mov|mkv|flv|wmv");
                     boolean isAudio = ext.matches("mp3|wav|aac|ogg|flac|m4a");
                     boolean isPdf = ext.equals("pdf");
-                    boolean canPreview = isImage || isVideo || isAudio || isPdf;
+                    boolean canPreview = isImage || isVideo || isAudio || isPdf || ext.equals("txt");
 
                     // 文件项容器
                     html.append("<div class=\"file-item\" style=\"display:flex;align-items:center;padding:12px 16px;border-bottom:1px solid #eee;\">\n");
@@ -614,7 +620,7 @@ public class FileTransferServer extends NanoHTTPD {
             "      var isVideo = ['mp4','avi','mov','mkv','flv','wmv'].indexOf(ext) >= 0;\n" +
             "      var isAudio = ['mp3','wav','aac','ogg','flac','m4a'].indexOf(ext) >= 0;\n" +
             "      var isPdf = ext === 'pdf';\n" +
-            "      var canPreview = isImage || isVideo || isAudio || isPdf;\n" +
+            "      var canPreview = isImage || isVideo || isAudio || isPdf || ext === 'txt';\n" +
             "      \n" +
             "      html += '<div style=\"display:flex;align-items:center;padding:12px 16px;border-bottom:1px solid #eee;\">';\n" +
             "      html += '<div onclick=\"' + (canPreview ? 'previewFile' : 'downloadDirect') + '(\\'' + filePath + '\\',\\'' + fileName.replace(/\\'/g, \"\\\\'\") + '\\')\" style=\"display:flex;align-items:center;flex:1;cursor:pointer;\">';\n" +
@@ -640,6 +646,7 @@ public class FileTransferServer extends NanoHTTPD {
             "  var isVideo = ['mp4','avi','mov','mkv','flv','wmv'].indexOf(ext) >= 0;\n" +
             "  var isAudio = ['mp3','wav','aac','ogg','flac','m4a'].indexOf(ext) >= 0;\n" +
             "  var isPdf = ext === 'pdf';\n" +
+            "  var isText = ext === 'txt';\n" +
             "  var url = '/download/' + encodeURIComponent(fileId);\n" +
             "  \n" +
             "  var previewHtml = '';\n" +
@@ -651,6 +658,8 @@ public class FileTransferServer extends NanoHTTPD {
             "    previewHtml = '<audio controls style=\"width:100%;\" src=\"' + url + '\"></audio>';\n" +
             "  } else if (isPdf) {\n" +
             "    previewHtml = '<iframe src=\"' + url + '\" style=\"width:100%;height:70vh;border:none;\"></iframe>';\n" +
+            "  } else if (isText) {\n" +
+            "    previewHtml = '<iframe src=\"' + url + '\" style=\"width:100%;height:70vh;border:none;background:white;\"></iframe>';\n" +
             "  }\n" +
             "  \n" +
             "  var overlay = document.createElement('div');\n" +
@@ -693,6 +702,7 @@ public class FileTransferServer extends NanoHTTPD {
             "  var isVideo = ['mp4','avi','mov','mkv','flv','wmv'].indexOf(ext) >= 0;\n" +
             "  var isAudio = ['mp3','wav','aac','ogg','flac','m4a'].indexOf(ext) >= 0;\n" +
             "  var isPdf = ext === 'pdf';\n" +
+            "  var isText = ext === 'txt';\n" +
             "  var url = '/download/' + path;\n" +
             "  \n" +
             "  var previewHtml = '';\n" +
@@ -704,6 +714,8 @@ public class FileTransferServer extends NanoHTTPD {
             "    previewHtml = '<audio controls style=\"width:100%;\" src=\"' + url + '\"></audio>';\n" +
             "  } else if (isPdf) {\n" +
             "    previewHtml = '<iframe src=\"' + url + '\" style=\"width:100%;height:70vh;border:none;\"></iframe>';\n" +
+            "  } else if (isText) {\n" +
+            "    previewHtml = '<iframe src=\"' + url + '\" style=\"width:100%;height:70vh;border:none;background:white;\"></iframe>';\n" +
             "  }\n" +
             "  \n" +
             "  var overlay = document.createElement('div');\n" +
@@ -1191,9 +1203,21 @@ public class FileTransferServer extends NanoHTTPD {
             long end = fileLength - 1;
             boolean partial = false;
             if (inlinePreview && range != null && range.startsWith("bytes=")) {
-                String[] bounds = range.substring(6).split("-", 2);
-                start = Long.parseLong(bounds[0]);
-                if (bounds.length > 1 && !bounds[1].isEmpty()) end = Long.parseLong(bounds[1]);
+                String[] bounds = range.substring(6).trim().split("-", 2);
+                if (bounds.length != 2 || fileLength == 0) {
+                    Response response = newFixedLengthResponse(Response.Status.RANGE_NOT_SATISFIABLE,
+                            MIME_PLAINTEXT, "Invalid byte range");
+                    response.addHeader("Content-Range", "bytes */" + fileLength);
+                    return response;
+                }
+                if (bounds[0].isEmpty()) {
+                    long suffixLength = Long.parseLong(bounds[1]);
+                    if (suffixLength <= 0) throw new IllegalArgumentException("Invalid suffix range");
+                    start = Math.max(0, fileLength - suffixLength);
+                } else {
+                    start = Long.parseLong(bounds[0]);
+                    if (!bounds[1].isEmpty()) end = Long.parseLong(bounds[1]);
+                }
                 if (start < 0 || start >= fileLength || end < start) {
                     Response response = newFixedLengthResponse(Response.Status.RANGE_NOT_SATISFIABLE,
                             MIME_PLAINTEXT, "Invalid byte range");
@@ -1204,7 +1228,12 @@ public class FileTransferServer extends NanoHTTPD {
                 partial = true;
             }
             FileInputStream fis = new FileInputStream(file);
-            if (start > 0) fis.skip(start);
+            long skipped = 0;
+            while (skipped < start) {
+                long count = fis.skip(start - skipped);
+                if (count <= 0) throw new IOException("Unable to seek to requested byte range");
+                skipped += count;
+            }
 
             Response response = newFixedLengthResponse(
                     partial ? Response.Status.PARTIAL_CONTENT : Response.Status.OK,
@@ -1212,8 +1241,11 @@ public class FileTransferServer extends NanoHTTPD {
             response.addHeader("Accept-Ranges", "bytes");
             if (partial) response.addHeader("Content-Range",
                     "bytes " + start + "-" + end + "/" + fileLength);
+            String safeName = file.getName().replace("\\", "_").replace("\"", "_")
+                    .replace("\r", "_").replace("\n", "_");
             response.addHeader("Content-Disposition", (inlinePreview ? "inline" : "attachment")
-                    + "; filename=\"" + file.getName() + "\"");
+                    + "; filename=\"" + safeName + "\"; filename*=UTF-8''"
+                    + URLEncoder.encode(file.getName(), "UTF-8").replace("+", "%20"));
             addCorsHeaders(response);
             
             if (callback != null) {
@@ -1231,6 +1263,22 @@ public class FileTransferServer extends NanoHTTPD {
             addCorsHeaders(response);
             return response;
         }
+    }
+
+    private Response serveFileHead(String fileId) {
+        File file = pendingFiles.get(fileId);
+        if (file == null) file = new File(fileId);
+        if (!file.exists() || file.isDirectory()) {
+            Response response = newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "File not found");
+            addCorsHeaders(response);
+            return response;
+        }
+        Response response = newFixedLengthResponse(Response.Status.OK, getMimeType(file.getName()), "");
+        response.addHeader("Content-Length", String.valueOf(file.length()));
+        response.addHeader("Accept-Ranges", "bytes");
+        response.addHeader("Content-Disposition", "inline");
+        addCorsHeaders(response);
+        return response;
     }
 
     public void addFile(String fileId, File file) {
@@ -1293,6 +1341,7 @@ public class FileTransferServer extends NanoHTTPD {
     }
 
     private String getMimeType(String fileName) {
+        fileName = fileName.toLowerCase(java.util.Locale.ROOT);
         if (fileName.endsWith(".txt")) return "text/plain; charset=UTF-8";
         if (fileName.endsWith(".mp4")) return "video/mp4";
         if (fileName.endsWith(".avi")) return "video/x-msvideo";
