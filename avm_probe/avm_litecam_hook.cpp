@@ -29,6 +29,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <pthread.h>
+#include <semaphore.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -121,18 +122,19 @@ bool g_running = true;
 pthread_mutex_t g_client_mutex = PTHREAD_MUTEX_INITIALIZER;
 int g_clients[kMaxClients];
 int g_client_count = 0;
+int g_published_clients = 0;
 
 // Preallocated frame buffers: the camera thread only copies, never allocates.
 // If all buffers are busy (slow client), frames are dropped instead of
 // blocking the AVM camera thread.
 constexpr int kPoolBuffers = 4;
-pthread_mutex_t g_pool_mutex = PTHREAD_MUTEX_INITIALIZER;
 uint8_t* g_pool[kPoolBuffers] = {};
 bool g_pool_busy[kPoolBuffers] = {};
 
-int g_total_frames = 0;
 int64_t g_last_send_ms = 0;
-int g_streaming_started = 0;
+sem_t g_first_frame;
+bool g_first_frame_seen = false;
+bool g_stream_ready = false;
 
 int64_t now_ms() {
     struct timespec ts;
@@ -174,6 +176,7 @@ void close_client_locked(int fd) {
                 g_clients[j] = g_clients[j + 1];
             }
             g_client_count--;
+            __atomic_store_n(&g_published_clients, g_client_count, __ATOMIC_RELAXED);
             break;
         }
     }
@@ -258,6 +261,7 @@ void* server_thread(void*) {
             close_client_locked(g_clients[0]);
         }
         g_clients[g_client_count++] = client;
+        __atomic_store_n(&g_published_clients, g_client_count, __ATOMIC_RELAXED);
         LOGI("client connected fd=%d clients=%d", client, g_client_count);
         pthread_mutex_unlock(&g_client_mutex);
     }
@@ -265,79 +269,68 @@ void* server_thread(void*) {
     return nullptr;
 }
 
-void start_streaming_locked() {
-    if (g_streaming_started) return;
-    g_streaming_started = 1;
-    pthread_mutex_lock(&g_pool_mutex);
+void* start_streaming(void*) {
+    int result;
+    do {
+        result = sem_wait(&g_first_frame);
+    } while (result == -1 && errno == EINTR);
+    if (result != 0) return nullptr;
+
     for (int i = 0; i < kPoolBuffers; i++) {
-        if (!g_pool[i]) {
-            g_pool[i] = static_cast<uint8_t*>(malloc(4 * kFrameBytes));
-        }
+        g_pool[i] = static_cast<uint8_t*>(malloc(4 * kFrameBytes));
     }
-    pthread_mutex_unlock(&g_pool_mutex);
-    LOGI("frame pool ready: %d x %d bytes", kPoolBuffers, 4 * kFrameBytes);
     pthread_t tid;
-    pthread_create(&tid, nullptr, server_thread, nullptr);
-    pthread_create(&tid, nullptr, sender_thread, nullptr);
+    if (pthread_create(&tid, nullptr, sender_thread, nullptr) != 0) return nullptr;
+    pthread_detach(tid);
+    __atomic_store_n(&g_stream_ready, true, __ATOMIC_RELEASE);
+    // This worker owns the server loop after initializing the buffer pool.
+    return server_thread(nullptr);
 }
 
 uint8_t* acquire_buffer() {
-    uint8_t* result = nullptr;
-    pthread_mutex_lock(&g_pool_mutex);
     for (int i = 0; i < kPoolBuffers; i++) {
-        if (g_pool[i] && !g_pool_busy[i]) {
-            g_pool_busy[i] = true;
-            result = g_pool[i];
-            break;
+        bool expected = false;
+        if (g_pool[i] && __atomic_compare_exchange_n(&g_pool_busy[i], &expected, true,
+                                                    false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+            return g_pool[i];
         }
     }
-    pthread_mutex_unlock(&g_pool_mutex);
-    return result;
+    return nullptr;
 }
 
 void release_buffer(uint8_t* buffer) {
     if (!buffer) return;
-    pthread_mutex_lock(&g_pool_mutex);
     for (int i = 0; i < kPoolBuffers; i++) {
         if (g_pool[i] == buffer) {
-            g_pool_busy[i] = false;
-            break;
+            __atomic_store_n(&g_pool_busy[i], false, __ATOMIC_RELEASE);
+            return;
         }
     }
-    pthread_mutex_unlock(&g_pool_mutex);
-}
-
-int client_count() {
-    pthread_mutex_lock(&g_client_mutex);
-    int n = g_client_count;
-    pthread_mutex_unlock(&g_client_mutex);
-    return n;
 }
 
 void enqueue_banner(const ImgBuffer& buffer) {
     if (!buffer.va || buffer.width != kBannerW || buffer.height != kBannerH) return;
-    int64_t now = now_ms();
-    if (now - g_last_send_ms < kSendIntervalMs) return;
-
-    pthread_mutex_lock(&g_client_mutex);
-    if (!g_streaming_started) {
-        // Bind the socket on the first real frame (only the process that owns
-        // the cameras reaches this point), even before any client connects.
-        start_streaming_locked();
+    // VF11 reports stride in pixels; also accept a stride expressed in bytes.
+    const uint64_t row_bytes = buffer.stride >= kBannerW * 2
+                               ? buffer.stride : uint64_t{buffer.stride} * 2;
+    if (row_bytes < kBannerW * 2 ||
+        buffer.size < (kCamH - 1) * row_bytes + kBannerW * 2) return;
+    if (!__atomic_load_n(&g_first_frame_seen, __ATOMIC_RELAXED) &&
+        !__atomic_exchange_n(&g_first_frame_seen, true, __ATOMIC_RELAXED)) {
+        sem_post(&g_first_frame);
     }
-    bool has_clients = g_client_count > 0;
-    pthread_mutex_unlock(&g_client_mutex);
-    if (!has_clients) return;
+    if (!__atomic_load_n(&g_stream_ready, __ATOMIC_ACQUIRE) ||
+        __atomic_load_n(&g_published_clients, __ATOMIC_RELAXED) == 0) return;
 
-    g_last_send_ms = now;
+    int64_t now = now_ms();
+    int64_t previous = __atomic_load_n(&g_last_send_ms, __ATOMIC_RELAXED);
+    if (now - previous < kSendIntervalMs ||
+        !__atomic_compare_exchange_n(&g_last_send_ms, &previous, now, false,
+                                     __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return;
 
     uint8_t* data = acquire_buffer();
     if (!data) return;
 
-    // stride is reported in pixels on this unit (5120), but tolerate bytes.
-    int row_bytes = buffer.stride >= buffer.width * 2
-                            ? (int)buffer.stride
-                            : (int)buffer.stride * 2;
     const auto* base = static_cast<const uint8_t*>(buffer.va);
     for (int cam = 0; cam < 4; cam++) {
         uint8_t* dst = data + (size_t)cam * kFrameBytes;
@@ -364,7 +357,10 @@ void enqueue_banner(const ImgBuffer& buffer) {
     }
     packet.data = data;
 
-    pthread_mutex_lock(&g_queue_mutex);
+    if (pthread_mutex_trylock(&g_queue_mutex) != 0) {
+        release_buffer(data);
+        return;
+    }
     if (g_queue_count == kQueueCapacity) {
         release_buffer(g_queue[g_queue_head].data);
         g_queue_head = (g_queue_head + 1) % kQueueCapacity;
@@ -375,11 +371,6 @@ void enqueue_banner(const ImgBuffer& buffer) {
     g_queue_count++;
     pthread_cond_signal(&g_queue_cond);
     pthread_mutex_unlock(&g_queue_mutex);
-
-    int n = ++g_total_frames;
-    if (n == 1 || n % 300 == 0) {
-        LOGI("streamed frames=%d", n);
-    }
 }
 
 ImgBuffer get_img_buffer_hook(void* self) {
@@ -415,6 +406,14 @@ __attribute__((constructor)) void hook_init() {
         LOGE("getImgBuffer not found in vtable");
         return;
     }
+
+    pthread_t worker;
+    if (sem_init(&g_first_frame, 0, 0) != 0) return;
+    if (pthread_create(&worker, nullptr, start_streaming, nullptr) != 0) {
+        sem_destroy(&g_first_frame);
+        return;
+    }
+    pthread_detach(worker);
 
     uintptr_t page = reinterpret_cast<uintptr_t>(&entries[slot]) & ~static_cast<uintptr_t>(0xfff);
     if (mprotect(reinterpret_cast<void*>(page), 0x1000, PROT_READ | PROT_WRITE) != 0) {
