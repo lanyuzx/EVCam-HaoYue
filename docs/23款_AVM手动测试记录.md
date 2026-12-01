@@ -58,3 +58,11 @@ Release APK 和 AndroidTest APK 均成功构建。`EvsTimestampWatermarkTest` �
 - 原厂 AVM PID `11679` 持续存在，服务状态为 `running`。
 
 以上是停车安装验证。逐路画面方向、水印可读性以及冷启动/休眠唤醒后的行为仍应由现场人员继续确认。
+
+## 2026-12-02 hook 恢复与外接 U 盘验证
+
+- 修复 EVCam 在 `@evcam_avm` 不可用时仅提示“需要先加载 hook”的问题：对话框提供“重载 hook”，通过 init `stop/start ecarx_avm` 安全重载；先检查 Magisk 模块启用、hook 库存在和进程数量，停止超时或重复进程时拒绝启动，不使用强制 kill。
+- 车机上实测安全重载成功：`ecarx_avm.real` 启动，`AvmHook` 日志确认 `patched LiteCameraFrame` 和 `listening @evcam_avm`，EVCam 日志的四路帧计数均增长。
+- 版本 `1.7.3-test-12020110`（`versionCode=151`）已覆盖安装并启动。外接盘挂载点为 `/storage/usbotg-otg1`，设置页显示录像路径 `/storage/usbotg-otg1/DCIM/EVCam_Video`，当时可用空间约 6.4 GB。
+- 短录制正常结束并封装四路 MP4：`20261202_011839_{back,front,left,right}.mp4`，每个约 8.6-8.7 MB。编码日志确认四路均为 AVC、`timestampWatermark=true`，输出路径均在 U 盘目录；停止录制后四路 `segment close` 日志正常。
+- 此次验证确认 U 盘写入及文件封装成功。短时停车测试不等同于长时间录制、拔插盘或车辆行驶场景验收。

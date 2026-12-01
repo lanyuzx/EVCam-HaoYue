@@ -1221,8 +1221,28 @@ public class MainActivity extends AppCompatActivity {
                             .setTitle("EVCam 等待 AVM hook")
                             .setMessage("23 款车机没有 EVS，需要先加载 ecarx_avm hook。\n\n"
                                     + (reason == null ? "" : "原因：" + shortError(reason) + "\n\n")
-                                    + "重启车机后重新加载 hook，或联系作者。")
-                            .setPositiveButton("关闭", null)
+                                    + "可以先尝试通过系统 init 安全重载 AVM hook；若重载失败，再重启车机或联系作者。")
+                            .setPositiveButton("重载 hook", (d, w) -> {
+                                evsSetupDialogShown = false;
+                                if (evsStatusView != null) {
+                                    evsStatusView.setText("正在重载 AVM hook…");
+                                }
+                                new Thread(() -> {
+                                    EvsCaptureStarter.Result reload =
+                                            EvsCaptureStarter.reloadAvmHook(MainActivity.this);
+                                    if (reload.ok) {
+                                        evsLastError = null;
+                                        runOnUiThread(() -> {
+                                            if (evsStatusView != null) {
+                                                evsStatusView.setText("AVM hook 已加载，等待出流…");
+                                            }
+                                        });
+                                    } else {
+                                        showEvsSetupDialog(reload.message);
+                                    }
+                                }, "AvmHookReload").start();
+                            })
+                            .setNegativeButton("关闭", null)
                             .show();
                 } catch (Throwable t) {
                     AppLog.w(TAG, "hook dialog failed: " + t.getMessage());

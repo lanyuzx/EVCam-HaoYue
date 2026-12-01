@@ -423,7 +423,7 @@ public class StorageHelper {
     /**
      * 方法1：读取 /proc/mounts 查找 SD 卡
      * 这是最可靠的方法，能看到系统实际挂载的所有存储设备
-     * 只接受 /storage/XXXX-XXXX 格式
+     * 接受 Android UUID 卷标和车机 USB OTG 卷标（如 usbotg-otg1）
      */
     private static File getSdCardFromMounts() {
         try {
@@ -435,8 +435,7 @@ public class StorageHelper {
                 if (parts.length < 2) continue;
                 
                 String mountPoint = parts[1];
-                // 只接受 /storage/XXXX-XXXX 格式
-                if (mountPoint.matches("/storage/[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")) {
+                if (isRemovableStorageMount(mountPoint)) {
                     File sdCard = new File(mountPoint);
                     if (sdCard.exists() && sdCard.isDirectory() && sdCard.canRead()) {
                         AppLog.d(TAG, "通过 /proc/mounts 找到U盘: " + mountPoint);
@@ -454,7 +453,7 @@ public class StorageHelper {
     
     /**
      * 方法2：通过标准 API getExternalFilesDirs 获取 SD 卡
-     * 只接受 /storage/XXXX-XXXX 格式的路径
+     * 接受 Android UUID 卷标和车机 USB OTG 卷标
      */
     private static File getSdCardFromExternalFilesDirs(Context context) {
         try {
@@ -472,8 +471,7 @@ public class StorageHelper {
                     int index = path.indexOf("/Android/data/");
                     if (index > 0) {
                         String sdRootPath = path.substring(0, index);
-                        // 只接受 /storage/XXXX-XXXX 格式
-                        if (sdRootPath.matches("/storage/[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")) {
+                        if (isRemovableStorageMount(sdRootPath)) {
                             File sdRoot = new File(sdRootPath);
                             if (sdRoot.exists() && sdRoot.canRead()) {
                                 AppLog.d(TAG, "通过 getExternalFilesDirs 找到U盘: " + sdRoot.getAbsolutePath());
@@ -520,7 +518,7 @@ public class StorageHelper {
                         String marker = "";
                         if (mountPoint.contains("emulated")) {
                             marker = " [内部]";
-                        } else if (mountPoint.matches("/storage/[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")) {
+                        } else if (isRemovableStorageMount(mountPoint)) {
                             marker = " [U盘]";
                         }
                         info.add(mountPoint + marker);
@@ -579,6 +577,11 @@ public class StorageHelper {
         }
         
         return info;
+    }
+
+    private static boolean isRemovableStorageMount(String path) {
+        return path.matches("/storage/[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")
+                || path.matches("/storage/usbotg-[A-Za-z0-9._-]+");
     }
     
     /**

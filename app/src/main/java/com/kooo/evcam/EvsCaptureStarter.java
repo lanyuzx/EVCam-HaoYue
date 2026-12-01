@@ -274,6 +274,45 @@ public class EvsCaptureStarter {
         return force;
     }
 
+    /** Reload the Magisk-wrapped AVM service without ever force-killing its process. */
+    public static Result reloadAvmHook(Context context) {
+        if (!AppConfig.isAvmHookDevice()) {
+            return new Result(false, "AVM hook recovery is only available on hook devices");
+        }
+        if (isSocketAvailable()) {
+            return new Result(true, "AVM hook already running");
+        }
+        String script = "MOD=/data/adb/modules/evcam_avm_hook\n"
+                + "LOG=/data/local/tmp/evcam_avm_module.log\n"
+                + "if [ ! -d \"$MOD\" ] || [ -e \"$MOD/disable\" ] || [ ! -f /vendor/lib64/evcam_avm_hook.so ]; then echo HOOK_MODULE_UNAVAILABLE; exit 2; fi\n"
+                + "pids=\"$(pidof ecarx_avm 2>/dev/null) $(pidof ecarx_avm.real 2>/dev/null)\"; set -- $pids\n"
+                + "if [ $# -gt 1 ]; then echo MULTIPLE_AVM_INSTANCES:$pids; exit 3; fi\n"
+                + "stop ecarx_avm\n"
+                + "i=0; while { pidof ecarx_avm >/dev/null 2>&1 || pidof ecarx_avm.real >/dev/null 2>&1; } && [ $i -lt 10 ]; do sleep 1; i=$((i+1)); done\n"
+                + "if pidof ecarx_avm >/dev/null 2>&1 || pidof ecarx_avm.real >/dev/null 2>&1; then echo AVM_STOP_TIMEOUT; exit 4; fi\n"
+                + "start ecarx_avm\n"
+                + "i=0; while [ $i -lt 12 ]; do p=\"$(pidof ecarx_avm.real 2>/dev/null)\"; "
+                + "if [ -n \"$p\" ] && grep -q 'evcam_avm_hook.so' /proc/$p/environ 2>/dev/null; then echo AVM_HOOK_PROCESS:$p; exit 0; fi; "
+                + "sleep 1; i=$((i+1)); done\n"
+                + "echo AVM_HOOK_NOT_CONFIRMED; tail -20 \"$LOG\" 2>/dev/null; exit 5\n";
+        try {
+            String output = canExecuteSu()
+                    ? runDirectSu("sh -c '" + script.replace("'", "'\\''") + "'", 25000)
+                    : AdbLocalShell.runRoot(context,
+                            "su 0 sh -c '" + script.replace("'", "'\\''") + "'");
+            if (output.contains("AVM_HOOK_PROCESS:") && waitSocket(12000)) {
+                sLastStatus = "hook: reloaded " + output.trim();
+                return new Result(true, output.trim());
+            }
+            sLastStatus = "hook: reload failed " + output.trim();
+            return new Result(false, output.trim());
+        } catch (Throwable t) {
+            sLastStatus = "hook: reload error " + t;
+            AppLog.e(TAG, "reloadAvmHook failed", t);
+            return new Result(false, t.toString());
+        }
+    }
+
     /**
      * daemon 二进制版本标记。每次替换 assets/evs_hook/evs_camera_daemon 时递增，
      * App 启动时发现设备上运行的是旧版本会自动重启 daemon。
