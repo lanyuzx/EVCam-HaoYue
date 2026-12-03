@@ -26,6 +26,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build_avm_manual_test.
 
 ## 当前验证结果
 
+### 2026-12-03 实车重启及安装回归
+
+- 更新后的 Standard APK 已安装并启动。停车重启后，EVCam 后台服务自动连接 `@evcam_avm`，四路帧计数持续增长；无需先手动打开原车 360 才能让 EVCam 收到数据。
+- 用户现场确认，原车 360 与倒车影像在此次重启测试后显示正常。未对 AVM 服务执行强杀或重载。
+- 等待提示现引导检查 Magisk 模块，并说明可先通过原车 360 唤起 AVM；移除了会 stop/start 原厂 AVM 的手动重载按钮。此次回归证明现有车机状态下冷启动取流及原厂影像正常，不代表所有固件/模块组合均已验证。
+
 ### 2026-12-02 停车重启验证
 
 - 装车前，车机在 Magisk BusyBox standalone 环境运行只读探针，识别到唯一原厂 AVM（PID 303），连续两次通过停车及影像空闲检查。探针未请求启停服务。

@@ -1220,34 +1220,15 @@ public class MainActivity extends AppCompatActivity {
                 if (isFinishing() || isDestroyed() || avmSetupDialog != null
                         || hasRecentEvsFrame()) return;
                 try {
-                    String message = "23 款车机没有 EVS，需要先加载 ecarx_avm hook。\n\n"
+                    String message = "23 款车机当前没有收到 AVM 采集画面。请确认 Magisk 中 EVCam AVM 采集模块已安装且启用。\n\n"
                             + (adbUnauthorized
-                            ? "应用内置 ADB 尚未获得车机授权。请复制命令并在有 Magisk root 权限的终端执行，确认授权成功后再点击“重载 hook”。\n\n"
-                            : "EVCam 会自动等待 Magisk 模块出流。若开机后仍无画面，请检查模块；仅在车已停稳、挂 P 挡且未使用原厂 360 或倒车影像时，才手动重载。\n\n")
+                            ? "应用内置 ADB 尚未获得车机授权。请先完成一次性授权；授权不会自动重载原厂 AVM。\n\n"
+                            : "若模块已启用，请先通过原车 360 正常唤起原厂 AVM，再返回 EVCam 等待连接。此操作不应影响原车 360。\n\n")
                             + (reason == null || adbUnauthorized ? "" : "原因：" + shortError(reason));
                     android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
                             .setTitle("EVCam 等待 AVM hook")
                             .setMessage(message)
-                            .setPositiveButton("重载 hook", (d, w) -> {
-                                 if (evsStatusView != null) {
-                                    evsStatusView.setText("正在重载 AVM hook…");
-                                }
-                                new Thread(() -> {
-                                    EvsCaptureStarter.Result reload =
-                                            EvsCaptureStarter.reloadAvmHook(MainActivity.this);
-                                    if (reload.ok) {
-                                        evsLastError = null;
-                                        runOnUiThread(() -> {
-                                            if (evsStatusView != null) {
-                                                evsStatusView.setText("AVM hook 已加载，等待出流…");
-                                            }
-                                        });
-                                    } else {
-                                        showEvsSetupDialog(reload.message);
-                                    }
-                                }, "AvmHookReload").start();
-                            })
-                            .setNeutralButton("复制授权命令",
+                            .setPositiveButton("复制授权命令",
                                     (d, w) -> {
                                         EvsSetupHelper.copyAvmAuthorizationCommand(this);
                                     })
