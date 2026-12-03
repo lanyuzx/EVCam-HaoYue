@@ -54,6 +54,7 @@ public class EvsRawClient {
      */
     private static final long PREVIEW_INTERVAL_MS = 90;
     private static final long RETRY_DELAY_MS = 2000;
+    private static final int AVM_READ_TIMEOUT_MS = 8000;
 
     private final Listener listener;
     /** 只录制时关闭预览拷贝/转换，省 CPU 和 GC（后台 24 小时很关键）。 */
@@ -89,6 +90,8 @@ public class EvsRawClient {
 
     private volatile boolean running;
     private volatile boolean connected;
+    private final Object retryLock = new Object();
+    private boolean retryRequested;
     private Thread thread;
     private volatile LocalSocket socket;
 
@@ -115,6 +118,17 @@ public class EvsRawClient {
 
     public boolean isConnected() {
         return connected;
+    }
+
+    /** 仅唤醒 AVM 客户端的重试等待，不关闭当前连接。 */
+    public void retryAvmConnectionNow() {
+        if (!SOCKET_AVM.equals(socketName)) return;
+        synchronized (retryLock) {
+            if (!running || connected) return;
+            retryRequested = true;
+            retryLock.notifyAll();
+        }
+        AppLog.i(TAG, "foreground requested AVM client retry");
     }
 
     /** 最近一次收到任一机位帧的 uptimeMillis，用于判断是否断流。 */
@@ -147,6 +161,9 @@ public class EvsRawClient {
 
     public synchronized void start() {
         if (running) return;
+        synchronized (retryLock) {
+            retryRequested = false;
+        }
         running = true;
         if (previewEnabled) {
             converterRunning = true;
@@ -186,10 +203,19 @@ public class EvsRawClient {
             LocalSocket local = null;
             try {
                 local = new LocalSocket();
+                socket = local;
+                if (!running) break;
                 local.connect(new LocalSocketAddress(socketName,
                         LocalSocketAddress.Namespace.ABSTRACT));
-                socket = local;
+                if (SOCKET_AVM.equals(socketName)) {
+                    local.setSoTimeout(AVM_READ_TIMEOUT_MS);
+                }
+                if (!running) break;
+                lastFrameUptime = 0;
                 setConnected(true);
+                synchronized (retryLock) {
+                    retryRequested = false;
+                }
                 AppLog.i(TAG, "connected to @" + socketName);
 
                 DataInputStream dis = new DataInputStream(
@@ -245,6 +271,8 @@ public class EvsRawClient {
                 }
             } catch (EOFException eof) {
                 AppLog.w(TAG, "socket closed by hook");
+            } catch (java.net.SocketTimeoutException timeout) {
+                if (running) AppLog.w(TAG, "read timeout on @" + socketName + "; reconnecting");
             } catch (Throwable t) {
                 if (running) AppLog.w(TAG, "read loop: " + t);
             } finally {
@@ -253,7 +281,15 @@ public class EvsRawClient {
             }
             if (running) {
                 try {
-                    Thread.sleep(RETRY_DELAY_MS);
+                    synchronized (retryLock) {
+                        long deadline = SystemClock.uptimeMillis() + RETRY_DELAY_MS;
+                        while (running && !retryRequested) {
+                            long remaining = deadline - SystemClock.uptimeMillis();
+                            if (remaining <= 0) break;
+                            retryLock.wait(remaining);
+                        }
+                        retryRequested = false;
+                    }
                 } catch (InterruptedException ie) {
                     break;
                 }

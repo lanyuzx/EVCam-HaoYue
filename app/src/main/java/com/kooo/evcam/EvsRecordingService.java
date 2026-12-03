@@ -63,6 +63,12 @@ public class EvsRecordingService extends Service {
         return c != null && c.isConnected();
     }
 
+    public static void retryAvmConnectionNow() {
+        EvsRecordingService service = sInstance;
+        EvsRawClient c = service != null ? service.client : null;
+        if (c != null) c.retryAvmConnectionNow();
+    }
+
     public static long getEvsLastFrameUptime() {
         EvsRecordingService service = sInstance;
         EvsRawClient c = service != null ? service.client : null;

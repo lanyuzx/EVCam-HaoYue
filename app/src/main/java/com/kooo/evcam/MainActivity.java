@@ -1155,7 +1155,7 @@ public class MainActivity extends AppCompatActivity {
      * 已经连上 @evcam_evs 时不动；失败时把原因显示在状态条。
      */
     private void tryAutoStartEvsCapture() {
-        if (evsAutoStartAttempted) return;
+        if (AppConfig.isAvmHookDevice() || evsAutoStartAttempted) return;
         evsAutoStartAttempted = true;
         new Thread(() -> {
             try {
@@ -1163,14 +1163,6 @@ public class MainActivity extends AppCompatActivity {
             } catch (InterruptedException ignored) {
             }
             if (!evsPreviewSubscribed || EvsRecordingService.isEvsConnected()) {
-                return;
-            }
-            if (AppConfig.isAvmHookDevice()) {
-                // 23 款没有 EVS daemon，采集由外部注入 ecarx_avm 的 hook 提供。
-                AppLog.i(TAG, "AVM hook mode: wait for external @evcam_avm hook");
-                if (evsStatusView != null) {
-                    evsStatusView.post(() -> evsStatusView.setText("等待 AVM hook 出流…"));
-                }
                 return;
             }
             if (EvsRecordingService.isAvmPaused()
@@ -1220,20 +1212,22 @@ public class MainActivity extends AppCompatActivity {
                 if (isFinishing() || isDestroyed() || avmSetupDialog != null
                         || hasRecentEvsFrame()) return;
                 try {
-                    String message = "23 款车机当前没有收到 AVM 采集画面。请确认 Magisk 中 EVCam AVM 采集模块已安装且启用。\n\n"
+                    String message = (EvsRecordingService.isEvsConnected()
+                            ? "已连接 AVM 采集端，正在等待画面。读取超时后 EVCam 会自动重连。\n\n"
+                            : "当前无法连接 AVM 采集端，EVCam 正在自动重试。请检查 Magisk 中 EVCam AVM 采集模块的状态。\n\n")
                             + (adbUnauthorized
-                            ? "应用内置 ADB 尚未获得车机授权。请先完成一次性授权；授权不会自动重载原厂 AVM。\n\n"
-                            : "若模块已启用，请先通过原车 360 正常唤起原厂 AVM，再返回 EVCam 等待连接。此操作不应影响原车 360。\n\n")
-                            + (reason == null || adbUnauthorized ? "" : "原因：" + shortError(reason));
-                    android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
-                            .setTitle("EVCam 等待 AVM hook")
+                            ? "应用内置 ADB 尚未获得车机授权，可复制命令进行一次性授权。\n\n"
+                            : "如果原车 360 有画面而 EVCam 仍无法连接，请保留现场供诊断。")
+                            + (reason == null || adbUnauthorized ? "" : "\n\n原因：" + shortError(reason));
+                    android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(this)
+                            .setTitle("AVM 采集状态")
                             .setMessage(message)
-                            .setPositiveButton("复制授权命令",
-                                    (d, w) -> {
-                                        EvsSetupHelper.copyAvmAuthorizationCommand(this);
-                                    })
-                            .setNegativeButton("关闭", null)
-                            .create();
+                            .setNegativeButton("关闭", null);
+                    if (adbUnauthorized) {
+                        builder.setPositiveButton("复制授权命令",
+                                (d, w) -> EvsSetupHelper.copyAvmAuthorizationCommand(this));
+                    }
+                    android.app.AlertDialog dialog = builder.create();
                     dialog.setOnDismissListener(d -> {
                         if (avmSetupDialog == dialog) avmSetupDialog = null;
                     });
@@ -1355,7 +1349,8 @@ public class MainActivity extends AppCompatActivity {
         lp.leftMargin = (int) (12 * d);
         // 失败时点状态条可以重新打开授权/诊断弹窗
         evsStatusView.setOnClickListener(v -> {
-            boolean failed = evsLastError != null
+            boolean failed = (AppConfig.isAvmHookDevice() && !hasRecentEvsFrame())
+                    || evsLastError != null
                     || !EvsRecordingService.isEvsConnected()
                     || EvsRecordingService.isAvmPaused();
             if (failed) {
@@ -1415,7 +1410,7 @@ public class MainActivity extends AppCompatActivity {
         if (EvsRecordingService.isAvmPaused()) {
             status = "360 占用摄像头，EVS 录制已暂停";
         } else if (!EvsRecordingService.isEvsConnected() && AppConfig.isAvmHookDevice()) {
-            status = "等待 AVM hook（自动重连中…）";
+            status = "AVM 采集端未连接（自动重试中…）";
         } else if (!EvsRecordingService.isEvsConnected()) {
             if (evsLastError != null && !evsLastError.isEmpty()) {
                 status = "EVS 启动失败：" + shortError(evsLastError);
@@ -1438,7 +1433,7 @@ public class MainActivity extends AppCompatActivity {
             evsErrorView.setVisibility(showError ? View.VISIBLE : View.GONE);
             if (showError) {
                 evsErrorView.setText(status + (AppConfig.isAvmHookDevice()
-                        ? "\n\n点这里查看模块状态说明"
+                         ? "\n\n点这里查看采集状态"
                         : "\n\n点这里查看原因 / 授权方法"));
             }
         }
@@ -5484,6 +5479,9 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         setupEvsRawPreview();
+        if (evsPreviewSubscribed && AppConfig.isAvmHookDevice()) {
+            EvsRecordingService.retryAvmConnectionNow();
+        }
         startSystemMonitor();
         boolean wasInBackground = isInBackground;
         isInBackground = false;
