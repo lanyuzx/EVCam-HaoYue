@@ -96,6 +96,10 @@ public class MainActivity extends AppCompatActivity {
 
     /** 原始四路 EVS 实时预览（叠加在现有四路格子之上）。 */
     private boolean evsPreviewSubscribed = false;
+    /** 本次开机是否连上过采集端，用于区分“正在连接”和“本次开机缺席”。 */
+    private volatile boolean evsEverConnected = false;
+    /** 本次缺席提示是否已经出现，避免每 1 秒重绘时反复刷屏。 */
+    private boolean hookMissingTipShown = false;
     /** 每路只保留最新预览帧，避免 UI 线程排队。 */
     private java.util.concurrent.atomic.AtomicReference<Bitmap>[] evsPendingBitmaps;
     private java.util.concurrent.atomic.AtomicBoolean[] evsPreviewScheduled;
@@ -1123,7 +1127,10 @@ public class MainActivity extends AppCompatActivity {
 
             @Override public void onConnectionChanged(boolean connected) {
                 AppLog.i(TAG, "EVS raw stream connected=" + connected);
-                if (connected) evsLastError = null;
+                if (connected) {
+                    evsLastError = null;
+                    evsEverConnected = true;
+                }
                 if (evsStatusView != null) {
                     evsStatusView.post(() -> updateEvsStatus());
                 }
@@ -1225,7 +1232,8 @@ public class MainActivity extends AppCompatActivity {
                     String installedModule = AvmColdStartRecovery.readInstalledModuleVersion(this);
                     String bundledModule = AvmColdStartRecovery.readBundledModuleVersion(this);
                     if (!bundledModule.isEmpty()) {
-                        message += "\n\n模块版本：" + (installedModule.isEmpty() ? "未安装" : installedModule)
+                        message += "\n\n模块版本：" + (installedModule.isEmpty()
+                                ? "读取需要 root 权限（无法确认）" : installedModule)
                                 + "（APK 内置 " + bundledModule + "）";
                         if (AvmColdStartRecovery.isModuleOutdated(this)) {
                             message += "\n模块版本较旧，请在 Magisk 中重新刷入 APK 内置模块。";
@@ -1448,12 +1456,49 @@ public class MainActivity extends AppCompatActivity {
                     && (recordingLayout == null
                     || recordingLayout.getVisibility() == View.VISIBLE);
             evsErrorView.setVisibility(showError ? View.VISIBLE : View.GONE);
-            if (showError) {
-                evsErrorView.setText(status + (AppConfig.isAvmHookDevice()
-                         ? "\n\n点这里查看采集状态"
-                        : "\n\n点这里查看原因 / 授权方法"));
+            AppLog.i(TAG, "evs tip: show=" + showError + " streaming=" + streaming
+                    + " missing=" + isHookMissingThisBoot() + " status=" + status);
+            if (!showError) {
+                // 出流后撤销一次性提示，下次开机缺失时可以再次出现。
+                hookMissingTipShown = false;
+            } else if (AppConfig.isAvmHookDevice()) {
+                evsErrorView.setText(isHookMissingThisBoot()
+                        ? buildHookMissingTip()
+                        : status + "\n\n点这里查看采集状态");
+            } else {
+                evsErrorView.setText(status + "\n\n点这里查看原因 / 授权方法");
             }
         }
+    }
+
+    /**
+     * 本次开机采集端确实缺席。
+     *
+     * <p>hook 模式下一开机就“连接被拒”说明采集端根本不存在；
+     * 如果曾经连上又断流，说明采集端启动过但已不可用。两种情况都需要重启车机，
+     * 只有短暂的重连过程（还没有结论）才继续显示普通进度。
+     */
+    private boolean isHookMissingThisBoot() {
+        if (!AppConfig.isAvmHookDevice()) return false;
+        long sinceServiceStart = android.os.SystemClock.uptimeMillis()
+                - EvsRecordingService.getEvsStartUptime();
+        if (EvsRecordingService.isEvsConnected()) {
+            long last = EvsRecordingService.getEvsLastFrameUptime();
+            return last == 0
+                    ? sinceServiceStart > 15000
+                    : android.os.SystemClock.uptimeMillis() - last > 15000;
+        }
+        // 采集端不存在：开机后几秒仍连不上就是缺席；曾连上过则直接判定。
+        return evsEverConnected || sinceServiceStart > 8000;
+    }
+
+    private String buildHookMissingTip() {
+        return "EVCam 本次开机没有取到画面\n\n"
+                + "原因：开机时原厂 360 服务比采集模块更早启动，采集端没有加载。\n"
+                + "处理：重启一次车机，再打开 EVCam 即可正常出流。\n\n"
+                + "原车 360 和倒车影像不受影响，可以直接使用。\n"
+                + "EVCam 不会自动重启原厂影像服务，避免影响原车影像。\n\n"
+                + "点这里查看采集状态";
     }
 
     private boolean hasRecentEvsFrame() {

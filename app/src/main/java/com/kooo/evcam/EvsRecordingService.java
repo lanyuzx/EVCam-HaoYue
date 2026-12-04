@@ -75,6 +75,12 @@ public class EvsRecordingService extends Service {
         return c != null ? c.getLastFrameUptime() : 0;
     }
 
+    /** 录制服务本次启动的 uptimeMillis，用于区分“刚启动”和“本次开机缺席”。 */
+    public static long getEvsStartUptime() {
+        EvsRecordingService service = sInstance;
+        return service != null ? service.serviceStartedAt : android.os.SystemClock.uptimeMillis();
+    }
+
     public static String getEvsFrameCountSummary() {
         EvsRecordingService service = sInstance;
         EvsRawClient c = service != null ? service.client : null;

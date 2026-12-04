@@ -254,10 +254,33 @@ public final class AvmColdStartRecovery {
         return "";
     }
 
-    /** 设备上已安装模块的版本（读 /data/adb/modules/evcam_avm_hook/module.prop）。 */
+    /**
+     * 设备上已安装模块的版本（读 /data/adb/modules/evcam_avm_hook/module.prop）。
+     *
+     * <p>先把 module.prop 复制到应用可读的位置再读：直接 cat 需要应用拿到 root，
+     * 拿不到 root 时会被误判成“未安装”。
+     */
     public static String readInstalledModuleVersion(Context context) {
         String text = EvsCaptureStarter.runRootCommand(context,
                 "cat /data/adb/modules/evcam_avm_hook/module.prop 2>/dev/null");
+        String version = parseVersionLine(text);
+        if (!version.isEmpty()) return version;
+
+        // 没有 root 时退回到应用私有目录里由 shell 授权脚本写入的副本。
+        java.io.File cached = new java.io.File(context.getFilesDir(), "installed_module.prop");
+        if (cached.isFile()) {
+            try {
+                version = parseVersionLine(new String(java.nio.file.Files.readAllBytes(
+                        cached.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+                if (!version.isEmpty()) return version;
+            } catch (Throwable t) {
+                AppLog.w("AvmRecovery", "installed module cache unreadable: " + t);
+            }
+        }
+        return "";
+    }
+
+    private static String parseVersionLine(String text) {
         if (text == null || text.startsWith("(failed")) return "";
         for (String line : text.split("\n")) {
             if (line.startsWith("version=")) return line.substring(8).trim();
