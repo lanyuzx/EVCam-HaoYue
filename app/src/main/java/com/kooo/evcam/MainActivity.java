@@ -94,6 +94,9 @@ public class MainActivity extends AppCompatActivity {
     private PreviewCorrectionFloatingWindow previewCorrectionFloatingWindow;
     private FisheyeCorrectionFloatingWindow fisheyeCorrectionFloatingWindow;
 
+    /** 本次会话是否已经尝试“先打开一次原车 360”（开机后流程）。 */
+    private boolean evsStockAvmPrimed = false;
+
     /** 原始四路 EVS 实时预览（叠加在现有四路格子之上）。 */
     private boolean evsPreviewSubscribed = false;
     /** 本次开机是否连上过采集端，用于区分“正在连接”和“本次开机缺席”。 */
@@ -1154,7 +1157,26 @@ public class MainActivity extends AppCompatActivity {
         evsKeepAliveHandler.postDelayed(evsKeepAliveRunnable, 1500);
         // 直接 EVS 客户端由 EvsCaptureStarter 启动，不再请求原生 360。
         tryAutoStartEvsCapture();
+        maybePrimeStockAvmAfterBoot();
         AppLog.i(TAG, "EVS raw preview subscribed to service client");
+    }
+
+    /**
+     * 开机后首次打开 EVCam 时，先短暂打开一次原车 360 再关闭。
+     *
+     * <p>按车主确认的流程：安装模块 → 重启车机 → 先打开原车 360 → 再打开 EVCam。
+     * 这里把“先开原车 360”自动化，每次开机只做一次，并且要求这次对话确实是开机后的
+     * 首次使用（距开机 15 分钟内）才执行；行驶中或原厂影像仍在用时放弃。
+     * 该操作只发送原厂公开的打开/关闭广播，不重启 AVM，不影响原车影像。
+     */
+    private void maybePrimeStockAvmAfterBoot() {
+        if (!AppConfig.isAvmHookDevice() || evsStockAvmPrimed) return;
+        if (!appConfig.isStockAvmPrimeEnabled()) return;
+        if (!evsPreviewSubscribed || appConfig.getStockAvmPrimeDoneUptime() > 0) return;
+        long bootMs = EvsRecordingService.systemBootTimeMillis();
+        if (bootMs <= 0 || System.currentTimeMillis() - bootMs > 15 * 60_000L) return;
+        evsStockAvmPrimed = true;
+        new Thread(StockAvmPrimer.create(this, appConfig), "StockAvmPrime").start();
     }
 
     /**
@@ -1223,7 +1245,7 @@ public class MainActivity extends AppCompatActivity {
                             ? "已连接 AVM 采集端，但没有画面。\n\n"
                             + "这种情况通常是本次开机时原厂 AVM 早于采集模块启动，采集端没有加载。\n"
                             + "重启 AVM 会让原车 360 和倒车影像失效，所以应用不会自动重启它。\n"
-                            + "请重启一次车机后再打开 EVCam；原车影像不受影响。\n\n"
+                            + "请长按音量键重启一次车机后，再打开 EVCam；原车影像不受影响。\n\n"
                             : "当前无法连接 AVM 采集端，EVCam 正在自动重试。请检查 Magisk 中 EVCam AVM 采集模块的状态。\n\n")
                             + (adbUnauthorized
                             ? "应用内置 ADB 尚未获得车机授权，可复制命令进行一次性授权。\n\n"
@@ -1495,7 +1517,7 @@ public class MainActivity extends AppCompatActivity {
     private String buildHookMissingTip() {
         return "EVCam 本次开机没有取到画面\n\n"
                 + "原因：开机时原厂 360 服务比采集模块更早启动，采集端没有加载。\n"
-                + "处理：重启一次车机，再打开 EVCam 即可正常出流。\n\n"
+                + "处理：长按音量键重启一次车机，再打开 EVCam 即可正常出流。\n\n"
                 + "原车 360 和倒车影像不受影响，可以直接使用。\n"
                 + "EVCam 不会自动重启原厂影像服务，避免影响原车影像。\n\n"
                 + "点这里查看采集状态";

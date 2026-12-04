@@ -61,6 +61,10 @@ public class AppConfig {
     // v118：改为固定 5/10/15GB 三档，默认 10GB
     private static final String KEY_EVS_STORAGE_CAP_V5 = "evs_storage_cap_v5";
     private static final String KEY_EVS_QUALITY = "evs_quality";
+    /** 开机后是否自动打开过一次原厂 360（配合“先开原车 360 再开 EVCam”的流程）。 */
+    private static final String KEY_STOCK_AVM_PRIME = "stock_avm_prime_at";
+    private static final String KEY_STOCK_AVM_PRIME_BOOT = "stock_avm_prime_wall";
+    private static final String KEY_STOCK_AVM_PRIME_ENABLED = "stock_avm_prime_enabled";
 
     /** EVS 录像画质：省空间 */
     public static final int EVS_QUALITY_STANDARD = 0;
@@ -506,6 +510,33 @@ public class AppConfig {
 
     public int getEvsQuality() {
         return prefs.getInt(KEY_EVS_QUALITY, EVS_QUALITY_CLEAR);
+    }
+
+    /** 开机后是否自动打开一次原车 360（配合“先开原车 360 再开 EVCam”的流程）。 */
+    public boolean isStockAvmPrimeEnabled() {
+        return prefs.getBoolean(KEY_STOCK_AVM_PRIME_ENABLED, true);
+    }
+
+    public void setStockAvmPrimeEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_STOCK_AVM_PRIME_ENABLED, enabled).apply();
+    }
+
+    /** 本次开机是否已经自动“先打开一次原车 360”，0 表示还没做。 */
+    public long getStockAvmPrimeDoneUptime() {
+        long doneBoot = prefs.getLong(KEY_STOCK_AVM_PRIME_BOOT, 0L);
+        long doneAt = prefs.getLong(KEY_STOCK_AVM_PRIME, 0L);
+        if (doneBoot == 0 || doneAt == 0) return 0;
+        // 换了一次开机就允许再做一次（uptime 从开机重新计算）。
+        long bootNow = android.os.SystemClock.elapsedRealtime();
+        if (bootNow < doneAt) return 0;
+        return doneAt;
+    }
+
+    public void setStockAvmPrimeDoneUptime(long value) {
+        prefs.edit()
+                .putLong(KEY_STOCK_AVM_PRIME, value)
+                .putLong(KEY_STOCK_AVM_PRIME_BOOT, System.currentTimeMillis())
+                .apply();
     }
     
     // ==================== 首次启动相关方法 ====================

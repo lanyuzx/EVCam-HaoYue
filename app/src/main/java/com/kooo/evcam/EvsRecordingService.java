@@ -75,6 +75,11 @@ public class EvsRecordingService extends Service {
         return c != null ? c.getLastFrameUptime() : 0;
     }
 
+    /** 本机开机时刻（wall clock），用于判断“是不是开机后的第一次使用”。 */
+    public static long systemBootTimeMillis() {
+        return System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime();
+    }
+
     /** 录制服务本次启动的 uptimeMillis，用于区分“刚启动”和“本次开机缺席”。 */
     public static long getEvsStartUptime() {
         EvsRecordingService service = sInstance;

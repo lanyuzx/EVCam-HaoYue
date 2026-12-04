@@ -116,6 +116,13 @@ public class BootReceiver extends BroadcastReceiver {
                 AppLog.d(TAG, "尝试启动完整应用...");
                 tryStartMainActivity(context);
             }
+
+            // 先打开一次原厂 360，再让应用接管（车主指定的开机顺序）。
+            // 只发送原厂公开广播，不重启原厂服务，不影响原车影像。
+            if (AppConfig.isAvmHookDevice() && appConfig.isStockAvmPrimeEnabled()
+                    && LicenseManager.isActivated(context)) {
+                new Thread(StockAvmPrimer.create(context, appConfig), "StockAvmPrime").start();
+            }
         } catch (Exception e) {
             AppLog.e(TAG, "延迟初始化失败: " + e.getMessage(), e);
         }
