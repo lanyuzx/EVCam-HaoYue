@@ -1,16 +1,26 @@
-param([Parameter(Mandatory = $true)][string]$NdkPath, [switch]$BootAuto)
+param([Parameter(Mandatory = $true)][string]$NdkPath, [switch]$BootAuto, [switch]$Follow)
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $module = Join-Path $repo 'magisk/evcam_avm_hook'
 $compiler = Join-Path $NdkPath 'toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android28-clang++.cmd'
-$out = Join-Path $repo $(if ($BootAuto) { 'build/avm-boot-test' } else { 'build/avm-manual-test' })
+if ($Follow) {
+    $out = Join-Path $repo 'build/avm-follow-test'
+    $zip = Join-Path $out 'evcam_avm_hook_follow_test.zip'
+} elseif ($BootAuto) {
+    $out = Join-Path $repo 'build/avm-boot-test'
+    $zip = Join-Path $out 'evcam_avm_hook_boot_test.zip'
+} else {
+    $out = Join-Path $repo 'build/avm-manual-test'
+    $zip = Join-Path $out 'evcam_avm_hook_manual_test.zip'
+}
 $stage = Join-Path $out 'stage'
-$zip = Join-Path $out $(if ($BootAuto) { 'evcam_avm_hook_boot_test.zip' } else { 'evcam_avm_hook_manual_test.zip' })
 $files = @('module.prop', 'customize.sh', 'system/vendor/bin/ecarx_avm',
     'system/vendor/bin/ecarx_avm.real', 'system/vendor/lib64/evcam_avm_hook.so')
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
+if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 New-Item -ItemType Directory -Force (Join-Path $stage 'system/vendor/bin'), (Join-Path $stage 'system/vendor/lib64') | Out-Null
 Copy-Item (Join-Path $module 'system/vendor/bin/ecarx_avm'), (Join-Path $module 'system/vendor/bin/ecarx_avm.real') (Join-Path $stage 'system/vendor/bin')
 [IO.File]::WriteAllText((Join-Path $stage 'module.prop'), (@(
@@ -23,12 +33,12 @@ Copy-Item (Join-Path $module 'system/vendor/bin/ecarx_avm'), (Join-Path $module 
     'set_perm "$MODPATH/system/vendor/bin/ecarx_avm" 0 0 0755',
     'set_perm "$MODPATH/system/vendor/bin/ecarx_avm.real" 0 0 0755',
     'set_perm "$MODPATH/system/vendor/lib64/evcam_avm_hook.so" 0 0 0644',
-    'ui_print "- Workshop test only. No automatic AVM restart."', ''
+    $(if ($Follow) { 'ui_print "- Workshop test: follow fresh AVM starts while parked."' } else { 'ui_print "- Workshop test only. No automatic AVM restart."' }), ''
 ) -join "`n"), $utf8)
 
 & $compiler -O2 -Wall -Wextra -Werror -fPIC -shared -fno-exceptions -fno-rtti -nostdlib++ '-Wl,--no-undefined' -o (Join-Path $stage $files[-1]) (Join-Path $repo 'avm_probe/avm_litecam_hook.cpp') -ldl -llog
 if ($LASTEXITCODE -ne 0) { throw 'Hook compilation failed.' }
-if ($BootAuto) {
+if ($BootAuto -or $Follow) {
     foreach ($name in @('module.prop', 'customize.sh', 'service.sh')) {
         $text = [IO.File]::ReadAllText((Join-Path $module $name)).Replace("`r`n", "`n")
         [IO.File]::WriteAllText((Join-Path $stage $name), $text, $utf8)
