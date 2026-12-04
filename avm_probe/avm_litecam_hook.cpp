@@ -551,11 +551,9 @@ void on_vehicle_event_turn_light_hook(void* self, uint8_t* value, uint8_t length
     }
 }
 
-// Patches a vtable slot that we cannot reach by name, or falls back to hooking
-// the exported symbol in-place through a trampoline. The vendor method is a
-// plain (non-PIE-stripped) export, so a GOT-independent inline patch is not
-// attempted: we rely on the vtable slot when the class has one, and otherwise
-// give up quietly so frame capture is never affected.
+// Patches a vtable slot that we cannot reach by name. The frame hook uses its
+// own exact-match installation below; this helper is only used for the optional
+// vehicle-state vtable, where a repeated patch simply returns false.
 bool patch_vtable_if_present(const char* lib, const char* vtable_symbol,
                              void* target, void* replacement) {
     void* handle = dlopen(lib, RTLD_NOW);
@@ -577,7 +575,6 @@ bool patch_vtable_if_present(const char* lib, const char* vtable_symbol,
     }
     return false;
 }
-
 void install_state_hooks() {
     void* handle = dlopen(evcam_avm::kLibAvmStateManger, RTLD_NOW | RTLD_GLOBAL);
     if (!handle) {
@@ -618,17 +615,52 @@ void spawn(void* (*fn)(void*), const char* name) {
     pthread_detach(tid);
 }
 
+// Installed from hook_init() before install_state_hooks(); see the definition.
+void install_frame_hook();
+
 __attribute__((constructor)) void hook_init() {
     mark_loaded();    // 1) Publish both listeners immediately. The constructor runs before
     //    ecarx_avm's main(), so EVCam can attach even when the AVM camera
     //    thread has not produced a single banner yet (cold start).
+
+    // The constructor runs once per dlopen, and the AVM binary dlopens helper
+    // copies of this library (several times inside one process, then in the
+    // process after a restart). Every copy used to spawn its own listener set and
+    // re-patch the vtable with "its" orig pointer, which silently undid the patch
+    // installed by the previous copy. Only the first initialisation in this
+    // address space may touch the queue, sockets and vtable after that.
+    static int init_state = 0;
+    int expected = 0;
+    if (!__atomic_compare_exchange_n(&init_state, &expected, 1, false,
+                                     __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+        if (expected == 2) {
+            LOGI("hook already initialised in this address space, skip duplicate");
+        } else {
+            LOGI("hook initialisation in progress, skip duplicate");
+        }
+        return;
+    }
+
+    // 2) Publish the listeners before touching the vtable, so a client that
+    //    connects during startup is queued and served once frames arrive.
     allocate_pool();
     spawn(frame_server_thread, "frame_server");
     spawn(state_server_thread, "state_server");
     spawn(state_tick_thread, "state_tick");
     spawn(sender_thread, "sender");
 
-    // 2) Install the data-plane hook on the camera frame vtable.
+    // 3) Install the data-plane hook on the camera frame vtable.
+    install_frame_hook();
+
+    // 4) Mirror gear / turn-light out of the AVM state machine, when available.
+    install_state_hooks();
+    __atomic_store_n(&init_state, 2, __ATOMIC_RELEASE);
+}
+
+// Installs the data-plane hook on the camera frame vtable. Every failure is
+// logged; the listener keeps running so the app can report "connected, no data"
+// instead of silently believing capture works.
+void install_frame_hook() {
     void* handle = dlopen("liblitecamdev.so", RTLD_NOW | RTLD_GLOBAL);
     if (!handle) {
         LOGE("dlopen liblitecamdev.so failed: %s", dlerror());
@@ -643,10 +675,18 @@ __attribute__((constructor)) void hook_init() {
     }
     g_orig = reinterpret_cast<GetImgBufferFn>(orig);
 
+    // The same vtable may already carry our hook from an earlier load in this
+    // process; then there is nothing to do.
     auto** entries = reinterpret_cast<void**>(vtable);
+    const uintptr_t ours = reinterpret_cast<uintptr_t>(&get_img_buffer_hook);
     int slot = -1;
     for (int i = 2; i < 20; i++) {
-        if (entries[i] == orig) {
+        uintptr_t entry = reinterpret_cast<uintptr_t>(entries[i]);
+        if (entry == ours) {
+            LOGI("vtable slot %d already hooked, skip", i);
+            return;
+        }
+        if (entry == reinterpret_cast<uintptr_t>(orig)) {
             slot = i;
             break;
         }
@@ -658,7 +698,7 @@ __attribute__((constructor)) void hook_init() {
 
     uintptr_t page = reinterpret_cast<uintptr_t>(&entries[slot]) & ~static_cast<uintptr_t>(0xfff);
     if (mprotect(reinterpret_cast<void*>(page), 0x1000, PROT_READ | PROT_WRITE) != 0) {
-        LOGE("mprotect RW failed");
+        LOGE("mprotect RW failed errno=%d", errno);
         return;
     }
     entries[slot] = reinterpret_cast<void*>(&get_img_buffer_hook);
@@ -667,9 +707,6 @@ __attribute__((constructor)) void hook_init() {
                             reinterpret_cast<char*>(&entries[slot]) + sizeof(void*));
     LOGI("patched LiteCameraFrame vtable slot %d -> %p", slot,
          reinterpret_cast<void*>(&get_img_buffer_hook));
-
-    // 3) Mirror gear / turn-light out of the AVM state machine, when available.
-    install_state_hooks();
 }
 
 }  // namespace

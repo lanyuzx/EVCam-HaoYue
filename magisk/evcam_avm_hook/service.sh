@@ -1,26 +1,23 @@
 #!/system/bin/sh
-# VF11-A2 workshop build: follow the stock AVM process and attach a hook to a
-# fresh, idle one without a boot window. The AVM start time varies by tens of
-# minutes on this firmware, so a single after-boot attempt cannot cover it.
+# VF11-A2 module: attach the capture hook at boot without ever restarting the
+# stock AVM service.
 #
-# v5: the overlay is ready only after boot, so the first AVM process of every
-# power-on is always the stock binary. When it is still the stock process well
-# after boot, v4 gave up after one minute of follow; v5 keeps retrying at a
-# slow interval for the whole power-on session, so a locked car that wakes up
-# hours later still gets its hook. Every retry repeats the full parked/idle
-# check and only uses init /system/bin tools, so one broken applet cannot
-# silently disable the guard.
+# 2026-12-05: on this firmware an `init stop/start ecarx_avm` at runtime tears
+# down the stock camera pipeline (Cam@LiteDevDeq / Isp* threads never come back)
+# and leaves the stock 360 and reverse view black until the head unit reboots.
+# It was reproduced three times. The module therefore never calls stop/start:
+#   - init starts ecarx_avm with the overlay (and LD_PRELOAD) already in place,
+#     so the hook attaches by itself;
+#   - if the AVM process predates the overlay, it is left untouched and the app
+#     reports "connected, no frames" instead of a hung restart.
+# Only /system/bin tools are used so a broken applet cannot silently disable the
+# checks (and cksum replaces cmp, which crashed in the Magisk environment).
 MOD=${0%/*}
 LOG=/data/adb/evcam_avm_boot.log
 TARGET=ecarx/IHU518G/IHU518G:9/PQ2A.190405.003/226:user/dev-keys
 POLL_SECONDS=5
-# Retry cadence once the first follow attempt has happened. The stock process is
-# checked every RETRY_SECONDS; the full parked/idle sample only runs when the
-# retry is actually due, so normal driving costs one cheap loop per 5s.
-RETRY_SECONDS=600
-# Give up only when the vehicle state is unknown for this long without AVM.
-MAX_UNKNOWN_CHECKS=12
-
+# How long after boot the module waits for the hooked AVM process to appear.
+BOOT_ATTACH_SECONDS=600
 log() {
     echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"
 }
@@ -102,31 +99,13 @@ follow() {
     parked_sample "$pid" || { log "KEEP pid=$pid: parked sample not confirmed"; return 2; }
     sleep 1
     parked_sample "$pid" && stock_ready "$pid" || { log "KEEP pid=$pid: state changed"; return 2; }
-    log "RESTART: requesting init stop pid=$pid"
-    /system/bin/stop ecarx_avm || { log 'FAIL: init stop rejected'; return 1; }
-    attempt=0
-    while [ "$(getprop init.svc.ecarx_avm)" != stopped ] || [ -n "$(avm_pids)" ]; do
-        [ "$attempt" -lt 10 ] || { log 'FAIL: AVM stop timeout; no start'; return 1; }
-        sleep 1
-        attempt=$((attempt+1))
-    done
-    /system/bin/start ecarx_avm || { log 'FAIL: init start rejected'; return 1; }
-    attempt=0
-    while [ "$attempt" -lt 12 ]; do
-        hooked=$(avm_pids)
-        case "$hooked" in
-            ''|*[!0-9]*) ;;
-            *) if [ "$(getprop init.svc.ecarx_avm)" = running ] &&
-                   [ "$(/system/bin/readlink "/proc/$hooked/exe")" = /vendor/bin/ecarx_avm.real ] &&
-                   hook_listening; then
-                   log "OK: hook listening pid=$hooked"; return 0
-               fi ;;
-        esac
-        sleep 1
-        attempt=$((attempt+1))
-    done
-    log 'FAIL: hooked AVM listener not confirmed; no extra restart'
-    return 1
+    # SAFETY (2026-12-05): restarting ecarx_avm at runtime tears down the stock
+    # camera pipeline (Cam@LiteDevDeq / Isp* threads never come back), which
+    # breaks the stock 360 and reverse view until the head unit reboots. This was
+    # observed three times on VF11-A2. Automatic restarts are therefore disabled;
+    # the module only attaches during the boot window (see main()).
+    log "REFUSE pid=$pid: runtime AVM restart disabled (breaks stock camera)"
+    return 2
 }
 
 main() {
@@ -141,53 +120,38 @@ main() {
         attempt=$((attempt+1))
     done
     overlay_ready || { log 'SKIP: module overlay unavailable'; exit 0; }
-    log 'START: following stock AVM'
+    log 'START: boot attach only (runtime AVM restart disabled)'
 
-    next_try=$(date +%s)
-    wait_auth=0
+    # 2026-12-05: a runtime restart of ecarx_avm destroys the stock camera
+    # pipeline (Cam@LiteDevDeq / Isp* never return) and leaves the stock 360 and
+    # reverse view black until the head unit reboots. The module therefore never
+    # touches the AVM service. It only waits, during the boot window, for an AVM
+    # that was started after the overlay was mounted: such a process is started
+    # by init with LD_PRELOAD already in place, so the hook attaches by itself.
+    # Anything else is left alone and reported.
+    deadline=$(( $(date +%s) + BOOT_ATTACH_SECONDS ))
     last_note=''
-    unknown_checks=0
     while :; do
         pids=$(avm_pids)
         case "$pids" in
             ''|*[!0-9]*)
-                # AVM is expected in this session; keep watching instead of giving up.
-                unknown_checks=$((unknown_checks+1))
-                if [ "$unknown_checks" -ge "$MAX_UNKNOWN_CHECKS" ] && [ "$wait_auth" != 1 ]; then
-                    log 'END: AVM absent for too long'
-                    exit 0
-                fi
-                wait_auth=1
                 note='WAIT: AVM not present'
                 ;;
             *\ *)\ note='WAIT: multiple AVM processes';;
             *)
-                unknown_checks=0
-                wait_auth=0
                 if hook_listening; then
                     log "DONE: hook listening pid=$pids"; exit 0
                 fi
-                now=$(date +%s)
-                if [ "$now" -ge "$next_try" ]; then
-                    next_try=$((now + RETRY_SECONDS))
-                    if ! stock_ready "$pids"; then
-                        note="WAIT pid=$pids: not a fresh stock start"
-                    else
-                        follow "$pids"
-                        case $? in
-                            0) hook_listening && { log 'DONE: restart complete'; exit 0; } ;;
-                            1) exit 1 ;;
-                            *) note="WAIT pid=$pids: retry scheduled" ;;
-                        esac
-                    fi
-                else
-                    note="WAIT pid=$pids: retry in $((next_try - now))s"
+                exe=$(/system/bin/readlink "/proc/$pids/exe" 2>/dev/null)
+                if [ "$exe" = /vendor/bin/ecarx_avm.real ]; then
+                    log "DONE: hooked AVM running pid=$pids (listener pending)"; exit 0
                 fi
+                note="WAIT pid=$pids: stock AVM started before overlay, not restarting"
                 ;;
         esac
-        # Log state changes and the countdown sparsely, so the file stays small.
-        if [ "$note" != "$last_note" ]; then log "$note"; fi
+        [ "$note" != "$last_note" ] && log "$note"
         last_note=$note
+        [ "$(date +%s)" -ge "$deadline" ] && { log 'END: boot window closed'; exit 0; }
         sleep "$POLL_SECONDS"
     done
 }
