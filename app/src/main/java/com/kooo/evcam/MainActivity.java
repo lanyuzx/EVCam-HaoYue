@@ -1219,6 +1219,15 @@ public class MainActivity extends AppCompatActivity {
                             ? "应用内置 ADB 尚未获得车机授权，可复制命令进行一次性授权。\n\n"
                             : "如果原车 360 有画面而 EVCam 仍无法连接，请保留现场供诊断。")
                             + (reason == null || adbUnauthorized ? "" : "\n\n原因：" + shortError(reason));
+                    String installedModule = AvmColdStartRecovery.readInstalledModuleVersion(this);
+                    String bundledModule = AvmColdStartRecovery.readBundledModuleVersion(this);
+                    if (!bundledModule.isEmpty()) {
+                        message += "\n\n模块版本：" + (installedModule.isEmpty() ? "未安装" : installedModule)
+                                + "（APK 内置 " + bundledModule + "）";
+                        if (AvmColdStartRecovery.isModuleOutdated(this)) {
+                            message += "\n模块版本较旧，请在 Magisk 中重新刷入 APK 内置模块。";
+                        }
+                    }
                     android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(this)
                             .setTitle("AVM 采集状态")
                             .setMessage(message)
@@ -1226,6 +1235,11 @@ public class MainActivity extends AppCompatActivity {
                     if (adbUnauthorized) {
                         builder.setPositiveButton("复制授权命令",
                                 (d, w) -> EvsSetupHelper.copyAvmAuthorizationCommand(this));
+                    } else if (!EvsRecordingService.isEvsConnected()) {
+                        // 冷启动时原厂 AVM 可能早于模块启动、根本没有 hook。
+                        // 这里只在停车且未使用原厂影像时才真正重启 AVM。
+                        builder.setPositiveButton("检查并恢复",
+                                (d, w) -> runColdStartRecovery());
                     }
                     android.app.AlertDialog dialog = builder.create();
                     dialog.setOnDismissListener(d -> {
@@ -1300,8 +1314,44 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void startSystemMonitor() {
-        try {
+    /**
+     * 用户主动触发的冷启动恢复。所有安全判定都在
+     * {@link AvmColdStartRecovery#tryRecover(Context, boolean)} 里：
+     * 行驶中或原厂影像在用时会直接拒绝，不会为了“修画面”去动原厂进程。
+     */
+    private void runColdStartRecovery() {
+        new Thread(() -> {
+            if (avmSetupDialog != null) {
+                runOnUiThread(() -> {
+                    if (avmSetupDialog != null) avmSetupDialog.dismiss();
+                });
+            }
+            AvmColdStartRecovery.Result r = AvmColdStartRecovery.tryRecover(this, true);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                String text;
+                if (r.ok) {
+                    text = "已恢复 AVM 采集，正在等待画面。";
+                } else if (r.performed) {
+                    text = "恢复失败：" + shortError(r.message);
+                } else {
+                    text = "未执行恢复：" + shortError(r.message)
+                            + "\n\n请停车、挂 P 挡并关闭原车 360/倒车影像后再试。";
+                }
+                try {
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle("冷启动恢复")
+                            .setMessage(text)
+                            .setPositiveButton("关闭", null)
+                            .show();
+                } catch (Throwable t) {
+                    AppLog.w(TAG, "cold start dialog failed: " + t.getMessage());
+                }
+            });
+        }, "ColdStartRecovery").start();
+    }
+
+    private void startSystemMonitor() {        try {
             if (systemMonitor != null) {
                 systemMonitor.start();
                 return;

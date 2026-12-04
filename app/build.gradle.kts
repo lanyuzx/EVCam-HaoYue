@@ -1,3 +1,6 @@
+import java.util.Properties
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 plugins {
     alias(libs.plugins.android.application)
 }
@@ -35,8 +38,8 @@ android {
         applicationId = "com.kooo.evcam"
         minSdk = 28
         targetSdk = 36
-        versionCode = 151
-        versionName = "1.7.3-test-12040110"
+        versionCode = 154
+        versionName = "1.7.3-test-12042041"
 
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -84,9 +87,88 @@ android {
 
     sourceSets {
         getByName("main") {
-            assets.srcDir("../assets")
+            assets.directories.add("../assets")
+            // 23 款模块随 APK 分发：构建时把源码目录打成 zip，
+            // App 用这份包完成一键安装，避免第二份可执行 .so。
+            assets.directories.add(layout.buildDirectory.dir("generated/avmModuleAssets").get().asFile.absolutePath)
         }
     }
+
+    // 打包前先用 NDK 编译 hook，产物替换源码目录中的旧 .so。
+    tasks.register("buildAvmHookSo") {
+        group = "evcam"
+        description = "Compile the VF11 AVM capture hook with the NDK."
+        val hookSource = rootProject.file("avm_probe/avm_litecam_hook.cpp")
+        val hookOut = layout.buildDirectory.file("generated/avmHook/evcam_avm_hook.so").get().asFile
+        inputs.file(hookSource)
+        inputs.file(rootProject.file("avm_probe/avm_hook_points.h"))
+        outputs.file(hookOut)
+        doLast {
+            hookOut.parentFile.mkdirs()
+            // AGP 8 的 ndkDirectory 已废弃，直接从 local.properties 取。
+            val props = Properties()
+            rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { props.load(it) }
+            val sdk = props.getProperty("sdk.dir") ?: System.getenv("ANDROID_HOME")
+            ?: throw GradleException("sdk.dir/ANDROID_HOME not set")
+            val ndkRoot = File(sdk, "ndk/$ndkVersion")
+            val windows = System.getProperty("os.name").lowercase().contains("windows")
+            val host = if (windows) "windows-x86_64" else "linux-x86_64"
+            val exe = if (windows) ".cmd" else ""
+            val compiler = File(ndkRoot, "toolchains/llvm/prebuilt/$host/bin/aarch64-linux-android28-clang++$exe")
+            if (!compiler.exists()) { throw GradleException("NDK compiler not found: $compiler") }
+            val cmd = listOf(compiler.absolutePath, "-O2", "-Wall", "-Wextra", "-Werror",
+                "-fPIC", "-shared", "-fno-exceptions", "-fno-rtti", "-nostdlib++",
+                "-Wl,--no-undefined", "-o", hookOut.absolutePath,
+                hookSource.absolutePath, "-ldl", "-llog")
+            val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
+            val log = proc.inputStream.bufferedReader().readText()
+            if (proc.waitFor() != 0) { throw GradleException("hook compile failed:\n$log") }
+        }
+    }
+
+    // 把模块目录打成 zip 放进 assets/。
+    tasks.register("packageAvmModule") {
+        group = "evcam"
+        description = "Package the VF11 AVM hook Magisk module into APK assets."
+        dependsOn("buildAvmHookSo")
+        val outDir = layout.buildDirectory.dir("generated/avmModuleAssets/avm").get().asFile
+        val zipFile = File(outDir, "evcam_avm_hook_selfheal.zip")
+        val moduleDir = rootProject.file("magisk/evcam_avm_hook")
+        val hookSo = layout.buildDirectory.file("generated/avmHook/evcam_avm_hook.so").get().asFile
+        inputs.dir(moduleDir)
+        inputs.file(hookSo)
+        outputs.file(zipFile)
+        doLast {
+            if (zipFile.exists()) zipFile.delete()
+            zipFile.parentFile.mkdirs()
+            // 旧版本曾把 staging 目录留在 assets 里，这里顺手清掉，避免重复打包二进制。
+            File(zipFile.parentFile, "stage").deleteRecursively()
+            val entries = listOf(
+                "module.prop" to moduleDir.resolve("module.prop").readText().replace("\r\n", "\n"),
+                "customize.sh" to moduleDir.resolve("customize.sh").readText().replace("\r\n", "\n"),
+                "service.sh" to moduleDir.resolve("service.sh").readText().replace("\r\n", "\n"))
+            val out = ZipOutputStream(zipFile.outputStream())
+            out.use { stream ->
+                // Text entries first; scripts must be LF for Android's sh.
+                for ((name, text) in entries) {
+                    stream.putNextEntry(ZipEntry(name))
+                    stream.write(text.toByteArray(Charsets.UTF_8))
+                    stream.closeEntry()
+                }
+                val binaries = listOf(
+                    "system/vendor/bin/ecarx_avm" to moduleDir.resolve("system/vendor/bin/ecarx_avm"),
+                    "system/vendor/bin/ecarx_avm.real" to moduleDir.resolve("system/vendor/bin/ecarx_avm.real"),
+                    "system/vendor/lib64/evcam_avm_hook.so" to hookSo)
+                for ((name, file) in binaries) {
+                    if (!file.exists()) throw GradleException("missing module file: $file")
+                    stream.putNextEntry(ZipEntry(name))
+                    file.inputStream().use { input -> input.copyTo(stream) }
+                    stream.closeEntry()
+                }
+            }
+        }
+    }
+    tasks.named("preBuild") { dependsOn("packageAvmModule") }
 
 }
 

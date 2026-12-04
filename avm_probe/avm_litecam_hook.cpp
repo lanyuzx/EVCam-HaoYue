@@ -18,6 +18,14 @@
 // The hook only copies frames; the original return value is passed through
 // untouched, so native 360 rendering keeps working.
 //
+// Two listeners are published:
+//   @evcam_avm        - 40-byte header + YUYV, one block per camera (EVCam frames)
+//   @evcam_avm_state  - 24-byte vehicle state records (gear / indicators / speed)
+//
+// v5 (cold start): both listeners bind from the constructor, before the first
+// camera frame. EVCam can therefore connect as soon as the hooking process
+// starts instead of waiting for the AVM camera thread to deliver a banner.
+//
 // Build (Windows, NDK 28):
 //   aarch64-linux-android28-clang++ -O2 -fPIC -shared -fno-exceptions -fno-rtti \
 //     -nostdlib++ -o libavm_litecam_hook.so avm_litecam_hook.cpp -ldl -llog
@@ -29,7 +37,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <pthread.h>
-#include <semaphore.h>
+#include <atomic>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -50,6 +58,7 @@
 namespace {
 
 constexpr const char* kSocketName = evcam_avm::kClientSocket;
+constexpr const char* kStateSocketName = evcam_avm::kStateSocket;
 constexpr uint32_t kMagic = evcam_avm::kMagic;
 constexpr uint32_t kCamW = evcam_avm::kCamWidth;
 constexpr uint32_t kCamH = evcam_avm::kCamHeight;
@@ -60,6 +69,32 @@ constexpr int kFrameBytes = kCamW * kCamH * 2;
 constexpr int kSendIntervalMs = evcam_avm::kSendIntervalMs;
 constexpr int kQueueCapacity = 8;
 constexpr int kMaxClients = 4;
+
+// State wire record (little endian, 24 bytes):
+//   magic, version, sequence, gear, indicators, reserved, uptime_ms, source
+constexpr uint32_t kStateWireMagic = evcam_avm::kStateMagic;
+constexpr uint32_t kStateWireVersion = evcam_avm::kStateVersion;
+
+// The vendor toolchain ignores pack attributes, so the record is laid out as a
+// raw byte buffer with explicit little-endian stores.
+constexpr int kStateWireSize = 24;
+
+static inline void put_u32(uint8_t* out, uint32_t value) {
+    out[0] = (uint8_t)(value);
+    out[1] = (uint8_t)(value >> 8);
+    out[2] = (uint8_t)(value >> 16);
+    out[3] = (uint8_t)(value >> 24);
+}
+
+static inline void put_u64(uint8_t* out, uint64_t value) {
+    put_u32(out, (uint32_t)value);
+    put_u32(out + 4, (uint32_t)(value >> 32));
+}
+
+constexpr std::memory_order kRelaxed = std::memory_order_relaxed;
+constexpr std::memory_order kAcquire = std::memory_order_acquire;
+constexpr std::memory_order kRelease = std::memory_order_release;
+constexpr std::memory_order kAcqRel = std::memory_order_acq_rel;
 
 // EVCam cam index -> banner lane index (vendor CAMERA_SEQ).
 constexpr int kLaneForCam[4] = {evcam_avm::kLaneForCam[0], evcam_avm::kLaneForCam[1],
@@ -122,7 +157,6 @@ bool g_running = true;
 pthread_mutex_t g_client_mutex = PTHREAD_MUTEX_INITIALIZER;
 int g_clients[kMaxClients];
 int g_client_count = 0;
-int g_published_clients = 0;
 
 // Preallocated frame buffers: the camera thread only copies, never allocates.
 // If all buffers are busy (slow client), frames are dropped instead of
@@ -130,11 +164,20 @@ int g_published_clients = 0;
 constexpr int kPoolBuffers = 4;
 uint8_t* g_pool[kPoolBuffers] = {};
 bool g_pool_busy[kPoolBuffers] = {};
+static int g_pool_ready = 0;
 
 int64_t g_last_send_ms = 0;
-sem_t g_first_frame;
-bool g_first_frame_seen = false;
-bool g_stream_ready = false;
+static int g_stream_ready = 0;
+
+// ---- vehicle state plane ---------------------------------------------------
+static int g_state_ready = 0;
+pthread_mutex_t g_state_mutex = PTHREAD_MUTEX_INITIALIZER;
+int g_state_clients[kMaxClients];
+int g_state_client_count = 0;
+std::atomic<uint32_t> g_state_gear{evcam_avm::kGearUnknown};
+std::atomic<uint32_t> g_state_indicators{0};
+std::atomic<uint32_t> g_state_sequence{0};
+std::atomic<bool> g_state_dirty{true};
 
 int64_t now_ms() {
     struct timespec ts;
@@ -146,6 +189,12 @@ uint64_t now_ns() {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+uint64_t now_uptime_ms() {
+    struct timespec ts;
+    clock_gettime(CLOCK_BOOTTIME, &ts);
+    return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
 }
 
 bool send_all(int fd, const void* data, size_t len) {
@@ -165,8 +214,39 @@ bool send_all(int fd, const void* data, size_t len) {
     return true;
 }
 
-uint8_t* acquire_buffer();
-void release_buffer(uint8_t* buffer);
+void release_buffer(uint8_t* buffer) {
+    if (!buffer) return;
+    for (int i = 0; i < kPoolBuffers; i++) {
+        if (g_pool[i] == buffer) {
+            __atomic_store_n(&g_pool_busy[i], false, kRelease);
+            return;
+        }
+    }
+}
+
+uint8_t* acquire_buffer() {
+    if (!__atomic_load_n(&g_pool_ready, kAcquire)) return nullptr;
+    for (int i = 0; i < kPoolBuffers; i++) {
+        bool expected = false;
+        if (g_pool[i] && __atomic_compare_exchange_n(&g_pool_busy[i], &expected, true,
+                                                     false, kAcquire, kRelaxed)) {
+            return g_pool[i];
+        }
+    }
+    return nullptr;
+}
+
+void allocate_pool() {
+    int expected = 0;
+    if (!__atomic_compare_exchange_n(&g_pool_ready, &expected, 1, false,
+                                     kAcqRel, kRelaxed)) {
+        return;
+    }
+    for (int i = 0; i < kPoolBuffers; i++) {
+        g_pool[i] = static_cast<uint8_t*>(malloc(4 * kFrameBytes));
+        g_pool_busy[i] = false;
+    }
+}
 
 void close_client_locked(int fd) {
     close(fd);
@@ -176,11 +256,10 @@ void close_client_locked(int fd) {
                 g_clients[j] = g_clients[j + 1];
             }
             g_client_count--;
-            __atomic_store_n(&g_published_clients, g_client_count, __ATOMIC_RELAXED);
             break;
         }
     }
-    LOGI("client closed fd=%d clients=%d", fd, g_client_count);
+    LOGI("frame client closed fd=%d clients=%d", fd, g_client_count);
 }
 
 void* sender_thread(void*) {
@@ -224,10 +303,19 @@ void* sender_thread(void*) {
     return nullptr;
 }
 
-void* server_thread(void*) {
+// The wrapper exports this before exec(). It is how EVCam tells "hook loaded but
+// failed to install" (symbol missing / bind failed) apart from "process inherited
+// the environment" when the hook library itself is missing.
+constexpr const char* kEnvHookLoaded = "EVCAM_AVM_HOOK_LOADED";
+
+void mark_loaded() {
+    setenv(kEnvHookLoaded, "1", 1);
+}
+
+void* frame_server_thread(void*) {
     int server = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (server < 0) {
-        LOGE("socket failed errno=%d", errno);
+        LOGE("frame socket failed errno=%d", errno);
         return nullptr;
     }
     struct sockaddr_un addr;
@@ -242,7 +330,8 @@ void* server_thread(void*) {
         return nullptr;
     }
     listen(server, 4);
-    LOGI("listening @%s", kSocketName);
+    __atomic_store_n(&g_stream_ready, 1, kRelease);
+    LOGI("listening @%s (before first frame)", kSocketName);
 
     while (g_running) {
         int client = accept(server, nullptr, nullptr);
@@ -257,56 +346,109 @@ void* server_thread(void*) {
         setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
         pthread_mutex_lock(&g_client_mutex);
-        if (g_client_count >= kMaxClients) {
-            close_client_locked(g_clients[0]);
-        }
+        if (g_client_count >= kMaxClients) close_client_locked(g_clients[0]);
         g_clients[g_client_count++] = client;
-        __atomic_store_n(&g_published_clients, g_client_count, __ATOMIC_RELAXED);
-        LOGI("client connected fd=%d clients=%d", client, g_client_count);
+        LOGI("frame client connected fd=%d clients=%d", client, g_client_count);
         pthread_mutex_unlock(&g_client_mutex);
     }
     close(server);
     return nullptr;
 }
 
-void* start_streaming(void*) {
-    int result;
-    do {
-        result = sem_wait(&g_first_frame);
-    } while (result == -1 && errno == EINTR);
-    if (result != 0) return nullptr;
+// ---- state plane -----------------------------------------------------------
 
-    for (int i = 0; i < kPoolBuffers; i++) {
-        g_pool[i] = static_cast<uint8_t*>(malloc(4 * kFrameBytes));
+void close_state_client_locked(int fd) {
+    close(fd);
+    for (int i = 0; i < g_state_client_count; i++) {
+        if (g_state_clients[i] == fd) {
+            for (int j = i; j + 1 < g_state_client_count; j++) {
+                g_state_clients[j] = g_state_clients[j + 1];
+            }
+            g_state_client_count--;
+            break;
+        }
     }
-    pthread_t tid;
-    if (pthread_create(&tid, nullptr, sender_thread, nullptr) != 0) return nullptr;
-    pthread_detach(tid);
-    __atomic_store_n(&g_stream_ready, true, __ATOMIC_RELEASE);
-    // This worker owns the server loop after initializing the buffer pool.
-    return server_thread(nullptr);
+    LOGI("state client closed fd=%d clients=%d", fd, g_state_client_count);
 }
 
-uint8_t* acquire_buffer() {
-    for (int i = 0; i < kPoolBuffers; i++) {
-        bool expected = false;
-        if (g_pool[i] && __atomic_compare_exchange_n(&g_pool_busy[i], &expected, true,
-                                                    false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
-            return g_pool[i];
+// Pushes the current state to every connected EVCam client. Called on change and
+// periodically as a heartbeat so a late client gets a record immediately.
+void broadcast_state() {
+    uint8_t record[kStateWireSize];
+    memset(record, 0, sizeof(record));
+    const uint32_t sequence = g_state_sequence.fetch_add(1, kRelaxed) + 1;
+    put_u32(record + 0, kStateWireMagic);
+    put_u32(record + 4, kStateWireVersion);
+    put_u32(record + 8, sequence);
+    put_u32(record + 12, g_state_gear.load(kRelaxed));
+    put_u32(record + 16, g_state_indicators.load(kRelaxed));
+    put_u64(record + 20, now_uptime_ms());
+
+    pthread_mutex_lock(&g_state_mutex);
+    for (int i = 0; i < g_state_client_count;) {
+        if (send_all(g_state_clients[i], record, kStateWireSize)) {
+            i++;
+        } else {
+            close_state_client_locked(g_state_clients[i]);
         }
+    }
+    pthread_mutex_unlock(&g_state_mutex);
+}
+
+void* state_server_thread(void*) {
+    int server = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (server < 0) {
+        LOGE("state socket failed errno=%d", errno);
+        return nullptr;
+    }
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    addr.sun_path[0] = '\0';
+    memcpy(addr.sun_path + 1, kStateSocketName, strlen(kStateSocketName));
+    socklen_t len = offsetof(struct sockaddr_un, sun_path) + 1 + strlen(kStateSocketName);
+    if (bind(server, reinterpret_cast<struct sockaddr*>(&addr), len) != 0) {
+        LOGE("bind @%s failed errno=%d", kStateSocketName, errno);
+        close(server);
+        return nullptr;
+    }
+    listen(server, 4);
+    __atomic_store_n(&g_state_ready, 1, kRelease);
+    LOGI("listening @%s", kStateSocketName);
+
+    while (g_running) {
+        int client = accept(server, nullptr, nullptr);
+        if (client < 0) {
+            if (errno == EINTR) continue;
+            usleep(100000);
+            continue;
+        }
+        struct timeval tv;
+        tv.tv_sec = 0;
+        tv.tv_usec = 200000;
+        setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+        pthread_mutex_lock(&g_state_mutex);
+        if (g_state_client_count >= kMaxClients) {
+            close_state_client_locked(g_state_clients[0]);
+        }
+        g_state_clients[g_state_client_count++] = client;
+        LOGI("state client connected fd=%d clients=%d", client, g_state_client_count);
+        pthread_mutex_unlock(&g_state_mutex);
+        g_state_dirty.store(true, kRelease);
+    }
+    close(server);
+    return nullptr;
+}
+
+void* state_tick_thread(void*) {
+    while (g_running) {
+        usleep(500000);
+        if (g_state_client_count > 0) broadcast_state();
     }
     return nullptr;
 }
 
-void release_buffer(uint8_t* buffer) {
-    if (!buffer) return;
-    for (int i = 0; i < kPoolBuffers; i++) {
-        if (g_pool[i] == buffer) {
-            __atomic_store_n(&g_pool_busy[i], false, __ATOMIC_RELEASE);
-            return;
-        }
-    }
-}
+// ---- frame plane -----------------------------------------------------------
 
 void enqueue_banner(const ImgBuffer& buffer) {
     if (!buffer.va || buffer.width != kBannerW || buffer.height != kBannerH) return;
@@ -315,22 +457,18 @@ void enqueue_banner(const ImgBuffer& buffer) {
                                ? buffer.stride : uint64_t{buffer.stride} * 2;
     if (row_bytes < kBannerW * 2 ||
         buffer.size < (kCamH - 1) * row_bytes + kBannerW * 2) return;
-    if (!__atomic_load_n(&g_first_frame_seen, __ATOMIC_RELAXED) &&
-        !__atomic_exchange_n(&g_first_frame_seen, true, __ATOMIC_RELAXED)) {
-        sem_post(&g_first_frame);
-    }
-    if (!__atomic_load_n(&g_stream_ready, __ATOMIC_ACQUIRE) ||
-        __atomic_load_n(&g_published_clients, __ATOMIC_RELAXED) == 0) return;
+
+    // No frame client and nothing to publish -> only touch the timestamp.
+    if (__atomic_load_n(&g_client_count, kRelaxed) == 0) return;
 
     int64_t now = now_ms();
-    int64_t previous = __atomic_load_n(&g_last_send_ms, __ATOMIC_RELAXED);
+    int64_t previous = __atomic_load_n(&g_last_send_ms, kRelaxed);
     if (now - previous < kSendIntervalMs ||
         !__atomic_compare_exchange_n(&g_last_send_ms, &previous, now, false,
-                                     __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return;
+                                     kRelaxed, kRelaxed)) return;
 
     uint8_t* data = acquire_buffer();
     if (!data) return;
-
     const auto* base = static_cast<const uint8_t*>(buffer.va);
     for (int cam = 0; cam < 4; cam++) {
         uint8_t* dst = data + (size_t)cam * kFrameBytes;
@@ -379,14 +517,125 @@ ImgBuffer get_img_buffer_hook(void* self) {
     return buffer;
 }
 
+// ---- state hooks -----------------------------------------------------------
+//
+// AvmStateManger receives decoded vehicle commands from the VHAL bridge. We do
+// not change its behaviour: the original method runs first and we only mirror
+// the value it was given. Signature (per the mangled name / AVM log):
+//     void AvmStateManger::onVehicleEventGear(uint8_t*, uint8_t)
+// The second argument is the raw signal byte (0x05 = P in the stock log).
+
+using OnVehicleEventFn = void (*)(void* self, uint8_t* value, uint8_t length);
+OnVehicleEventFn g_orig_gear = nullptr;
+OnVehicleEventFn g_orig_turn = nullptr;
+
+void on_vehicle_event_gear_hook(void* self, uint8_t* value, uint8_t length) {
+    if (g_orig_gear) g_orig_gear(self, value, length);
+    if (value && length >= 1) {
+        uint32_t gear = value[0];
+        if (gear != g_state_gear.exchange(gear, kRelaxed)) {
+            LOGI("gear=0x%02x", gear);
+            broadcast_state();
+        }
+    }
+}
+
+void on_vehicle_event_turn_light_hook(void* self, uint8_t* value, uint8_t length) {
+    if (g_orig_turn) g_orig_turn(self, value, length);
+    if (value && length >= 1) {
+        uint32_t indicators = value[0];
+        if (indicators != g_state_indicators.exchange(indicators, kRelaxed)) {
+            LOGI("turn_light=0x%02x", indicators);
+            broadcast_state();
+        }
+    }
+}
+
+// Patches a vtable slot that we cannot reach by name, or falls back to hooking
+// the exported symbol in-place through a trampoline. The vendor method is a
+// plain (non-PIE-stripped) export, so a GOT-independent inline patch is not
+// attempted: we rely on the vtable slot when the class has one, and otherwise
+// give up quietly so frame capture is never affected.
+bool patch_vtable_if_present(const char* lib, const char* vtable_symbol,
+                             void* target, void* replacement) {
+    void* handle = dlopen(lib, RTLD_NOW);
+    if (!handle) return false;
+    void* vt = dlsym(handle, vtable_symbol);
+    if (!vt || !target) return false;
+    auto** entries = reinterpret_cast<void**>(vt);
+    for (int i = 2; i < 40; i++) {
+        if (entries[i] != target) continue;
+        uintptr_t page = reinterpret_cast<uintptr_t>(&entries[i]) & ~static_cast<uintptr_t>(0xfff);
+        if (mprotect(reinterpret_cast<void*>(page), 0x1000, PROT_READ | PROT_WRITE) != 0) {
+            return false;
+        }
+        entries[i] = replacement;
+        mprotect(reinterpret_cast<void*>(page), 0x1000, PROT_READ);
+        __builtin___clear_cache(reinterpret_cast<char*>(&entries[i]),
+                                reinterpret_cast<char*>(&entries[i]) + sizeof(void*));
+        return true;
+    }
+    return false;
+}
+
+void install_state_hooks() {
+    void* handle = dlopen(evcam_avm::kLibAvmStateManger, RTLD_NOW | RTLD_GLOBAL);
+    if (!handle) {
+        LOGI("libAvmStateManger unavailable: %s", dlerror());
+        return;
+    }
+    g_orig_gear = reinterpret_cast<OnVehicleEventFn>(
+            dlsym(handle, evcam_avm::kSymStateOnGear));
+    g_orig_turn = reinterpret_cast<OnVehicleEventFn>(
+            dlsym(handle, evcam_avm::kSymStateOnTurnLight));
+    if (!g_orig_gear && !g_orig_turn) {
+        LOGE("no vehicle-event symbols in libAvmStateManger");
+        return;
+    }
+    // The AVM state manager is a singleton reached through virtual dispatch, so
+    // resolve its vtable and patch the slots that point at our targets.
+    const bool gear = g_orig_gear &&
+            patch_vtable_if_present(evcam_avm::kLibAvmStateManger,
+                                    evcam_avm::kSymStateVtable,
+                                    reinterpret_cast<void*>(g_orig_gear),
+                                    reinterpret_cast<void*>(&on_vehicle_event_gear_hook));
+    const bool turn = g_orig_turn &&
+            patch_vtable_if_present(evcam_avm::kLibAvmStateManger,
+                                    evcam_avm::kSymStateVtable,
+                                    reinterpret_cast<void*>(g_orig_turn),
+                                    reinterpret_cast<void*>(&on_vehicle_event_turn_light_hook));
+    LOGI("state hooks gear=%d turn=%d", gear ? 1 : 0, turn ? 1 : 0);
+}
+
+// ---- install ---------------------------------------------------------------
+
+void spawn(void* (*fn)(void*), const char* name) {
+    pthread_t tid;
+    if (pthread_create(&tid, nullptr, fn, nullptr) != 0) {
+        LOGE("pthread_create %s failed errno=%d", name, errno);
+        return;
+    }
+    pthread_detach(tid);
+}
+
 __attribute__((constructor)) void hook_init() {
+    mark_loaded();    // 1) Publish both listeners immediately. The constructor runs before
+    //    ecarx_avm's main(), so EVCam can attach even when the AVM camera
+    //    thread has not produced a single banner yet (cold start).
+    allocate_pool();
+    spawn(frame_server_thread, "frame_server");
+    spawn(state_server_thread, "state_server");
+    spawn(state_tick_thread, "state_tick");
+    spawn(sender_thread, "sender");
+
+    // 2) Install the data-plane hook on the camera frame vtable.
     void* handle = dlopen("liblitecamdev.so", RTLD_NOW | RTLD_GLOBAL);
     if (!handle) {
         LOGE("dlopen liblitecamdev.so failed: %s", dlerror());
         return;
     }
-    void* orig = dlsym(handle, "_ZN3Mtk15LiteCameraFrame12getImgBufferEv");
-    void* vtable = dlsym(handle, "_ZTVN3Mtk15LiteCameraFrameE");
+    void* orig = dlsym(handle, evcam_avm::kSymFrameGetImgBuffer);
+    void* vtable = dlsym(handle, evcam_avm::kSymFrameVtable);
     LOGI("orig=%p vtable=%p", orig, vtable);
     if (!orig || !vtable) {
         LOGE("getImgBuffer/vtable symbol missing");
@@ -407,14 +656,6 @@ __attribute__((constructor)) void hook_init() {
         return;
     }
 
-    pthread_t worker;
-    if (sem_init(&g_first_frame, 0, 0) != 0) return;
-    if (pthread_create(&worker, nullptr, start_streaming, nullptr) != 0) {
-        sem_destroy(&g_first_frame);
-        return;
-    }
-    pthread_detach(worker);
-
     uintptr_t page = reinterpret_cast<uintptr_t>(&entries[slot]) & ~static_cast<uintptr_t>(0xfff);
     if (mprotect(reinterpret_cast<void*>(page), 0x1000, PROT_READ | PROT_WRITE) != 0) {
         LOGE("mprotect RW failed");
@@ -426,6 +667,9 @@ __attribute__((constructor)) void hook_init() {
                             reinterpret_cast<char*>(&entries[slot]) + sizeof(void*));
     LOGI("patched LiteCameraFrame vtable slot %d -> %p", slot,
          reinterpret_cast<void*>(&get_img_buffer_hook));
+
+    // 3) Mirror gear / turn-light out of the AVM state machine, when available.
+    install_state_hooks();
 }
 
 }  // namespace

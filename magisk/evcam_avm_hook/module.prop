@@ -1,9 +1,9 @@
 id=evcam_avm_hook
-name=EVCam AVM Hook (VF11/23 follow test)
-version=v4-follow-test
-versionCode=4
+name=EVCam AVM Hook (VF11/23 self-heal)
+version=v5-self-heal
+versionCode=5
 author=EVCam
-description=VF11 firmware 226 workshop test: attach the capture hook when a fresh stock AVM starts while parked and idle. No boot window.
+description=VF11 firmware 226: bind the capture listeners before the first frame, mirror gear/turn-light, and retry a safe parked AVM restart for the whole power-on session.
 # Subsystem 66000 = Magisk 27.0+. The same zip also carries the EVCam APK,
 # which old Magisk installers would try to flash as a module.
 require=66000

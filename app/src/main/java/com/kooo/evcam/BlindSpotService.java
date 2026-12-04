@@ -15,6 +15,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Size;
 import android.view.Display;
 import android.view.Gravity;
@@ -79,6 +80,11 @@ public class BlindSpotService extends Service {
     private VhalSignalObserver vhalSignalObserver;
     private CarSignalManagerObserver carSignalManagerObserver;
     private DoorSignalObserver doorSignalObserver; // 车门联动观察者
+    // 23 款 VF11：原厂 AVM 进程内经 hook 回传的挡位/转向灯
+    private AvmStateClient avmStateClient;
+    private volatile boolean avmLeftOn;
+    private volatile boolean avmRightOn;
+    private volatile long avmLastTurnAt;
     private final Handler hideHandler = new Handler(Looper.getMainLooper());
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Runnable hideRunnable;
@@ -255,6 +261,15 @@ public class BlindSpotService extends Service {
         // 停止旧的观察者
         stopSignalObservers();
 
+        // 23 款 VF11：AVM hook 已经在原厂进程内拿到解码后的挡位/转向灯，
+        // 这里优先接入；不可用时再按既有配置回退，避免两套信号同时驱动 UI。
+        if (AppConfig.isAvmHookDevice() && initAvmStateObserver()) {
+            if (appConfig.isDoorLinkageEnabled()) {
+                initDoorSignalObserver();
+            }
+            return;
+        }
+
         String mode = appConfig.getTurnSignalTriggerMode();
         if (appConfig.isCarSignalManagerTriggerMode()) {
             initCarSignalManagerObserver();
@@ -281,7 +296,14 @@ public class BlindSpotService extends Service {
                 && !appConfig.isCustomKeyWakeupEnabled()) return;
 
         boolean needReinit = false;
-        if (appConfig.isCarSignalManagerTriggerMode()) {
+        if (AppConfig.isAvmHookDevice() && avmStateClient != null) {
+            // 23 款：只看原厂进程内信号通道是否还活着；通道能连上但信号
+            // 还没推上来时不重连，等原厂 AVM 自己把事件调起来。
+            if (!avmStateClient.isChannelFresh()) {
+                AppLog.w(TAG, "AVM state channel stale, reconnecting");
+                needReinit = true;
+            }
+        } else if (appConfig.isCarSignalManagerTriggerMode()) {
             if (carSignalManagerObserver == null || !carSignalManagerObserver.isAlive()) {
                 AppLog.w(TAG, "CarSignalManager observer dead, reinitializing");
                 needReinit = true;
@@ -303,8 +325,7 @@ public class BlindSpotService extends Service {
         }
     }
 
-    private void initVhalSignalObserver() {
-        AppLog.d(TAG, "Using vehicle API trigger mode");
+    private void initVhalSignalObserver() {        AppLog.d(TAG, "Using vehicle API trigger mode");
 
         vhalSignalObserver = new VhalSignalObserver(new VhalSignalObserver.TurnSignalListener() {
             @Override
@@ -328,8 +349,71 @@ public class BlindSpotService extends Service {
         vhalSignalObserver.start();
     }
 
-    private void initCarSignalManagerObserver() {
-        AppLog.d(TAG, "Using CarSignalManager API trigger mode");
+    /**
+     * 23 款 VF11：接入 AVM hook 回传的原厂挡位/转向灯。
+     *
+     * <p>返回 false 表示当前不可用（hook 未注入或模块未安装），调用方应回退到
+     * 原有的信号来源。这里只负责“建立通道”，真正的开关判断和 UI 动作仍由
+     * {@link #showBlindSpotCamera(String)} / {@link #startHideTimer()} 承担。
+     */
+    private boolean initAvmStateObserver() {
+        if (!appConfig.isBlindSpotGlobalEnabled() || !appConfig.isTurnSignalLinkageEnabled()) {
+            AppLog.d(TAG, "AVM state observer skipped: blind spot or turn linkage disabled");
+            return false;
+        }
+        AppLog.i(TAG, "Using in-process AVM state (gear/turn-light) trigger mode");
+        avmStateClient = new AvmStateClient(new AvmStateClient.Listener() {
+            @Override
+            public void onAvmState(int gear, int indicators) {
+                onAvmStateChanged(gear, indicators);
+            }
+
+            @Override
+            public void onConnectionChanged(boolean connected) {
+                AppLog.i(TAG, "AVM state connection: " + (connected ? "connected" : "disconnected"));
+            }
+        });
+        avmStateClient.start();
+        return true;
+    }
+
+    /** 把原厂原始字节翻译成左右转向灯事件，复用现有的去抖/隐藏逻辑。 */
+    private void onAvmStateChanged(int gear, int indicators) {
+        if (!appConfig.isBlindSpotGlobalEnabled()) return;
+        if (!appConfig.isTurnSignalLinkageEnabled()) return;
+        if (indicators < 0) return;
+
+        boolean left = indicators == 0x01 || indicators == 0x03;
+        boolean right = indicators == 0x02 || indicators == 0x03;
+        long now = SystemClock.uptimeMillis();
+        boolean leftStarted = left && !avmLeftOn;
+        boolean rightStarted = right && !avmRightOn;
+        boolean leftStopped = !left && avmLeftOn;
+        boolean rightStopped = !right && avmRightOn;
+        avmLeftOn = left;
+        avmRightOn = right;
+
+        AppLog.d(TAG, "AVM state gear=" + gear + " indicators=" + indicators
+                + " left=" + left + " right=" + right);
+
+        if (leftStarted && rightStarted) {
+            // 双闪：只显示一次，避免左右窗口来回切
+            avmLastTurnAt = now;
+            showBlindSpotCamera("left");
+        } else if (leftStarted) {
+            avmLastTurnAt = now;
+            showBlindSpotCamera("left");
+        } else if (rightStarted) {
+            avmLastTurnAt = now;
+            showBlindSpotCamera("right");
+        } else if (leftStopped && rightStopped) {
+            startHideTimer();
+        } else if ((leftStopped || rightStopped) && !left && !right) {
+            startHideTimer();
+        }
+    }
+
+    private void initCarSignalManagerObserver() {        AppLog.d(TAG, "Using CarSignalManager API trigger mode");
 
         carSignalManagerObserver = new CarSignalManagerObserver(this, new CarSignalManagerObserver.TurnSignalListener() {
             @Override
@@ -584,6 +668,12 @@ public class BlindSpotService extends Service {
     }
 
     private void stopSignalObservers() {
+        if (avmStateClient != null) {
+            avmStateClient.stop();
+            avmStateClient = null;
+            avmLeftOn = false;
+            avmRightOn = false;
+        }
         if (logcatSignalObserver != null) {
             logcatSignalObserver.stop();
             logcatSignalObserver = null;

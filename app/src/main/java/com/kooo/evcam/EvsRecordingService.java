@@ -93,6 +93,10 @@ public class EvsRecordingService extends Service {
     private static final int STALE_CHECKS_TO_RESTART = 2;
     /** 360/倒车检测轮询：100ms，尽量在原车引擎打开摄像头前释放 EVS */
     private static final long AVM_WATCH_INTERVAL_MS = 100;
+    /** 23 款冷启动：连续无画面多久后才尝试一次停车恢复 */
+    private static final long COLD_START_INTERVAL_MS = 60000;
+    private volatile boolean coldStartFrameSeen = false;
+    private volatile long lastColdStartAttemptAt = 0;
 
     private final Object lifecycleLock = new Object();
     private volatile EvsRawClient client;
@@ -407,12 +411,52 @@ public class EvsRecordingService extends Service {
         }, "EvsAvmResume").start();
     }
 
-    private void checkHealth() {
-        try {
+    /**
+     * hook 模式下没有画面时的后台冷启动恢复。
+     *
+     * <p>只在“已经断流一段时间”时尝试，实际动作由
+     * {@link AvmColdStartRecovery} 做停车/影像安全检查后决定；本方法只负责
+     * 节流和状态记录，绝不直接 stop/start AVM。
+     */
+    private void maybeColdStartRecovery() {
+        if (EvsCaptureStarter.isSocketAvailable()) {
+            coldStartFrameSeen = true;
+            return;
+        }
+        EvsRawClient c = client;
+        long now = SystemClock.uptimeMillis();
+        if (c != null && c.isConnected()) {
+            // 已连接（即使还没出帧）说明 hook 在跑，不需要恢复。
+            coldStartFrameSeen = true;
+            return;
+        }
+        if (coldStartFrameSeen) return;
+        long lastAttempt = lastColdStartAttemptAt;
+        if (lastAttempt == 0) {
+            lastColdStartAttemptAt = now;
+            return;
+        }
+        if (now - lastAttempt < COLD_START_INTERVAL_MS) return;
+        lastColdStartAttemptAt = now;
+        new Thread(() -> {
+            try {
+                AvmColdStartRecovery.Result r =
+                        AvmColdStartRecovery.tryRecover(this, false);
+                AppLog.i(TAG, "cold start recovery: " + r);
+            } catch (Throwable t) {
+                AppLog.w(TAG, "cold start recovery failed: " + t);
+            }
+        }, "EvsColdStart").start();
+    }
+
+    private void checkHealth() {        try {
             // 首轮 ensure() 可能还在执行（本地 ADB 最坏 20 多秒），先别抢着重启。
             if (!initialStartDone || avmPaused || avmResuming) return;
             if (AppConfig.isAvmHookDevice()) {
                 // hook 进程由外部维护，App 不重启；EvsRawClient 会自己重连。
+                // 冷启动时原厂 AVM 可能早于 Magisk overlay 启动、根本没有 hook，
+                // 这种情况交给后台的停车自愈流程处理（行驶中不会动作）。
+                maybeColdStartRecovery();
                 return;
             }
             EvsRawClient c = client;

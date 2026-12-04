@@ -18,8 +18,11 @@ namespace evcam_avm {
 // EVCam data plane
 // ---------------------------------------------------------------------------
 constexpr const char* kClientSocket = "evcam_avm";   // EVCam abstract socket
+constexpr const char* kStateSocket = "evcam_avm_state";  // vehicle state socket
 constexpr const char* kVendorSocket = "ecarx_avm";   // vendor control socket
 constexpr uint32_t kMagic = 0x45564331;              // 40-byte wire header
+constexpr uint32_t kStateMagic = 0x45565354;         // 'EVST' 24-byte state record
+constexpr uint32_t kStateVersion = 1;
 constexpr uint32_t kCamWidth = 1280;
 constexpr uint32_t kCamHeight = 800;
 constexpr uint32_t kBannerWidth = 5120;
@@ -100,6 +103,9 @@ constexpr const char* kSymStateNotifyMmi =
         "_ZN14AvmStateManger18notifyAvmState2MmiE8AvmCmdIdhjj";
 constexpr const char* kSymStateRegisterCallback =
         "_ZN14AvmStateManger16registerCallbackEP15IAvmStateManger";
+// Vtable base for the singleton state machine. Absent on some builds; the hook
+// degrades to the frame plane only.
+constexpr const char* kSymStateVtable = "_ZTV14AvmStateManger";
 
 // ---------------------------------------------------------------------------
 // libAvmAdapter.so / libAvmUtil.so — reverse-display control plane
@@ -163,6 +169,14 @@ constexpr const char* kSigRadar = "Vehicle_Radar";
 // Observed on the test car (P). R / N / D values are captured with the live
 // reverse test; keep this in sync with the AVM logs.
 constexpr uint8_t kGearPark = 0x05;
+constexpr uint32_t kGearUnknown = 0xffffffff;
+
+// Vehicle_TurnLight values seen in the AVM state log. The hook publishes the
+// raw byte so the App can decide; these constants only document the mapping.
+constexpr uint32_t kIndicatorNone = 0x00;
+constexpr uint32_t kIndicatorLeft = 0x01;
+constexpr uint32_t kIndicatorRight = 0x02;
+constexpr uint32_t kIndicatorHazard = 0x03;
 
 constexpr const char* kPropCameraOpenState = "ecarx.camera.openstate";
 constexpr const char* kPropAvmDisplay = "ecarx.avm.display";
