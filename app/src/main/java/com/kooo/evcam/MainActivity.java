@@ -1213,11 +1213,14 @@ public class MainActivity extends AppCompatActivity {
                         || hasRecentEvsFrame()) return;
                 try {
                     String message = (EvsRecordingService.isEvsConnected()
-                            ? "已连接 AVM 采集端，正在等待画面。读取超时后 EVCam 会自动重连。\n\n"
+                            ? "已连接 AVM 采集端，但没有画面。\n\n"
+                            + "这种情况通常是本次开机时原厂 AVM 早于采集模块启动，采集端没有加载。\n"
+                            + "重启 AVM 会让原车 360 和倒车影像失效，所以应用不会自动重启它。\n"
+                            + "请重启一次车机后再打开 EVCam；原车影像不受影响。\n\n"
                             : "当前无法连接 AVM 采集端，EVCam 正在自动重试。请检查 Magisk 中 EVCam AVM 采集模块的状态。\n\n")
                             + (adbUnauthorized
                             ? "应用内置 ADB 尚未获得车机授权，可复制命令进行一次性授权。\n\n"
-                            : "如果原车 360 有画面而 EVCam 仍无法连接，请保留现场供诊断。")
+                            : "如果原车 360 有画面而 EVCam 仍没有画面，请保留现场供诊断。")
                             + (reason == null || adbUnauthorized ? "" : "\n\n原因：" + shortError(reason));
                     String installedModule = AvmColdStartRecovery.readInstalledModuleVersion(this);
                     String bundledModule = AvmColdStartRecovery.readBundledModuleVersion(this);
@@ -1235,12 +1238,10 @@ public class MainActivity extends AppCompatActivity {
                     if (adbUnauthorized) {
                         builder.setPositiveButton("复制授权命令",
                                 (d, w) -> EvsSetupHelper.copyAvmAuthorizationCommand(this));
-                    } else if (!EvsRecordingService.isEvsConnected()) {
-                        // 冷启动时原厂 AVM 可能早于模块启动、根本没有 hook。
-                        // 这里只在停车且未使用原厂影像时才真正重启 AVM。
-                        builder.setPositiveButton("检查并恢复",
-                                (d, w) -> runColdStartRecovery());
                     }
+                    // 2026-12-05: no "检查并恢复" button any more. Restarting ecarx_avm
+                    // on this firmware breaks the stock 360/reverse camera until the
+                    // head unit reboots, so the app never restarts it.
                     android.app.AlertDialog dialog = builder.create();
                     dialog.setOnDismissListener(d -> {
                         if (avmSetupDialog == dialog) avmSetupDialog = null;
@@ -1314,42 +1315,8 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    /**
-     * 用户主动触发的冷启动恢复。所有安全判定都在
-     * {@link AvmColdStartRecovery#tryRecover(Context, boolean)} 里：
-     * 行驶中或原厂影像在用时会直接拒绝，不会为了“修画面”去动原厂进程。
-     */
-    private void runColdStartRecovery() {
-        new Thread(() -> {
-            if (avmSetupDialog != null) {
-                runOnUiThread(() -> {
-                    if (avmSetupDialog != null) avmSetupDialog.dismiss();
-                });
-            }
-            AvmColdStartRecovery.Result r = AvmColdStartRecovery.tryRecover(this, true);
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                String text;
-                if (r.ok) {
-                    text = "已恢复 AVM 采集，正在等待画面。";
-                } else if (r.performed) {
-                    text = "恢复失败：" + shortError(r.message);
-                } else {
-                    text = "未执行恢复：" + shortError(r.message)
-                            + "\n\n请停车、挂 P 挡并关闭原车 360/倒车影像后再试。";
-                }
-                try {
-                    new android.app.AlertDialog.Builder(this)
-                            .setTitle("冷启动恢复")
-                            .setMessage(text)
-                            .setPositiveButton("关闭", null)
-                            .show();
-                } catch (Throwable t) {
-                    AppLog.w(TAG, "cold start dialog failed: " + t.getMessage());
-                }
-            });
-        }, "ColdStartRecovery").start();
-    }
+    // 2026-12-05: runColdStartRecovery() was removed. It restarted ecarx_avm,
+    // which on firmware 226 destroys the stock camera pipeline until reboot.
 
     private void startSystemMonitor() {        try {
             if (systemMonitor != null) {
@@ -1468,9 +1435,9 @@ public class MainActivity extends AppCompatActivity {
                 status = "EVS 相机未连接（自动重连中…）";
             }
         } else if (last == 0) {
-            status = "EVS 已连接，等待相机出流…";
+            status = "EVS 已连接，等待画面…";
         } else if (since > 3000) {
-            status = "EVS 已连接，相机未出流（自动重试中…）";
+            status = "EVS 已连接，但没有画面（需重启车机）";
         } else {
             status = "EVS 出流中  帧=" + EvsRecordingService.getEvsFrameCountSummary();
         }

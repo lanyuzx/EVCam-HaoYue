@@ -412,11 +412,11 @@ public class EvsRecordingService extends Service {
     }
 
     /**
-     * hook 模式下没有画面时的后台冷启动恢复。
+     * hook 模式下没有画面时的状态记录。
      *
-     * <p>只在“已经断流一段时间”时尝试，实际动作由
-     * {@link AvmColdStartRecovery} 做停车/影像安全检查后决定；本方法只负责
-     * 节流和状态记录，绝不直接 stop/start AVM。
+     * <p>2026-12-05: 这里原先会调用 {@link AvmColdStartRecovery} 重启 AVM。
+     * 在本机固件上重启 AVM 会破坏原厂取流管线，导致原车 360/倒车黑屏直到重启车机，
+     * 因此后台自动恢复已彻底停用。没有 hook 时只记录日志，由界面提示用户重启车机。
      */
     private void maybeColdStartRecovery() {
         if (EvsCaptureStarter.isSocketAvailable()) {
@@ -424,29 +424,14 @@ public class EvsRecordingService extends Service {
             return;
         }
         EvsRawClient c = client;
-        long now = SystemClock.uptimeMillis();
         if (c != null && c.isConnected()) {
-            // 已连接（即使还没出帧）说明 hook 在跑，不需要恢复。
+            // 已连接但没有帧：说明本次开机没有挂上 hook，界面会提示重启车机。
             coldStartFrameSeen = true;
             return;
         }
         if (coldStartFrameSeen) return;
-        long lastAttempt = lastColdStartAttemptAt;
-        if (lastAttempt == 0) {
-            lastColdStartAttemptAt = now;
-            return;
-        }
-        if (now - lastAttempt < COLD_START_INTERVAL_MS) return;
-        lastColdStartAttemptAt = now;
-        new Thread(() -> {
-            try {
-                AvmColdStartRecovery.Result r =
-                        AvmColdStartRecovery.tryRecover(this, false);
-                AppLog.i(TAG, "cold start recovery: " + r);
-            } catch (Throwable t) {
-                AppLog.w(TAG, "cold start recovery failed: " + t);
-            }
-        }, "EvsColdStart").start();
+        coldStartFrameSeen = true;
+        AppLog.w(TAG, "AVM hook absent this boot; automatic AVM restart disabled");
     }
 
     private void checkHealth() {        try {

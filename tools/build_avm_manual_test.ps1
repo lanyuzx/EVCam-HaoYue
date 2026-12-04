@@ -30,12 +30,11 @@ Copy-Item (Join-Path $module 'system/vendor/bin/ecarx_avm'), (Join-Path $module 
 # The manual test package keeps its own "no automatic restart" wording so a
 # shop tablet build can never be mistaken for the self-heal package.
 if ($BootAuto -or $Follow) {
-    foreach ($name in @('module.prop', 'customize.sh', 'service.sh', 'post-fs-data.sh')) {
+    foreach ($name in @('module.prop', 'customize.sh', 'service.sh')) {
         $text = [IO.File]::ReadAllText((Join-Path $module $name)).Replace("`r`n", "`n")
         [IO.File]::WriteAllText((Join-Path $stage $name), $text, $utf8)
     }
     $files += 'service.sh'
-    $files += 'post-fs-data.sh'
 } else {
     [IO.File]::WriteAllText((Join-Path $stage 'module.prop'), (@(
         'id=evcam_avm_hook', 'name=EVCam AVM Hook (VF11/23 manual test)',

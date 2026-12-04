@@ -1,46 +1,15 @@
 #!/system/bin/sh
 # Init entry for ecarx_avm (overlaid by the EVCam Magisk module).
 #
-# This wrapper never restarts, kills or reconfigures the stock AVM: init starts
-# it once per boot, exactly as before. It only makes the start deterministic.
-#
-# Why: on VF11-A2 (firmware 226) init starts ecarx_avm very early. When the
-# Magisk overlay is not mounted yet, the hook cannot load and EVCam stays without
-# frames until the head unit is rebooted. Restarting the service later is NOT an
-# option: a runtime stop/start tears down the stock camera pipeline and leaves
-# the stock 360/reverse view black until the next head unit reboot.
-#
-# So instead of restarting anything, the wrapper waits (briefly) for the module
-# to publish /dev/.evcam_avm_ready and then execs the stock binary with the hook.
-# The wait is bounded: if the module is not ready in time, the stock AVM is
-# started unchanged, which is exactly the old behaviour and never blocks boot.
+# Loads the frame-capture hook and then execs the original vendor binary kept as
+# ecarx_avm.real. EVCAM_AVM_HOOK_LOADED is exported here so the app can tell
+# "hook library missing" apart from "hook loaded but failed to install".
 HOOK=/vendor/lib64/evcam_avm_hook.so
-REAL=/vendor/bin/ecarx_avm.real
-READY=/dev/.evcam_avm_ready
-# 8 s is far above the usual ~1 s between init starting this service and the
-# Magisk post-fs-data overlay being mounted.
-MAX_WAIT_TICKS=80
-tick=0
-
-while [ "$tick" -lt "$MAX_WAIT_TICKS" ]; do
-    if [ -f "$READY" ] && [ -f "$HOOK" ]; then
-        break
-    fi
-    sleep 0.1 2>/dev/null || sleep 1
-    tick=$((tick + 1))
-done
-
 if [ -f "$HOOK" ]; then
     export LD_PRELOAD="$HOOK"
     export EVCAM_AVM_HOOK_LOADED=0
-    if [ -f "$READY" ]; then
-        log -t EVCamAvmWrapper "hook ready, waited ${tick} ticks"
-    else
-        log -t EVCamAvmWrapper "module not ready after ${tick} ticks, hook loaded anyway"
-    fi
 else
     echo "EVCamAvmWrapper: hook library missing, starting stock AVM" >&2
     log -t EVCamAvmWrapper "hook library missing: $HOOK"
 fi
-
-exec "$REAL" "$@"
+exec /vendor/bin/ecarx_avm.real "$@"

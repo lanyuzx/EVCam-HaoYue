@@ -39,7 +39,7 @@ android {
         minSdk = 28
         targetSdk = 36
         versionCode = 154
-        versionName = "1.7.3-test-12042041"
+        versionName = "1.7.3-test-12050135"
 
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -146,8 +146,7 @@ android {
             val entries = listOf(
                 "module.prop" to moduleDir.resolve("module.prop").readText().replace("\r\n", "\n"),
                 "customize.sh" to moduleDir.resolve("customize.sh").readText().replace("\r\n", "\n"),
-                "service.sh" to moduleDir.resolve("service.sh").readText().replace("\r\n", "\n"),
-                "post-fs-data.sh" to moduleDir.resolve("post-fs-data.sh").readText().replace("\r\n", "\n"))
+                "service.sh" to moduleDir.resolve("service.sh").readText().replace("\r\n", "\n"))
             val out = ZipOutputStream(zipFile.outputStream())
             out.use { stream ->
                 // Text entries first; scripts must be LF for Android's sh.
