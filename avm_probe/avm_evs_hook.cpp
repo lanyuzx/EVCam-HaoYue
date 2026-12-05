@@ -334,39 +334,22 @@ static bool save_fdump(uint32_t cam, const void* data, size_t bytes) {
 }
 
 static void send_banner_frames_stable(void* base, size_t fdsize, int buf_fd) {
+    (void) buf_fd;
     size_t banner_rows = fdsize / ((size_t)BANNER_W * 2);
     if (banner_rows == 0) return;
     if (banner_rows > BANNER_H) banner_rows = BANNER_H;
     const uint8_t* p = static_cast<const uint8_t*>(base);
     size_t banner_bytes = banner_rows * BANNER_W * 2;
 
-    static std::vector<uint8_t> copyA;
-    copyA.resize(banner_bytes);
-    memcpy(copyA.data(), p, banner_bytes);
-
-    // 睡 20ms 后重新失效缓存读一次全量比对：0 差异说明拷贝窗口
-    // 内 buffer 没被覆写且缓存也一致（真正稳定帧）。
-    usleep(20000);
-    struct dma_buf_sync ds;
-    memset(&ds, 0, sizeof(ds));
-    ds.flags = DMA_BUF_SYNC_READ | DMA_BUF_SYNC_START;
-    ioctl(buf_fd, DMA_BUF_IOCTL_SYNC, &ds);
-    bool stable = memcmp(copyA.data(), p, banner_bytes) == 0;
-    ds.flags = DMA_BUF_SYNC_READ | DMA_BUF_SYNC_END;
-    ioctl(buf_fd, DMA_BUF_IOCTL_SYNC, &ds);
-
-    if (!stable) {
-        // A 的相位不佳：再全量拷一份 B 直接发送（相位不同，撕裂概率大减）。
-        memcpy(copyA.data(), p, banner_bytes);
-    }
-    if (g_fdump_seq < 16 && save_fdump(9, copyA.data(), banner_bytes)) {
-        flog("fdump seq=%lld stable=%d", (long long)g_fdump_seq, stable);
+    // 调用方已做 DMA_BUF_IOCTL_SYNC(READ|START)。这里直接按四路切片，
+    // 不再整幅复制 + 20ms 稳定比对：省掉每帧约 16MB 的额外拷贝和延迟。
+    if (g_fdump_seq < 16 && save_fdump(9, p, banner_bytes)) {
+        flog("fdump seq=%lld direct", (long long)g_fdump_seq);
     }
     for (uint32_t cam = 0; cam < 4; cam++) {
-        enqueue_quarter(cam, copyA.data(), banner_rows);
+        enqueue_quarter(cam, p, banner_rows);
     }
     g_fdump_seq++;
-    if (!stable) flog("banner unstable, sent copy B");
 }
 
 // 非横幅回退：按 desc 字段发单帧。

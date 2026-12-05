@@ -163,6 +163,40 @@ Java_com_kooo_evcam_EvsYuvNative_yuyvToNv12(JNIEnv *env, jclass clazz,
     return result;
 }
 
+JNIEXPORT jint JNICALL
+Java_com_kooo_evcam_EvsYuvNative_yuyvToNv12Direct(JNIEnv *env, jclass clazz,
+                                                  jbyteArray src_arr,
+                                                  jint src_size,
+                                                  jobject dst_buf,
+                                                  jint width, jint height,
+                                                  jboolean semi_planar) {
+    (void) clazz;
+    if (src_arr == NULL || dst_buf == NULL || width <= 0 || height <= 0) {
+        return -1;
+    }
+    const jsize src_len = (*env)->GetArrayLength(env, src_arr);
+    const int need_src = width * height * 2;
+    const int need_dst = width * height * 3 / 2;
+    if (src_len < need_src || src_size < need_src) return -1;
+
+    uint8_t *dst = (uint8_t *) (*env)->GetDirectBufferAddress(env, dst_buf);
+    jlong cap = (*env)->GetDirectBufferCapacity(env, dst_buf);
+    if (dst == NULL || cap < need_dst) return -1;
+
+    uint8_t *src = (uint8_t *) (*env)->GetPrimitiveArrayCritical(env, src_arr, NULL);
+    if (src == NULL) return -1;
+    int result;
+#if EVS_HAVE_NEON
+    result = yuyv_to_planar_neon(src, src_size, dst, width, height,
+                                 semi_planar ? 1 : 0);
+#else
+    result = yuyv_to_planar_scalar(src, src_size, dst, width, height,
+                                   semi_planar ? 1 : 0);
+#endif
+    (*env)->ReleasePrimitiveArrayCritical(env, src_arr, src, JNI_ABORT);
+    return result;
+}
+
 /*
  * YUYV -> ARGB preview conversion.
  *
@@ -304,6 +338,27 @@ Java_com_kooo_evcam_EvsYuvNative_yuyvToRgb565(JNIEnv *env, jclass clazz,
  * 只动 Y（亮度），U/V 不变：白字黑边与半透明黑底条都是中性灰，色度可忽略。
  * 区域很小（约 460x64），标量实现足够，无需 NEON。
  */
+static int blend_argb_to_y(uint8_t *yplane, int width, int height,
+                            const jint *src, int ow, int oh, int x, int y) {
+    int written = 0;
+    for (int row = 0; row < oh; row++) {
+        uint8_t *d = yplane + (y + row) * width + x;
+        const jint *s = src + row * ow;
+        for (int col = 0; col < ow; col++) {
+            const jint c = s[col];
+            const int a = (c >> 24) & 0xff;
+            if (a == 0) continue;
+            const int r = (c >> 16) & 0xff;
+            const int g = (c >> 8) & 0xff;
+            const int b = c & 0xff;
+            const int lum = (77 * r + 150 * g + 29 * b) >> 8;
+            d[col] = (uint8_t) ((d[col] * (255 - a) + lum * a) / 255);
+            written++;
+        }
+    }
+    return written;
+}
+
 JNIEXPORT jint JNICALL
 Java_com_kooo_evcam_EvsYuvNative_blendArgbToY(JNIEnv *env, jclass clazz,
                                               jbyteArray nv12_arr,
@@ -329,25 +384,34 @@ Java_com_kooo_evcam_EvsYuvNative_blendArgbToY(JNIEnv *env, jclass clazz,
     }
 
     uint8_t *yplane = (uint8_t *) dst;
-    int written = 0;
-    for (int row = 0; row < oh; row++) {
-        uint8_t *d = yplane + (y + row) * width + x;
-        const jint *s = src + row * ow;
-        for (int col = 0; col < ow; col++) {
-            const jint c = s[col];
-            const int a = (c >> 24) & 0xff;
-            if (a == 0) continue;
-            const int r = (c >> 16) & 0xff;
-            const int g = (c >> 8) & 0xff;
-            const int b = c & 0xff;
-            // BT.601 亮度
-            const int lum = (77 * r + 150 * g + 29 * b) >> 8;
-            d[col] = (uint8_t) ((d[col] * (255 - a) + lum * a) / 255);
-            written++;
-        }
-    }
+    int written = blend_argb_to_y(yplane, width, height, src, ow, oh, x, y);
 
     (*env)->ReleasePrimitiveArrayCritical(env, argb_arr, src, JNI_ABORT);
     (*env)->ReleasePrimitiveArrayCritical(env, nv12_arr, dst, 0);
+    return written;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_kooo_evcam_EvsYuvNative_blendArgbToYDirect(JNIEnv *env, jclass clazz,
+                                                    jobject nv12_buf,
+                                                    jint width, jint height,
+                                                    jintArray argb_arr,
+                                                    jint ow, jint oh,
+                                                    jint x, jint y) {
+    (void) clazz;
+    if (nv12_buf == NULL || argb_arr == NULL) return -1;
+    if (width <= 0 || height <= 0 || ow <= 0 || oh <= 0) return -1;
+    if (x < 0 || y < 0 || x + ow > width || y + oh > height) return -1;
+
+    uint8_t *yplane = (uint8_t *) (*env)->GetDirectBufferAddress(env, nv12_buf);
+    jlong cap = (*env)->GetDirectBufferCapacity(env, nv12_buf);
+    if (yplane == NULL || cap < width * height) return -1;
+    const jsize a_len = (*env)->GetArrayLength(env, argb_arr);
+    if (a_len < ow * oh) return -1;
+
+    jint *src = (jint *) (*env)->GetPrimitiveArrayCritical(env, argb_arr, NULL);
+    if (src == NULL) return -1;
+    int written = blend_argb_to_y(yplane, width, height, src, ow, oh, x, y);
+    (*env)->ReleasePrimitiveArrayCritical(env, argb_arr, src, JNI_ABORT);
     return written;
 }

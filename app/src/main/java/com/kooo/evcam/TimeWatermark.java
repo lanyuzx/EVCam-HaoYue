@@ -1,5 +1,7 @@
 package com.kooo.evcam;
 
+import java.nio.ByteBuffer;
+
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -87,6 +89,26 @@ final class TimeWatermark {
         } catch (Throwable t) {
             // 水印失败不能影响录制
             AppLog.w(TAG, "draw watermark failed: " + t.getMessage());
+        }
+    }
+
+    /** 直接写 MediaCodec 输入缓冲的 Y 平面，省掉中间 NV12 字节数组。 */
+    void draw(ByteBuffer nv12, int width, int height, long wallMs) {
+        if (nv12 == null || !nv12.isDirect()
+                || nv12.capacity() < width * height || width <= 0 || height <= 0) {
+            return;
+        }
+        try {
+            long second = wallMs / 1000L;
+            if (second != cachedSecond) {
+                render(width, height, wallMs);
+                cachedSecond = second;
+            }
+            if (pixels == null) return;
+            EvsYuvNative.blendArgbToYDirect(nv12, width, height,
+                    pixels, overlayW, overlayH, overlayX, overlayY);
+        } catch (Throwable t) {
+            AppLog.w(TAG, "draw watermark direct failed: " + t.getMessage());
         }
     }
 

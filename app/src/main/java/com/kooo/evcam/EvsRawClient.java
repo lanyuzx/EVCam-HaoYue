@@ -49,10 +49,9 @@ public class EvsRawClient {
     private static final int MAGIC = 0x45564331;
     private static final int MAX_FRAME_BYTES = 64 * 1024 * 1024;
     /**
-     * 预览限频：daemon 是 10fps，这里每帧都取。
-     * 用 90ms 而不是 100ms，避免 daemon 的 99ms 抖动误丢一帧变成 5fps。
+     * 预览限频：hook/daemon 录制优先，预览降到 5fps，降低四路转换和 UI 负载。
      */
-    private static final long PREVIEW_INTERVAL_MS = 90;
+    private static final long PREVIEW_INTERVAL_MS = 200;
     private static final long RETRY_DELAY_MS = 2000;
 
     private final Listener listener;
@@ -403,8 +402,8 @@ public class EvsRawClient {
 
     private Bitmap yuyvToBitmap(int cam, int width, int height, int stride,
                                 byte[] data, int dataSize) {
-        // 预览格子不大，采样到 1/4 像素数：先降 CPU，再交给 RGB_565 显示。
-        final int step = 2;
+        // 预览格子不大，按 1/4 边长采样（1/16 像素数）：先降 CPU，再交给 RGB_565 显示。
+        final int step = 4;
         int outW = Math.max(1, width / step);
         int outH = Math.max(1, height / step);
         int size = outW * outH;

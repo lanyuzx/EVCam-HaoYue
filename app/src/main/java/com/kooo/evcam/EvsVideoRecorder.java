@@ -457,24 +457,6 @@ public class EvsVideoRecorder {
         }
         if (inputIndex < 0) return false;
 
-        int size = convertToYuv(frame.data, frame.size);
-        if (size <= 0) {
-            // daemon 分辨率变了、帧被截断等：这帧写不进去，但必须把 input buffer
-            // 用正确的 pts 还回去，否则编码器会一直卡在“没有可用输入缓冲”。
-            try {
-                encoder.queueInputBuffer(inputIndex, 0, 0, ptsUs, 0);
-            } catch (Throwable ignored) {
-            }
-            return false;
-        }
-
-        // 时间水印：机位 + 时间，叠加在 Y 平面（失败静默跳过，不影响录制）
-        if (watermarkEnabled && watermark != null) {
-            long frameWallMs = segmentWallBaseMs
-                    + (frame.timestampNs - segmentMonoBaseNs) / 1_000_000L;
-            watermark.draw(nv12, width, height, frameWallMs);
-        }
-
         ByteBuffer input;
         try {
             input = encoder.getInputBuffer(inputIndex);
@@ -489,9 +471,48 @@ public class EvsVideoRecorder {
             return false;
         }
 
+        boolean semiPlanar = colorFormat == COLOR_NV12;
+        boolean direct = false;
+        int size = 0;
+        if (EvsYuvNative.isAvailable() && input.isDirect()) {
+            try {
+                input.clear();
+                size = EvsYuvNative.yuyvToNv12Direct(
+                        frame.data, frame.size, input, width, height, semiPlanar);
+                direct = size > 0;
+            } catch (Throwable ignored) {
+                direct = false;
+            }
+        }
+        if (!direct) {
+            size = convertToYuv(frame.data, frame.size);
+            if (size <= 0) {
+                // daemon 分辨率变了、帧被截断等：这帧写不进去，但必须把 input buffer
+                // 用正确的 pts 还回去，否则编码器会一直卡在“没有可用输入缓冲”。
+                try {
+                    encoder.queueInputBuffer(inputIndex, 0, 0, ptsUs, 0);
+                } catch (Throwable ignored) {
+                }
+                return false;
+            }
+        }
+
+        // 时间水印：机位 + 时间，叠加在 Y 平面（失败静默跳过，不影响录制）
+        if (watermarkEnabled && watermark != null) {
+            long frameWallMs = segmentWallBaseMs
+                    + (frame.timestampNs - segmentMonoBaseNs) / 1_000_000L;
+            if (direct) {
+                watermark.draw(input, width, height, frameWallMs);
+            } else {
+                watermark.draw(nv12, width, height, frameWallMs);
+            }
+        }
+
         try {
-            input.clear();
-            input.put(nv12, 0, size);
+            if (!direct) {
+                input.clear();
+                input.put(nv12, 0, size);
+            }
             encoder.queueInputBuffer(inputIndex, 0, size, ptsUs, 0);
             return true;
         } catch (Throwable t) {

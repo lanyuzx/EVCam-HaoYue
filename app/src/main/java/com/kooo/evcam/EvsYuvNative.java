@@ -1,5 +1,7 @@
 package com.kooo.evcam;
 
+import java.nio.ByteBuffer;
+
 /**
  * 原生 YUYV -> NV12 / I420 转换。
  *
@@ -42,6 +44,12 @@ public final class EvsYuvNative {
     public static native int yuyvToNv12(byte[] src, int srcSize, byte[] dst,
                                         int width, int height,
                                         boolean semiPlanar);
+
+    /** 直接写入 MediaCodec input ByteBuffer，省掉中间 NV12 数组和 put 拷贝。 */
+    public static native int yuyvToNv12Direct(byte[] src, int srcSize,
+                                              ByteBuffer dst,
+                                              int width, int height,
+                                              boolean semiPlanar);
 
     /**
      * YUYV 隔行隔列降采样为 ARGB int[]，供预览 Bitmap.setPixels 使用。
@@ -86,4 +94,9 @@ public final class EvsYuvNative {
     public static native int blendArgbToY(byte[] nv12, int width, int height,
                                           int[] argb, int ow, int oh,
                                           int x, int y);
+
+    /** 直接写 MediaCodec input ByteBuffer 的 Y 平面。 */
+    public static native int blendArgbToYDirect(ByteBuffer nv12, int width, int height,
+                                                int[] argb, int ow, int oh,
+                                                int x, int y);
 }
