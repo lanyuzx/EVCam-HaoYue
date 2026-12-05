@@ -51,11 +51,10 @@ public final class EvsHookShareController {
                 return;
             }
             try {
-                String socket = EvsCaptureStarter.runRootCommand(
-                        "grep -c '@" + SOCKET + "' /proc/net/unix 2>/dev/null || true",
-                        5000).trim();
-                String init = EvsCaptureStarter.runRootCommand(
-                        "getprop init.svc.evsrenderengine", 5000).trim();
+                String socket = EvsCaptureStarter.runRootCommand(context,
+                        "grep -c '@" + SOCKET + "' /proc/net/unix 2>/dev/null || true").trim();
+                String init = EvsCaptureStarter.runRootCommand(context,
+                        "getprop init.svc.evsrenderengine").trim();
                 if ((!socket.isEmpty() && !"0".equals(socket))
                         || "stopped".equals(init)) {
                     needsRestore = true;
@@ -80,10 +79,6 @@ public final class EvsHookShareController {
                 AppLog.w(TAG, "hook share unsupported in this build");
                 return false;
             }
-            if (!EvsCaptureStarter.isDirectRootAvailable()) {
-                AppLog.w(TAG, "hook share requires direct su");
-                return false;
-            }
             if (AvmForegroundMonitor.isAvmActive(context)) {
                 AppLog.w(TAG, "AVM active, defer hook takeover");
                 return false;
@@ -102,8 +97,8 @@ public final class EvsHookShareController {
                 File so = new File(dir, "libevs_hook.so");
                 EvsCaptureStarter.copyAssetTo(context, ASSET, so);
                 needsRestore = true;
-                String out = EvsCaptureStarter.runRootCommand(
-                        "sh " + writeStartScript(so), 35000);
+                String out = EvsCaptureStarter.runRootCommand(context,
+                        "sh " + writeStartScript(so));
                 if (!out.contains("HOOK_STARTED") || !isHealthyLocked()) {
                     AppLog.w(TAG, "hook start failed: " + out.trim());
                     restoreStockLocked();
@@ -137,13 +132,12 @@ public final class EvsHookShareController {
 
     private boolean isHealthyLocked() {
         try {
-            String engine = EvsCaptureStarter.runRootCommand(
-                    "pidof evsrenderengine 2>/dev/null || true", 5000).trim();
-            String app = EvsCaptureStarter.runRootCommand(
-                    "pidof evsapp 2>/dev/null || true", 5000).trim();
-            String socket = EvsCaptureStarter.runRootCommand(
-                    "grep -c '@" + SOCKET + "' /proc/net/unix 2>/dev/null || true",
-                    5000).trim();
+            String engine = EvsCaptureStarter.runRootCommand(context,
+                    "pidof evsrenderengine 2>/dev/null || true").trim();
+            String app = EvsCaptureStarter.runRootCommand(context,
+                    "pidof evsapp 2>/dev/null || true").trim();
+            String socket = EvsCaptureStarter.runRootCommand(context,
+                    "grep -c '@" + SOCKET + "' /proc/net/unix 2>/dev/null || true").trim();
             int engineCount = engine.isEmpty() ? 0 : engine.split("\\s+").length;
             int appCount = app.isEmpty() ? 0 : app.split("\\s+").length;
             return engineCount == 1 && appCount == 1 && !"0".equals(socket);
@@ -186,8 +180,8 @@ public final class EvsHookShareController {
 
     private void restoreStockLocked() {
         try {
-            String out = EvsCaptureStarter.runRootCommand(
-                    "sh " + writeStopScript(), 25000);
+            String out = EvsCaptureStarter.runRootCommand(context,
+                    "sh " + writeStopScript());
             AppLog.i(TAG, "stock restore: " + out.trim());
             needsRestore = false;
         } catch (Throwable t) {
