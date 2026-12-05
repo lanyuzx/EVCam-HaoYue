@@ -22,6 +22,8 @@ public class AppConfig {
     private static final String KEY_EVS_AUTO_RECORD_ON_BOOT = "evs_auto_record_on_boot";  // EVS 开机自动录制
     private static final String KEY_EVS_MODE_ENABLED = "evs_mode_enabled";  // 启用 EVS 四路模式（不再开 Camera2）
     private static final String KEY_EVS_HOOK_SHARE = "evs_hook_share_enabled";  // 实验：接管原厂渲染旁路取帧
+    private static final String KEY_EVS_GPU_ENCODER = "evs_gpu_encoder_enabled";  // 实验：前视 GPU 直送编码
+    private static final String KEY_EVS_HOOK_FOUR_PREVIEW = "evs_hook_four_lane_preview";  // 实验：360 期间四格预览
     private static final String KEY_SCREEN_OFF_RECORDING = "screen_off_recording";  // 息屏录制（锁车录制）
     private static final String KEY_KEEP_ALIVE_ENABLED = "keep_alive_enabled";  // 保活服务
     private static final String KEY_PREVENT_SLEEP_ENABLED = "prevent_sleep_enabled";  // 防止休眠（持续WakeLock）
@@ -655,6 +657,26 @@ public class AppConfig {
     public void setHookShareEnabled(boolean enabled) {
         prefs.edit().putBoolean(KEY_EVS_HOOK_SHARE, enabled).apply();
         AppLog.d(TAG, "原厂渲染旁路: " + (enabled ? "启用" : "禁用"));
+    }
+
+    /** 实验：前视一路改用 MediaCodec input Surface + EGL，默认关闭。 */
+    public boolean isGpuEncoderEnabled() {
+        return prefs.getBoolean(KEY_EVS_GPU_ENCODER, false);
+    }
+
+    public void setGpuEncoderEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_EVS_GPU_ENCODER, enabled).apply();
+        AppLog.d(TAG, "GPU 直送编码: " + (enabled ? "启用" : "禁用"));
+    }
+
+    /** 360 期间是否预览四格；默认只预览后/左/右，省 CPU。 */
+    public boolean isHookFourLanePreviewEnabled() {
+        return prefs.getBoolean(KEY_EVS_HOOK_FOUR_PREVIEW, false);
+    }
+
+    public void setHookFourLanePreviewEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_EVS_HOOK_FOUR_PREVIEW, enabled).apply();
+        AppLog.d(TAG, "360 四格预览: " + (enabled ? "启用" : "禁用"));
     }
 
     private static boolean detectVx11() {

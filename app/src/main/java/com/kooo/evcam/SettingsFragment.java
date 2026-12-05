@@ -91,6 +91,7 @@ public class SettingsFragment extends Fragment {
     // EVS 画质配置相关
     private Spinner evsQualitySpinner;
     private SwitchMaterial hookShareSwitch;
+    private SwitchMaterial hookFourPreviewSwitch;
     private static final String[] EVS_QUALITY_OPTIONS = {"标准（省空间）", "清晰（推荐）", "证据（最高）"};
     private boolean isInitializingEvsQuality = false;
     private int lastAppliedEvsQuality = -1;
@@ -1057,8 +1058,13 @@ public class SettingsFragment extends Fragment {
         hookShareSwitch = view.findViewById(R.id.switch_hook_share);
         if (layout == null || hookShareSwitch == null || appConfig == null) return;
 
+        View fourLayout = view.findViewById(R.id.layout_hook_four_preview);
+        hookFourPreviewSwitch = view.findViewById(R.id.switch_hook_four_preview);
         boolean supported = appConfig.isHookShareSupported() && appConfig.isEvsModeEnabled();
         layout.setVisibility(supported ? View.VISIBLE : View.GONE);
+        if (fourLayout != null) {
+            fourLayout.setVisibility(supported ? View.VISIBLE : View.GONE);
+        }
         if (!supported) return;
 
         hookShareSwitch.setChecked(appConfig.isHookShareEnabled());
@@ -1071,6 +1077,19 @@ public class SettingsFragment extends Fragment {
                         Toast.LENGTH_LONG).show();
             }
         });
+
+        if (hookFourPreviewSwitch != null) {
+            hookFourPreviewSwitch.setChecked(appConfig.isHookFourLanePreviewEnabled());
+            hookFourPreviewSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                appConfig.setHookFourLanePreviewEnabled(isChecked);
+                if (getContext() != null) {
+                    Toast.makeText(getContext(),
+                            isChecked ? "360 期间将预览四格"
+                                    : "360 期间只预览后/左/右",
+                            Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
     }
 
     /**

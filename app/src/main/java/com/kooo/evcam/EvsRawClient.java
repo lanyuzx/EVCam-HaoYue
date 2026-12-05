@@ -73,6 +73,7 @@ public class EvsRawClient {
 
     private final Listener listener;
     private final String socketName;
+    private final int previewMask;
     /** 只录制时关闭预览拷贝/转换，省 CPU 和 GC（后台 24 小时很关键）。 */
     private final boolean previewEnabled;
     private volatile RawListener rawListener;
@@ -118,14 +119,21 @@ public class EvsRawClient {
      * @param previewEnabled false 时只跑 RawListener(录制)，不拷贝/转换预览帧。
      */
     public EvsRawClient(Listener listener, boolean previewEnabled) {
-        this(listener, previewEnabled, DEFAULT_SOCKET_NAME);
+        this(listener, previewEnabled, DEFAULT_SOCKET_NAME, 0xF);
     }
 
     public EvsRawClient(Listener listener, boolean previewEnabled, String socketName) {
+        this(listener, previewEnabled, socketName, 0xF);
+    }
+
+    /** previewMask：bit0=后、bit1=右、bit2=左、bit3=前。 */
+    public EvsRawClient(Listener listener, boolean previewEnabled, String socketName,
+                        int previewMask) {
         this.listener = listener;
         this.previewEnabled = previewEnabled;
         this.socketName = socketName == null || socketName.isEmpty()
                 ? DEFAULT_SOCKET_NAME : socketName;
+        this.previewMask = previewMask & 0xF;
         for (int i = 0; i < 4; i++) frameLocks[i] = new Object();
     }
 
@@ -369,6 +377,7 @@ public class EvsRawClient {
             // 没有预览订阅者时，只录制，不转换。
             if (!previewEnabled) return;
             if (previewListener == null) return;
+            if ((previewMask & (1 << cameraId)) == 0) return;
 
             // 只在「该机位没有待转换帧」且到达预览节流间隔时才 retain。
             if (now - lastPreviewAt[cameraId] < PREVIEW_INTERVAL_MS) return;

@@ -112,6 +112,36 @@ final class TimeWatermark {
         }
     }
 
+    static final class Overlay {
+        final int[] pixels;
+        final int width;
+        final int height;
+        final int x;
+        final int y;
+        final long second;
+
+        Overlay(int[] pixels, int width, int height, int x, int y, long second) {
+            this.pixels = pixels;
+            this.width = width;
+            this.height = height;
+            this.x = x;
+            this.y = y;
+            this.second = second;
+        }
+    }
+
+    /** 给 GPU 编码器取当前秒的水印 ARGB 贴图。 */
+    synchronized Overlay overlay(int width, int height, long wallMs) {
+        if (width <= 0 || height <= 0) return null;
+        long second = wallMs / 1000L;
+        if (second != cachedSecond) {
+            render(width, height, wallMs);
+            cachedSecond = second;
+        }
+        if (pixels == null) return null;
+        return new Overlay(pixels, overlayW, overlayH, overlayX, overlayY, second);
+    }
+
     private void render(int width, int height, long wallMs) {
         float textSize = Math.max(12f, height * 0.045f);   // 1280x800 → 36px
         float margin = Math.max(8f, height * 0.02f);       // 800 → 16px

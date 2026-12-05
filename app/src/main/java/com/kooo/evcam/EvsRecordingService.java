@@ -540,15 +540,17 @@ public class EvsRecordingService extends Service {
         EvsHookShareController hs = hookShare;
         EvsRecordingManager m = manager;
         if (hs == null || !hs.isRunning() || m == null) return;
+        int previewMask = new AppConfig(this).isHookFourLanePreviewEnabled() ? 0xF : 0x7;
+        AppLog.i(TAG, "hook preview mask=0x" + Integer.toHexString(previewMask));
         EvsRawClient hc = new EvsRawClient(new EvsRawClient.Listener() {
             @Override public void onFrame(int cameraId, Bitmap bitmap) {
-                // hook 客户端只用于录制，预览转换已关闭。
+                // hook 客户端同时用于预览和录制。
             }
 
             @Override public void onConnectionChanged(boolean connected) {
                 AppLog.i(TAG, "hook evs connected=" + connected);
             }
-        }, true, EvsRawClient.HOOK_SOCKET_NAME);
+        }, true, EvsRawClient.HOOK_SOCKET_NAME, previewMask);
         hc.setPreviewListener(sPreviewListener);
         hc.start();
         hookClient = hc;

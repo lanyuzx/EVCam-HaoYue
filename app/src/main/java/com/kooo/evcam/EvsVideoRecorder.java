@@ -97,6 +97,9 @@ public class EvsVideoRecorder {
     private long lastStallRestartAt = 0;
     private long lastYuvMismatchLogAt = 0;
     private int colorFormat = COLOR_NV12;
+    /** PoC：只让前视一路走 GPU 直送，其他三路保持 CPU。失败自动回退。 */
+    private boolean gpuMode;
+    private GpuYuyvEncoder gpuEncoder;
     private volatile boolean running;
     /** 固定 PTS：把每个编码帧量化到 1/frameRate 的时间槽，消除输入抖动。 */
     private long lastPtsSlot = -1;
@@ -110,6 +113,8 @@ public class EvsVideoRecorder {
         hevc = isHevcSupported();
         mime = hevc ? MIME_HEVC : MIME_AVC;
         watermark = new TimeWatermark(position);
+        gpuMode = "front".equals(position)
+                && new AppConfig(this.context).isGpuEncoderEnabled();
         applyQualityConfig();
         nv12 = new byte[width * height * 3 / 2];
         AppLog.i(TAG, "codec=" + (hevc ? "HEVC" : "AVC") + " position=" + position);
@@ -264,16 +269,20 @@ public class EvsVideoRecorder {
                 }
                 throw t;
             }
-            colorFormat = chooseColorFormat(encoder.getCodecInfo(), width, height, mime);
-            if (colorFormat < 0) {
-                AppLog.e(TAG, "no supported YUV color format for " + mime);
-                encoder.release();
-                encoder = null;
-                if (hevc && !codecFallbackTried) {
-                    fallbackToAvc();
-                    openSegment(timestamp);
+            if (gpuMode) {
+                colorFormat = MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface;
+            } else {
+                colorFormat = chooseColorFormat(encoder.getCodecInfo(), width, height, mime);
+                if (colorFormat < 0) {
+                    AppLog.e(TAG, "no supported YUV color format for " + mime);
+                    encoder.release();
+                    encoder = null;
+                    if (hevc && !codecFallbackTried) {
+                        fallbackToAvc();
+                        openSegment(timestamp);
+                    }
+                    return;
                 }
-                return;
             }
 
             MediaFormat format = MediaFormat.createVideoFormat(mime, width, height);
@@ -303,7 +312,12 @@ public class EvsVideoRecorder {
             } catch (Throwable ignored) {
             }
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            android.view.Surface gpuSurface = gpuMode ? encoder.createInputSurface() : null;
             encoder.start();
+            if (gpuMode) {
+                gpuEncoder = new GpuYuyvEncoder(gpuSurface, width, height);
+                AppLog.i(TAG, "GPU encoder ready position=" + position);
+            }
 
             muxer = new MediaMuxer(currentFile.getAbsolutePath(),
                     MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
@@ -327,6 +341,12 @@ public class EvsVideoRecorder {
         } catch (Throwable t) {
             AppLog.e(TAG, "openSegment failed: " + t, t);
             closeSegment();
+            if (gpuMode) {
+                gpuMode = false;
+                AppLog.w(TAG, position + " GPU encoder init failed, fallback to CPU");
+                openSegment(timestamp);
+                return;
+            }
             if (hevc && !codecFallbackTried) {
                 AppLog.w(TAG, "HEVC segment failed, fallback AVC and retry");
                 fallbackToAvc();
@@ -384,6 +404,10 @@ public class EvsVideoRecorder {
             return;
         }
         lastStallRestartAt = now;
+        if (gpuMode) {
+            gpuMode = false;
+            AppLog.w(TAG, position + " GPU encoder stalled, fallback to CPU");
+        }
         AppLog.w(TAG, position + " encoder stalled for "
                 + STALL_FRAMES_TO_RESTART + " frames, restart segment");
         closeSegment();
@@ -447,6 +471,24 @@ public class EvsVideoRecorder {
 
         long ptsUs = (slot - firstPtsSlot)
                 * (1_000_000L / Math.max(1, frameRate));
+
+        if (gpuMode) {
+            GpuYuyvEncoder gpu = gpuEncoder;
+            if (gpu == null) return false;
+            TimeWatermark.Overlay overlay = null;
+            if (watermarkEnabled && watermark != null) {
+                long frameWallMs = segmentWallBaseMs
+                        + (frame.timestampNs - segmentMonoBaseNs) / 1_000_000L;
+                overlay = watermark.overlay(width, height, frameWallMs);
+            }
+            try {
+                gpu.render(frame.data, ptsUs, overlay);
+                return true;
+            } catch (Throwable t) {
+                AppLog.w(TAG, position + " GPU render failed: " + t.getMessage());
+                return false;
+            }
+        }
 
         int inputIndex;
         try {
@@ -564,11 +606,21 @@ public class EvsVideoRecorder {
     private void closeSegment() {
         try {
             if (encoder != null) {
-                // 不能再走 EOS 循环（ByteBuffer 输入没有 signalEndOfInputStream），
-                // 只把当前可取的输出 drain 掉，然后 stop 让 muxer 写 moov。
-                try {
-                    drainEncoder(false);
-                } catch (Throwable ignored) {
+                if (gpuMode) {
+                    try {
+                        encoder.signalEndOfInputStream();
+                        for (int i = 0; i < 20; i++) {
+                            drainEncoder(true);
+                            Thread.sleep(10);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                } else {
+                    // ByteBuffer 输入没有 signalEndOfInputStream，只 drain 当前输出。
+                    try {
+                        drainEncoder(false);
+                    } catch (Throwable ignored) {
+                    }
                 }
                 try {
                     encoder.stop();
@@ -579,6 +631,10 @@ public class EvsVideoRecorder {
         } catch (Throwable ignored) {
         } finally {
             encoder = null;
+            if (gpuEncoder != null) {
+                gpuEncoder.release();
+                gpuEncoder = null;
+            }
         }
 
         boolean finalized = false;
