@@ -8,9 +8,13 @@ import android.util.Log;
 
 import java.io.DataInputStream;
 import java.io.EOFException;
+import java.io.File;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.MappedByteBuffer;
+import java.nio.channels.FileChannel;
 
 /**
  * 原始四路 EVS 帧客户端（复用组件）。
@@ -48,6 +52,19 @@ public class EvsRawClient {
     private static final int HEADER_SIZE = 40;
     private static final int MAGIC = 0x45564331;
     private static final int MAX_FRAME_BYTES = 64 * 1024 * 1024;
+    private static final String SHM_PATH =
+            "/storage/emulated/0/Android/data/com.kooo.evcam/files/evcam_hook_shm";
+    private static final int SHM_MAGIC = 0x45565332;
+    private static final int FRAME_MAGIC_SHM = 0x45564332;
+    private static final int SHM_SLOT_COUNT = 4;
+    private static final int SHM_CONTROL_BYTES = 4096;
+    private static final int BANNER_W = 5120;
+    private static final int BANNER_H = 800;
+    private static final int CAM_W = 1280;
+    private static final int CAM_H = 800;
+    private static final int BANNER_BYTES = BANNER_W * BANNER_H * 2;
+    private static final int CAM_BYTES = CAM_W * CAM_H * 2;
+    private static final byte[] SHM_HELLO = {'E', 'V', 'S', '2'};
     /**
      * 预览限频：hook/daemon 录制优先，预览降到 5fps，降低四路转换和 UI 负载。
      */
@@ -91,6 +108,7 @@ public class EvsRawClient {
     private volatile boolean connected;
     private Thread thread;
     private volatile LocalSocket socket;
+    private volatile MappedByteBuffer shmMap;
 
     public EvsRawClient(Listener listener) {
         this(listener, true);
@@ -197,6 +215,18 @@ public class EvsRawClient {
                 setConnected(true);
                 AppLog.i(TAG, "connected to @" + socketName);
 
+                MappedByteBuffer mapped = openShm();
+                shmMap = mapped;
+                if (mapped != null) {
+                    try {
+                        local.getOutputStream().write(SHM_HELLO);
+                        local.getOutputStream().flush();
+                        AppLog.i(TAG, "shm hello sent");
+                    } catch (IOException e) {
+                        shmMap = null;
+                    }
+                }
+
                 DataInputStream dis = new DataInputStream(
                         local.getInputStream());
                 byte[] header = new byte[HEADER_SIZE];
@@ -205,7 +235,7 @@ public class EvsRawClient {
                     ByteBuffer hb = ByteBuffer.wrap(header)
                             .order(ByteOrder.LITTLE_ENDIAN);
                     int magic = hb.getInt();
-                    if (magic != MAGIC) {
+                    if (magic != MAGIC && magic != FRAME_MAGIC_SHM) {
                         throw new IOException("bad magic 0x"
                                 + Integer.toHexString(magic));
                     }
@@ -215,9 +245,17 @@ public class EvsRawClient {
                     int format = hb.getInt();
                     int stride = hb.getInt();
                     int size = hb.getInt();
-                    hb.getInt();       // flags
+                    int flags = hb.getInt();
                     long timestampNs = hb.getLong();
 
+                    if (magic == FRAME_MAGIC_SHM) {
+                        if (cameraId != -1 || size != BANNER_BYTES
+                                || flags < 0 || flags >= SHM_SLOT_COUNT) {
+                            throw new IOException("bad shm frame");
+                        }
+                        deliverShmBanner(flags, timestampNs);
+                        continue;
+                    }
                     if (cameraId < 0 || cameraId > 3) {
                         throw new IOException("bad camera id " + cameraId);
                     }
@@ -253,6 +291,7 @@ public class EvsRawClient {
             } catch (Throwable t) {
                 if (running) AppLog.w(TAG, "read loop: " + t);
             } finally {
+                shmMap = null;
                 closeSocket();
                 setConnected(false);
             }
@@ -263,6 +302,49 @@ public class EvsRawClient {
                     break;
                 }
             }
+        }
+    }
+
+    private MappedByteBuffer openShm() {
+        File file = new File(SHM_PATH);
+        if (!file.isFile()) return null;
+        long need = SHM_CONTROL_BYTES + (long) BANNER_BYTES * SHM_SLOT_COUNT;
+        try (RandomAccessFile raf = new RandomAccessFile(file, "r");
+             FileChannel channel = raf.getChannel()) {
+            if (channel.size() < need) return null;
+            MappedByteBuffer map = channel.map(FileChannel.MapMode.READ_ONLY, 0, need);
+            map.order(ByteOrder.LITTLE_ENDIAN);
+            if (map.getInt(0) != SHM_MAGIC || map.getInt(4) != 1
+                    || map.getInt(8) != SHM_SLOT_COUNT
+                    || map.getInt(12) != BANNER_BYTES) {
+                return null;
+            }
+            return map;
+        } catch (Throwable t) {
+            AppLog.w(TAG, "map hook shm failed: " + t.getMessage());
+            return null;
+        }
+    }
+
+    /** 从共享内存横幅切四路，避免 socket payload 拷贝。 */
+    private void deliverShmBanner(int slot, long timestampNs) {
+        MappedByteBuffer map = shmMap;
+        if (map == null) return;
+        int base = SHM_CONTROL_BYTES + slot * BANNER_BYTES;
+        for (int cam = 0; cam < 4; cam++) {
+            EvsFrame frame = framePool.obtain(CAM_BYTES);
+            if (frame == null) break;
+            for (int row = 0; row < CAM_H; row++) {
+                map.position(base + (row * BANNER_W + cam * CAM_W) * 2);
+                map.get(frame.data, row * CAM_W * 2, CAM_W * 2);
+            }
+            frame.size = CAM_BYTES;
+            frame.width = CAM_W;
+            frame.height = CAM_H;
+            frame.format = 0x56595559; // YUYV
+            frame.stride = CAM_W * 2;
+            frame.timestampNs = timestampNs;
+            handleFrame(cam, frame);
         }
     }
 

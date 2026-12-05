@@ -32,6 +32,7 @@
 
 #include <cstdarg>
 #include <cerrno>
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
@@ -135,6 +136,20 @@ static const uint32_t BANNER_H = 800;
 static const uint32_t CAM_W = 1280;
 static const uint32_t YUYV_FOURCC = 0x56595559;  // App 端 formatName=YUYV
 
+// 共享内存 PoC：hook 把横幅写入 mmap 文件，只通过 socket 发小 header。
+static const char* SHM_PATH =
+        "/storage/emulated/0/Android/data/com.kooo.evcam/files/evcam_hook_shm";
+static const uint32_t SHM_MAGIC = 0x45565332;       // "EVS2" control
+static const uint32_t FRAME_MAGIC_SHM = 0x45564332; // banner in shm
+static const uint32_t SHM_SLOT_COUNT = 4;
+static const size_t SHM_CONTROL_BYTES = 4096;
+
+static int g_shm_fd = -1;
+static uint8_t* g_shm_base = nullptr;
+static bool g_shm_ok = false;
+static std::atomic<bool> g_client_shm{false};
+static uint64_t g_shm_seq = 0;
+
 static int64_t now_ms() {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -163,6 +178,7 @@ static void close_client_locked() {
         close(g_client_fd);
         g_client_fd = -1;
     }
+    g_client_shm.store(false);
 }
 
 static bool send_all(int fd, const void* data, size_t len) {
@@ -188,6 +204,67 @@ static void enqueue(PendingFrame&& frame) {
         g_pending_valid = true;
     }
     g_queue_cv.notify_one();
+}
+
+static bool init_shm() {
+    const size_t banner_bytes = (size_t)BANNER_W * BANNER_H * 2;
+    const size_t total = SHM_CONTROL_BYTES + banner_bytes * SHM_SLOT_COUNT;
+    int fd = open(SHM_PATH, O_RDWR | O_CREAT | O_TRUNC, 0666);
+    if (fd < 0) {
+        LOGI("shm open failed path=%s errno=%d", SHM_PATH, errno);
+        return false;
+    }
+    if (ftruncate(fd, (off_t)total) != 0) {
+        LOGI("shm ftruncate failed errno=%d", errno);
+        close(fd);
+        return false;
+    }
+    void* p = mmap(nullptr, total, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (p == MAP_FAILED) {
+        LOGI("shm mmap failed errno=%d", errno);
+        close(fd);
+        return false;
+    }
+    uint8_t* c = static_cast<uint8_t*>(p);
+    uint32_t fields[8] = {
+        SHM_MAGIC, 1, SHM_SLOT_COUNT, (uint32_t)banner_bytes,
+        BANNER_W, BANNER_H, BANNER_W * 2, YUYV_FOURCC
+    };
+    memcpy(c, fields, sizeof(fields));
+    g_shm_fd = fd;
+    g_shm_base = c;
+    g_shm_ok = true;
+    LOGI("shm ready path=%s size=%zu", SHM_PATH, total);
+    flog("shm ready size=%zu", total);
+    return true;
+}
+
+static bool send_banner_shm(const uint8_t* p, size_t fdsize) {
+    const size_t banner_bytes = (size_t)BANNER_W * BANNER_H * 2;
+    if (!g_shm_ok || p == nullptr || fdsize < banner_bytes) return false;
+    std::lock_guard<std::mutex> lock(g_client_mutex);
+    if (g_client_fd < 0 || !g_client_shm.load()) return false;
+    uint32_t slot = (uint32_t)(g_shm_seq % SHM_SLOT_COUNT);
+    uint8_t* dst = g_shm_base + SHM_CONTROL_BYTES + (size_t)slot * banner_bytes;
+    memcpy(dst, p, banner_bytes);
+
+    WireHeader h;
+    memset(&h, 0, sizeof(h));
+    h.magic = FRAME_MAGIC_SHM;
+    h.camera_id = 0xFFFFFFFFu;
+    h.width = BANNER_W;
+    h.height = BANNER_H;
+    h.format = YUYV_FOURCC;
+    h.stride = BANNER_W * 2;
+    h.size = (uint32_t)banner_bytes;
+    h.flags = slot;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    h.timestamp_ns = (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+    bool ok = send_all(g_client_fd, &h, sizeof(h));
+    if (!ok) close_client_locked();
+    else g_shm_seq++;
+    return ok;
 }
 
 static void* queue_sender_thread(void*) {
@@ -248,12 +325,22 @@ static void* server_thread(void*) {
         tv.tv_usec = 0;
         setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
+        // PoC 握手：支持共享内存的客户端先发 "EVS2"；否则走旧 payload 协议。
+        char hello[4] = {0};
+        struct timeval rtv;
+        rtv.tv_sec = 0;
+        rtv.tv_usec = 500000;
+        setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &rtv, sizeof(rtv));
+        ssize_t hn = recv(client, hello, sizeof(hello), MSG_WAITALL);
+        bool use_shm = (hn == 4 && memcmp(hello, "EVS2", 4) == 0 && g_shm_ok);
+
         {
             std::lock_guard<std::mutex> lock(g_client_mutex);
             close_client_locked();
+            g_client_shm.store(use_shm);
             g_client_fd = client;
         }
-        LOGI("EVS client connected fd=%d", client);
+        LOGI("EVS client connected fd=%d shm=%d", client, use_shm ? 1 : 0);
     }
     return nullptr;
 }
@@ -507,7 +594,10 @@ static void* hook_hidl_assign(void* self, const void* other) {
                                 warned = true;
                             }
                         }
-                        send_banner_frames_stable(base, fdsize, fd);
+                        if (!(g_client_shm.load()
+                              && send_banner_shm((const uint8_t*)base, fdsize))) {
+                            send_banner_frames_stable(base, fdsize, fd);
+                        }
                         ds.flags = DMA_BUF_SYNC_READ | DMA_BUF_SYNC_END;
                         ioctl(fd, DMA_BUF_IOCTL_SYNC, &ds);
                     } else {
@@ -809,6 +899,7 @@ __attribute__((constructor)) static void init_hook() {
          g_socket_name, (long long)g_send_interval_ms, g_max_frames_per_camera);
     flog("config socket=%s interval=%lld max=%ld", g_socket_name,
          (long long)g_send_interval_ms, g_max_frames_per_camera);
+    init_shm();
 
     struct BaseCtx {
         uintptr_t base;
