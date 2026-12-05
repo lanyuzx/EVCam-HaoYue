@@ -23,7 +23,7 @@ public class AppConfig {
     private static final String KEY_EVS_MODE_ENABLED = "evs_mode_enabled";  // 启用 EVS 四路模式（不再开 Camera2）
     private static final String KEY_EVS_HOOK_SHARE = "evs_hook_share_enabled";  // 实验：接管原厂渲染旁路取帧
     private static final String KEY_EVS_GPU_ENCODER = "evs_gpu_encoder_enabled";  // 实验：前视 GPU 直送编码
-    private static final String KEY_EVS_HOOK_FOUR_PREVIEW = "evs_hook_four_lane_preview";  // 实验：360 期间四格预览
+    private static final String KEY_EVS_HOOK_PREVIEW_MASK = "evs_hook_preview_mask";  // 360 期间预览机位位图
     private static final String KEY_SCREEN_OFF_RECORDING = "screen_off_recording";  // 息屏录制（锁车录制）
     private static final String KEY_KEEP_ALIVE_ENABLED = "keep_alive_enabled";  // 保活服务
     private static final String KEY_PREVENT_SLEEP_ENABLED = "prevent_sleep_enabled";  // 防止休眠（持续WakeLock）
@@ -669,14 +669,17 @@ public class AppConfig {
         AppLog.d(TAG, "GPU 直送编码: " + (enabled ? "启用" : "禁用"));
     }
 
-    /** 360 期间是否预览四格；默认只预览后/左/右，省 CPU。 */
-    public boolean isHookFourLanePreviewEnabled() {
-        return prefs.getBoolean(KEY_EVS_HOOK_FOUR_PREVIEW, false);
+    /**
+     * 360 期间预览机位位图：bit0=后、bit1=右、bit2=左、bit3=前。
+     * 默认左+右（0x6）。
+     */
+    public int getHookPreviewMask() {
+        return prefs.getInt(KEY_EVS_HOOK_PREVIEW_MASK, 0x6) & 0xF;
     }
 
-    public void setHookFourLanePreviewEnabled(boolean enabled) {
-        prefs.edit().putBoolean(KEY_EVS_HOOK_FOUR_PREVIEW, enabled).apply();
-        AppLog.d(TAG, "360 四格预览: " + (enabled ? "启用" : "禁用"));
+    public void setHookPreviewMask(int mask) {
+        prefs.edit().putInt(KEY_EVS_HOOK_PREVIEW_MASK, mask & 0xF).apply();
+        AppLog.d(TAG, "360 预览机位 mask=0x" + Integer.toHexString(mask & 0xF));
     }
 
     private static boolean detectVx11() {

@@ -540,7 +540,7 @@ public class EvsRecordingService extends Service {
         EvsHookShareController hs = hookShare;
         EvsRecordingManager m = manager;
         if (hs == null || !hs.isRunning() || m == null) return;
-        int previewMask = new AppConfig(this).isHookFourLanePreviewEnabled() ? 0xF : 0x7;
+        int previewMask = new AppConfig(this).getHookPreviewMask();
         AppLog.i(TAG, "hook preview mask=0x" + Integer.toHexString(previewMask));
         EvsRawClient hc = new EvsRawClient(new EvsRawClient.Listener() {
             @Override public void onFrame(int cameraId, Bitmap bitmap) {
@@ -796,7 +796,7 @@ public class EvsRecordingService extends Service {
             if (avmActive) {
                 AppLog.w(TAG, "AVM active on destroy, keep hooked engine for 360");
             } else {
-                hs.stop();
+                new Thread(hs::stop, "EvsHookStop").start();
             }
         }
         releaseWakeLock();

@@ -14,6 +14,8 @@ import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
@@ -91,7 +93,10 @@ public class SettingsFragment extends Fragment {
     // EVS 画质配置相关
     private Spinner evsQualitySpinner;
     private SwitchMaterial hookShareSwitch;
-    private SwitchMaterial hookFourPreviewSwitch;
+    private CheckBox cbPreviewFront;
+    private CheckBox cbPreviewBack;
+    private CheckBox cbPreviewLeft;
+    private CheckBox cbPreviewRight;
     private static final String[] EVS_QUALITY_OPTIONS = {"标准（省空间）", "清晰（推荐）", "证据（最高）"};
     private boolean isInitializingEvsQuality = false;
     private int lastAppliedEvsQuality = -1;
@@ -1058,12 +1063,15 @@ public class SettingsFragment extends Fragment {
         hookShareSwitch = view.findViewById(R.id.switch_hook_share);
         if (layout == null || hookShareSwitch == null || appConfig == null) return;
 
-        View fourLayout = view.findViewById(R.id.layout_hook_four_preview);
-        hookFourPreviewSwitch = view.findViewById(R.id.switch_hook_four_preview);
+        View lanesLayout = view.findViewById(R.id.layout_hook_preview_lanes);
+        cbPreviewFront = view.findViewById(R.id.cb_preview_front);
+        cbPreviewBack = view.findViewById(R.id.cb_preview_back);
+        cbPreviewLeft = view.findViewById(R.id.cb_preview_left);
+        cbPreviewRight = view.findViewById(R.id.cb_preview_right);
         boolean supported = appConfig.isHookShareSupported() && appConfig.isEvsModeEnabled();
         layout.setVisibility(supported ? View.VISIBLE : View.GONE);
-        if (fourLayout != null) {
-            fourLayout.setVisibility(supported ? View.VISIBLE : View.GONE);
+        if (lanesLayout != null) {
+            lanesLayout.setVisibility(supported ? View.VISIBLE : View.GONE);
         }
         if (!supported) return;
 
@@ -1078,17 +1086,28 @@ public class SettingsFragment extends Fragment {
             }
         });
 
-        if (hookFourPreviewSwitch != null) {
-            hookFourPreviewSwitch.setChecked(appConfig.isHookFourLanePreviewEnabled());
-            hookFourPreviewSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                appConfig.setHookFourLanePreviewEnabled(isChecked);
+        if (cbPreviewFront != null && cbPreviewBack != null
+                && cbPreviewLeft != null && cbPreviewRight != null) {
+            int mask = appConfig.getHookPreviewMask();
+            cbPreviewFront.setChecked((mask & 0x8) != 0);
+            cbPreviewBack.setChecked((mask & 0x1) != 0);
+            cbPreviewLeft.setChecked((mask & 0x4) != 0);
+            cbPreviewRight.setChecked((mask & 0x2) != 0);
+            CompoundButton.OnCheckedChangeListener laneListener = (b, checked) -> {
+                int m = (cbPreviewFront.isChecked() ? 0x8 : 0)
+                        | (cbPreviewBack.isChecked() ? 0x1 : 0)
+                        | (cbPreviewLeft.isChecked() ? 0x4 : 0)
+                        | (cbPreviewRight.isChecked() ? 0x2 : 0);
+                appConfig.setHookPreviewMask(m);
                 if (getContext() != null) {
-                    Toast.makeText(getContext(),
-                            isChecked ? "360 期间将预览四格"
-                                    : "360 期间只预览后/左/右",
+                    Toast.makeText(getContext(), "预览机位已更新，下次进入 360 生效",
                             Toast.LENGTH_SHORT).show();
                 }
-            });
+            };
+            cbPreviewFront.setOnCheckedChangeListener(laneListener);
+            cbPreviewBack.setOnCheckedChangeListener(laneListener);
+            cbPreviewLeft.setOnCheckedChangeListener(laneListener);
+            cbPreviewRight.setOnCheckedChangeListener(laneListener);
         }
     }
 
