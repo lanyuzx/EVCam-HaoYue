@@ -123,8 +123,9 @@ static int g_dumped_frames[8] = {0};
 static const uint32_t FRAME_MAGIC = 0x45564331;
 static const uint32_t FLAG_MMAP_FAILED = 1;
 
-static const int64_t SEND_INTERVAL_MS = 200;
-static const int MAX_FRAMES_PER_CAMERA = 120;
+static int64_t g_send_interval_ms = 100;
+static long g_max_frames_per_camera = 0;  // 0 = unlimited
+static char g_socket_name[96] = "evcam_evs";
 static const size_t MAX_FRAME_BYTES = 32u * 1024u * 1024u;
 static const int DUMP_FRAMES_PER_CAMERA = 2;
 
@@ -222,7 +223,7 @@ static void* server_thread(void*) {
     struct sockaddr_un addr;
     memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
-    const char* name = "evcam_evs";
+    const char* name = g_socket_name;
     addr.sun_path[0] = '\0';
     memcpy(addr.sun_path + 1, name, strlen(name));
     socklen_t len = offsetof(struct sockaddr_un, sun_path) + 1 + strlen(name);
@@ -467,14 +468,16 @@ static void* hook_hidl_assign(void* self, const void* other) {
     }
 
     int camera = camera_index_for(self);
+    if (camera < 0 || camera > 3) camera = 0;
     int64_t now = now_ms();
     if (g_wrap_calls < 40 || (g_wrap_calls % 100 == 0)) {
         LOGI("assign cam=%d calls=%lld %ux%u fmt=%u usage=%u stride=%u",
              camera, (long long)g_wrap_calls, w, h, fmt, usage, stride);
     }
 
-    if (now - g_last_send_ms[camera] >= SEND_INTERVAL_MS &&
-        g_sent_frames[camera] < MAX_FRAMES_PER_CAMERA) {
+    if (now - g_last_send_ms[camera] >= g_send_interval_ms &&
+        (g_max_frames_per_camera <= 0 ||
+         g_sent_frames[camera] < g_max_frames_per_camera)) {
         g_last_send_ms[camera] = now;
         g_sent_frames[camera]++;
 
@@ -803,6 +806,26 @@ __attribute__((constructor)) static void init_hook() {
         return;
     }
     flog("init hook pid=%d", getpid());
+
+    const char* socket_env = getenv("EVCAM_HOOK_SOCKET");
+    if (socket_env != nullptr && socket_env[0] != '\0' &&
+        strlen(socket_env) < sizeof(g_socket_name)) {
+        snprintf(g_socket_name, sizeof(g_socket_name), "%s", socket_env);
+    }
+    const char* interval_env = getenv("EVCAM_HOOK_INTERVAL_MS");
+    if (interval_env != nullptr) {
+        long value = strtol(interval_env, nullptr, 10);
+        if (value >= 20 && value <= 1000) g_send_interval_ms = value;
+    }
+    const char* max_env = getenv("EVCAM_HOOK_MAX_FRAMES");
+    if (max_env != nullptr) {
+        long value = strtol(max_env, nullptr, 10);
+        if (value >= 0) g_max_frames_per_camera = value;
+    }
+    LOGI("hook config socket=@%s interval=%lldms max_frames=%ld",
+         g_socket_name, (long long)g_send_interval_ms, g_max_frames_per_camera);
+    flog("config socket=%s interval=%lld max=%ld", g_socket_name,
+         (long long)g_send_interval_ms, g_max_frames_per_camera);
 
     struct BaseCtx {
         uintptr_t base;
