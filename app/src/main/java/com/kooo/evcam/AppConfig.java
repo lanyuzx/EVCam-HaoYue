@@ -13,7 +13,7 @@ import com.kooo.evcam.config.RecordingConfig;
 public class AppConfig {
     private static final String TAG = "AppConfig";
     private static final String PREF_NAME = "app_config";
-    
+
     // 配置项键名
     private static final String KEY_FIRST_LAUNCH = "first_launch";  // 首次启动标记
     private static final String KEY_DEVICE_NICKNAME = "device_nickname";  // 设备识别名称（用于日志上传）
@@ -25,26 +25,26 @@ public class AppConfig {
     private static final String KEY_KEEP_ALIVE_ENABLED = "keep_alive_enabled";  // 保活服务
     private static final String KEY_PREVENT_SLEEP_ENABLED = "prevent_sleep_enabled";  // 防止休眠（持续WakeLock）
     private static final String KEY_RECORDING_MODE = "recording_mode";  // 录制模式
-    
+
     // 存储位置配置
     private static final String KEY_STORAGE_LOCATION = "storage_location";  // 存储位置
     private static final String KEY_CUSTOM_SD_CARD_PATH = "custom_sd_card_path";  // 手动设置的U盘路径
     private static final String KEY_LAST_DETECTED_SD_PATH = "last_detected_sd_path";  // 上次自动检测到的U盘路径（缓存）
-    
+
     // 存储位置常量
     public static final String STORAGE_INTERNAL = "internal";  // 内部存储（默认）
     public static final String STORAGE_EXTERNAL_SD = "external_sd";  // U盘
-    
+
     // U盘回退提示标志（每次冷启动后重置）
     private static boolean sdFallbackShownThisSession = false;
-    
+
     // 悬浮窗配置
     private static final String KEY_FLOATING_WINDOW_ENABLED = "floating_window_enabled";  // 悬浮窗开关
     private static final String KEY_FLOATING_WINDOW_SIZE = "floating_window_size";  // 悬浮窗大小
     private static final String KEY_FLOATING_WINDOW_ALPHA = "floating_window_alpha";  // 悬浮窗透明度
     private static final String KEY_FLOATING_WINDOW_X = "floating_window_x";  // 悬浮窗X位置
     private static final String KEY_FLOATING_WINDOW_Y = "floating_window_y";  // 悬浮窗Y位置
-    
+
     // 存储清理配置
     private static final String KEY_VIDEO_STORAGE_LIMIT_GB = "video_storage_limit_gb";  // 视频存储限制（GB）
     private static final String KEY_PHOTO_STORAGE_LIMIT_GB = "photo_storage_limit_gb";  // 图片存储限制（GB）
@@ -61,10 +61,6 @@ public class AppConfig {
     // v118：改为固定 5/10/15GB 三档，默认 10GB
     private static final String KEY_EVS_STORAGE_CAP_V5 = "evs_storage_cap_v5";
     private static final String KEY_EVS_QUALITY = "evs_quality";
-    /** 开机后是否自动打开过一次原厂 360（配合“先开原车 360 再开 EVCam”的流程）。 */
-    private static final String KEY_STOCK_AVM_PRIME = "stock_avm_prime_at";
-    private static final String KEY_STOCK_AVM_PRIME_BOOT = "stock_avm_prime_wall";
-    private static final String KEY_STOCK_AVM_PRIME_ENABLED = "stock_avm_prime_enabled";
 
     /** EVS 录像画质：省空间 */
     public static final int EVS_QUALITY_STANDARD = 0;
@@ -72,16 +68,16 @@ public class AppConfig {
     public static final int EVS_QUALITY_CLEAR = 1;
     /** EVS 录像画质：证据（最高） */
     public static final int EVS_QUALITY_EVIDENCE = 2;
-    
+
     // 分段录制配置
     private static final String KEY_SEGMENT_DURATION_MINUTES = "segment_duration_minutes";  // 分段时长（分钟）
-    
+
     // 录制状态显示配置
     private static final String KEY_RECORDING_STATS_ENABLED = "recording_stats_enabled";  // 录制状态显示开关
-    
+
     // 补盲功能全局开关
     private static final String KEY_BLIND_SPOT_GLOBAL_ENABLED = "blind_spot_global_enabled";  // 补盲功能总开关
-    
+
     // 超视模式配置
     private static final String KEY_SUPERVISION_MODE_ENABLED = "supervision_mode_enabled";  // 超视模式开关
     private static final String KEY_SUPERVISION_LEFT_WIDTH = "supervision_left_width";      // 左视悬浮窗宽度
@@ -92,10 +88,10 @@ public class AppConfig {
     private static final String KEY_SUPERVISION_RIGHT_HEIGHT = "supervision_right_height";  // 右视悬浮窗高度
     private static final String KEY_SUPERVISION_RIGHT_X = "supervision_right_x";            // 右视悬浮窗X位置
     private static final String KEY_SUPERVISION_RIGHT_Y = "supervision_right_y";            // 右视悬浮窗Y位置
-    
+
     // 长视模式配置（转向灯触发双画面模式）
     private static final String KEY_LONG_VIEW_MODE_ENABLED = "long_view_mode_enabled";  // 长视模式开关
-    
+
     // 补盲选项配置 (原副屏显示)
     private static final String KEY_SECONDARY_DISPLAY_ENABLED = "secondary_display_enabled";  // 副屏显示开关
     private static final String KEY_SECONDARY_DISPLAY_CAMERA = "secondary_display_camera";    // 副屏显示的摄像头位置
@@ -137,14 +133,14 @@ public class AppConfig {
     // 转向灯联动配置 (补盲选项新增)
     private static final String KEY_TURN_SIGNAL_LINKAGE_ENABLED = "turn_signal_linkage_enabled"; // 转向灯联动开关
     private static final String KEY_TURN_SIGNAL_TIMEOUT = "turn_signal_timeout";               // 转向灯熄灭后延迟消失时间 (秒)
-    
+
     // 车门联动配置
     private static final String KEY_DOOR_LINKAGE_ENABLED = "door_linkage_enabled";             // 车门联动开关
     private static final String KEY_DOOR_TIMEOUT = "door_timeout";                             // 车门关闭后延迟消失时间 (秒)
     private static final String KEY_DOOR_PRESET_SELECTION = "door_preset_selection";           // 车门联动车型选择 (l6l7/boyue_l)
     private static final String KEY_DOOR_REUSE_MAIN_FLOATING = "door_reuse_main_floating";     // 车门联动是否复用主屏悬浮窗
     private static final String KEY_DOOR_SECONDARY_DISPLAY_ENABLED = "door_secondary_display_enabled"; // 车门联动副屏显示开关
-    
+
     private static final String KEY_TURN_SIGNAL_REUSE_MAIN_FLOATING = "turn_signal_reuse_main_floating"; // 是否复用主屏悬浮窗
     private static final String KEY_TURN_SIGNAL_FLOATING_X = "turn_signal_floating_x";          // 独立补盲悬浮窗X
     private static final String KEY_TURN_SIGNAL_FLOATING_Y = "turn_signal_floating_y";          // 独立补盲悬浮窗Y
@@ -160,14 +156,14 @@ public class AppConfig {
     public static final String TRIGGER_MODE_LOGCAT = "logcat";            // Logcat 日志触发
     public static final String TRIGGER_MODE_VHAL_GRPC = "vhal_grpc";      // 车辆API 触发（银河E5/26款星舰7，默认）
     public static final String TRIGGER_MODE_CAR_SIGNAL_MANAGER = "car_signal_manager"; // CarSignalManager API 触发（银河L6/L7）
-    
+
     // 兼容性别名（保持向后兼容）
     public static final String TRIGGER_MODE_CAR_API = TRIGGER_MODE_VHAL_GRPC;
 
     // 全景影像避让配置
     private static final String KEY_AVM_AVOIDANCE_ENABLED = "avm_avoidance_enabled";  // 全景影像避让开关
     private static final String KEY_AVM_AVOIDANCE_ACTIVITY = "avm_avoidance_activity"; // 全景影像避让的Activity名
-    
+
     // 中转写入配置
     private static final String KEY_RELAY_WRITE_ENABLED = "relay_write_enabled";  // 中转写入开关（U盘存储时）
 
@@ -198,7 +194,7 @@ public class AppConfig {
     private static final String KEY_BLIND_SPOT_CORRECTION_ENABLED = "blind_spot_correction_enabled";
     private static final String KEY_BLIND_SPOT_CORRECTION_PREFIX = "blind_spot_correction_";
     private static final String KEY_BLIND_SPOT_DISCLAIMER_ACCEPTED = "blind_spot_disclaimer_accepted";
-    
+
     // 预览画面矫正配置
     private static final String KEY_PREVIEW_CORRECTION_ENABLED = "preview_correction_enabled";
     private static final String KEY_PREVIEW_CORRECTION_PREFIX = "preview_correction_";
@@ -212,19 +208,19 @@ public class AppConfig {
 
     // 视频编码器配置
     private static final String KEY_FORCE_H264_ENCODING = "force_h264_encoding";  // 强制使用 H.264 编码器（关闭默认使用 H.265/HEVC）
-    
+
     // 录制摄像头选择配置
     private static final String KEY_RECORDING_CAMERA_FRONT_ENABLED = "recording_camera_front_enabled";  // 前摄像头参与录制
     private static final String KEY_RECORDING_CAMERA_BACK_ENABLED = "recording_camera_back_enabled";    // 后摄像头参与录制
     private static final String KEY_RECORDING_CAMERA_LEFT_ENABLED = "recording_camera_left_enabled";    // 左摄像头参与录制
     private static final String KEY_RECORDING_CAMERA_RIGHT_ENABLED = "recording_camera_right_enabled";  // 右摄像头参与录制
-    
+
     // 摄像头画面显示配置（与录制开关分离）
     private static final String KEY_CAMERA_FRONT_VISIBLE = "camera_front_visible";  // 前摄像头画面显示
     private static final String KEY_CAMERA_BACK_VISIBLE = "camera_back_visible";    // 后摄像头画面显示
     private static final String KEY_CAMERA_LEFT_VISIBLE = "camera_left_visible";    // 左摄像头画面显示
     private static final String KEY_CAMERA_RIGHT_VISIBLE = "camera_right_visible";  // 右摄像头画面显示
-    
+
     // 亮度/降噪调节配置
     private static final String KEY_IMAGE_ADJUST_ENABLED = "image_adjust_enabled";  // 是否启用亮度/降噪调节
     private static final String KEY_EXPOSURE_COMPENSATION = "exposure_compensation";  // 曝光补偿值
@@ -234,7 +230,7 @@ public class AppConfig {
     private static final String KEY_NOISE_REDUCTION_MODE = "noise_reduction_mode";  // 降噪模式
     private static final String KEY_EFFECT_MODE = "effect_mode";  // 特效模式
     private static final String KEY_SCENE_MODE = "scene_mode";  // 场景模式
-    
+
     // 白平衡模式常量（对应 CameraMetadata.CONTROL_AWB_MODE_*）
     public static final int AWB_MODE_DEFAULT = -1;  // 默认（不设置）
     public static final int AWB_MODE_AUTO = 1;  // 自动
@@ -245,25 +241,25 @@ public class AppConfig {
     public static final int AWB_MODE_CLOUDY_DAYLIGHT = 6;  // 阴天
     public static final int AWB_MODE_TWILIGHT = 7;  // 黄昏
     public static final int AWB_MODE_SHADE = 8;  // 阴影
-    
+
     // 色调映射模式常量（对应 CameraMetadata.TONEMAP_MODE_*）
     public static final int TONEMAP_MODE_DEFAULT = -1;  // 默认（不设置）
     public static final int TONEMAP_MODE_CONTRAST_CURVE = 0;  // 对比度曲线
     public static final int TONEMAP_MODE_FAST = 1;  // 快速
     public static final int TONEMAP_MODE_HIGH_QUALITY = 2;  // 高质量
-    
+
     // 边缘增强模式常量（对应 CameraMetadata.EDGE_MODE_*）
     public static final int EDGE_MODE_DEFAULT = -1;  // 默认（不设置）
     public static final int EDGE_MODE_OFF = 0;  // 关闭
     public static final int EDGE_MODE_FAST = 1;  // 快速
     public static final int EDGE_MODE_HIGH_QUALITY = 2;  // 高质量
-    
+
     // 降噪模式常量（对应 CameraMetadata.NOISE_REDUCTION_MODE_*）
     public static final int NOISE_REDUCTION_DEFAULT = -1;  // 默认（不设置）
     public static final int NOISE_REDUCTION_OFF = 0;  // 关闭
     public static final int NOISE_REDUCTION_FAST = 1;  // 快速
     public static final int NOISE_REDUCTION_HIGH_QUALITY = 2;  // 高质量
-    
+
     // 特效模式常量（对应 CameraMetadata.CONTROL_EFFECT_MODE_*）
     public static final int EFFECT_MODE_DEFAULT = -1;  // 默认（不设置）
     public static final int EFFECT_MODE_OFF = 0;  // 关闭
@@ -272,12 +268,12 @@ public class AppConfig {
     public static final int EFFECT_MODE_SOLARIZE = 3;  // 曝光过度
     public static final int EFFECT_MODE_SEPIA = 4;  // 怀旧
     public static final int EFFECT_MODE_AQUA = 6;  // 水蓝
-    
+
     // 分段时长常量（分钟）
     public static final int SEGMENT_DURATION_1_MIN = 1;
     public static final int SEGMENT_DURATION_3_MIN = 3;
     public static final int SEGMENT_DURATION_5_MIN = 5;
-    
+
     // 悬浮窗大小常量
     public static final int FLOATING_SIZE_TINY = 32;        // 超小
     public static final int FLOATING_SIZE_EXTRA_SMALL = 40; // 特小
@@ -289,33 +285,33 @@ public class AppConfig {
     public static final int FLOATING_SIZE_GIANT = 128;      // 特特大
     public static final int FLOATING_SIZE_PLUS = 144;       // PLUS大
     public static final int FLOATING_SIZE_MAX = 160;        // MAX大
-    
+
     // 录制模式常量
     public static final String RECORDING_MODE_AUTO = "auto";  // 自动（根据车型决定）
     public static final String RECORDING_MODE_MEDIA_RECORDER = "media_recorder";  // MediaRecorder（硬件编码）
     public static final String RECORDING_MODE_CODEC = "codec";  // MediaCodec（软编码）
-    
+
     // 分辨率配置相关键名
     private static final String KEY_TARGET_RESOLUTION = "target_resolution";  // 目标分辨率
-    
+
     // 分辨率常量
     public static final String RESOLUTION_DEFAULT = "default";  // 默认（优先1280x800）
-    
+
     // 码率配置相关键名
     private static final String KEY_BITRATE_LEVEL = "bitrate_level";  // 码率等级
-    
+
     // 码率等级常量
     public static final String BITRATE_LOW = "low";        // 低码率（计算值的50%）
     public static final String BITRATE_MEDIUM = "medium";  // 中码率（计算值，默认）
     public static final String BITRATE_HIGH = "high";      // 高码率（计算值的150%）
-    
+
     // 帧率配置相关键名
     private static final String KEY_FRAMERATE_LEVEL = "framerate_level";  // 帧率等级
-    
+
     // 帧率等级常量
     public static final String FRAMERATE_STANDARD = "standard";  // 标准帧率（默认）
     public static final String FRAMERATE_LOW = "low";            // 低帧率（标准值的一半）
-    
+
     // 车型配置相关键名
     private static final String KEY_CAR_MODEL = "car_model";  // 车型（galaxy_e5 / custom）
     private static final String KEY_CAMERA_COUNT = "camera_count";  // 摄像头数量（4/2/1）
@@ -336,10 +332,10 @@ public class AppConfig {
     private static final String KEY_CAMERA_BACK_MIRROR = "camera_back_mirror";  // 后摄像头镜像
     private static final String KEY_CAMERA_LEFT_MIRROR = "camera_left_mirror";  // 左摄像头镜像
     private static final String KEY_CAMERA_RIGHT_MIRROR = "camera_right_mirror";  // 右摄像头镜像
-    
+
     // 摄像头裁剪配置（每个方向的裁剪像素值）
     private static final String KEY_CAMERA_CROP_PREFIX = "camera_crop_";  // 裁剪配置前缀
-    
+
     // 自定义车型自由操控配置
     private static final String KEY_CUSTOM_FREE_CONTROL_ENABLED = "custom_free_control_enabled";  // 自由操控开关
     private static final String KEY_CUSTOM_BUTTON_STYLE = "custom_button_style";  // 按钮样式（standard/multi）
@@ -381,19 +377,19 @@ public class AppConfig {
     private static final String KEY_NORMAL_RIGHT_X = "normal_right_x";
     private static final String KEY_NORMAL_RIGHT_Y = "normal_right_y";
     private static final String KEY_NORMAL_RIGHT_ROTATION = "normal_right_rotation";
-    
+
     // 按钮样式常量
     public static final String BUTTON_STYLE_STANDARD = "standard";  // 标准按钮（E5风格）
     public static final String BUTTON_STYLE_MULTI = "multi";        // 多按钮（L7-多按钮风格）
-    
+
     // 按钮方向常量
     public static final String BUTTON_ORIENTATION_HORIZONTAL = "horizontal";  // 横版
     public static final String BUTTON_ORIENTATION_VERTICAL = "vertical";      // 竖版
-    
+
     // 版本更新配置
     private static final String KEY_UPDATE_SERVER_URL = "update_server_url";  // 更新服务器地址
     private static final String DEFAULT_UPDATE_SERVER_URL = "https://evcam.suyunkai.top:9568/update/";  // 默认更新服务器
-    
+
     // 车型常量
     public static final String CAR_MODEL_GALAXY_E5 = "galaxy_e5";  // 银河E5（历史兼容）
     public static final String CAR_MODEL_GALAXY_A7 = "galaxy_a7";  // 银河A7（历史兼容）
@@ -406,13 +402,14 @@ public class AppConfig {
     public static final String CAR_MODEL_MULTIVIEW = "multiview";  // 多视角布局（历史兼容）
     /** 当前唯一支持的车型：24/25 款吉利豪越 L（ECARX VX11_A3，EVS 四路） */
     public static final String CAR_MODEL_HAOYUE_L = "haoyue_l_evs";
-    
+
     private final SharedPreferences prefs;
     private final Context context;
 
     public AppConfig(Context context) {
         this.context = context.getApplicationContext();
         this.prefs = this.context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+        StorageHelper.initAppContext(this.context);
         migrateEvsLoopDefaults();
         migrateEvsQualityDefaults();
     }
@@ -512,35 +509,8 @@ public class AppConfig {
         return prefs.getInt(KEY_EVS_QUALITY, EVS_QUALITY_CLEAR);
     }
 
-    /** 开机后是否自动打开一次原车 360（配合“先开原车 360 再开 EVCam”的流程）。 */
-    public boolean isStockAvmPrimeEnabled() {
-        return prefs.getBoolean(KEY_STOCK_AVM_PRIME_ENABLED, true);
-    }
-
-    public void setStockAvmPrimeEnabled(boolean enabled) {
-        prefs.edit().putBoolean(KEY_STOCK_AVM_PRIME_ENABLED, enabled).apply();
-    }
-
-    /** 本次开机是否已经自动“先打开一次原车 360”，0 表示还没做。 */
-    public long getStockAvmPrimeDoneUptime() {
-        long doneBoot = prefs.getLong(KEY_STOCK_AVM_PRIME_BOOT, 0L);
-        long doneAt = prefs.getLong(KEY_STOCK_AVM_PRIME, 0L);
-        if (doneBoot == 0 || doneAt == 0) return 0;
-        // 换了一次开机就允许再做一次（uptime 从开机重新计算）。
-        long bootNow = android.os.SystemClock.elapsedRealtime();
-        if (bootNow < doneAt) return 0;
-        return doneAt;
-    }
-
-    public void setStockAvmPrimeDoneUptime(long value) {
-        prefs.edit()
-                .putLong(KEY_STOCK_AVM_PRIME, value)
-                .putLong(KEY_STOCK_AVM_PRIME_BOOT, System.currentTimeMillis())
-                .apply();
-    }
-    
     // ==================== 首次启动相关方法 ====================
-    
+
     /**
      * 检查是否为首次启动
      * @return true 表示首次启动（新安装后第一次打开）
@@ -548,7 +518,7 @@ public class AppConfig {
     public boolean isFirstLaunch() {
         return prefs.getBoolean(KEY_FIRST_LAUNCH, true);
     }
-    
+
     /**
      * 标记首次启动已完成
      */
@@ -556,9 +526,9 @@ public class AppConfig {
         prefs.edit().putBoolean(KEY_FIRST_LAUNCH, false).apply();
         AppLog.d(TAG, "首次启动标记已设置为完成");
     }
-    
+
     // ==================== 设备识别名称相关方法 ====================
-    
+
     /**
      * 获取设备识别名称（用于日志上传）
      * @return 设备名称，如果未设置返回 null
@@ -566,7 +536,7 @@ public class AppConfig {
     public String getDeviceNickname() {
         return prefs.getString(KEY_DEVICE_NICKNAME, null);
     }
-    
+
     /**
      * 设置设备识别名称
      * @param nickname 设备名称
@@ -575,7 +545,7 @@ public class AppConfig {
         prefs.edit().putString(KEY_DEVICE_NICKNAME, nickname).apply();
         AppLog.d(TAG, "设备识别名称已设置: " + nickname);
     }
-    
+
     /**
      * 检查是否已设置设备识别名称
      * @return true 表示已设置
@@ -584,9 +554,9 @@ public class AppConfig {
         String nickname = getDeviceNickname();
         return nickname != null && !nickname.trim().isEmpty();
     }
-    
+
     // ==================== 开机自启动相关方法 ====================
-    
+
     /**
      * 设置开机自启动
      * @param enabled true 表示启用开机自启动
@@ -595,7 +565,7 @@ public class AppConfig {
         prefs.edit().putBoolean(KEY_AUTO_START_ON_BOOT, enabled).apply();
         AppLog.d(TAG, "开机自启动设置: " + (enabled ? "启用" : "禁用"));
     }
-    
+
     /**
      * 获取开机自启动设置
      * @return true 表示启用开机自启动
@@ -604,7 +574,7 @@ public class AppConfig {
         // 默认启用开机自启动（车机系统场景）
         return prefs.getBoolean(KEY_AUTO_START_ON_BOOT, true);
     }
-    
+
     /**
      * 设置启动自动录制
      * @param enabled true 表示启用启动自动录制
@@ -613,7 +583,7 @@ public class AppConfig {
         prefs.edit().putBoolean(KEY_AUTO_START_RECORDING, enabled).apply();
         AppLog.d(TAG, "启动自动录制设置: " + (enabled ? "启用" : "禁用"));
     }
-    
+
     /**
      * 获取启动自动录制设置
      * @return true 表示启用启动自动录制
@@ -673,7 +643,7 @@ public class AppConfig {
     public String getEvsSocketName() {
         return isAvmHookDevice() ? "evcam_avm" : "evcam_evs";
     }
-    
+
     /**
      * 设置息屏录制（锁车录制）
      * @param enabled true 表示息屏时继续录制
@@ -682,7 +652,7 @@ public class AppConfig {
         prefs.edit().putBoolean(KEY_SCREEN_OFF_RECORDING, enabled).apply();
         AppLog.d(TAG, "息屏录制设置: " + (enabled ? "启用" : "禁用"));
     }
-    
+
     /**
      * 获取息屏录制设置
      * @return true 表示息屏时继续录制
@@ -691,7 +661,7 @@ public class AppConfig {
         // 默认禁用息屏录制
         return prefs.getBoolean(KEY_SCREEN_OFF_RECORDING, false);
     }
-    
+
     /**
      * 设置保活服务
      * @param enabled true 表示启用保活服务
@@ -700,7 +670,7 @@ public class AppConfig {
         prefs.edit().putBoolean(KEY_KEEP_ALIVE_ENABLED, enabled).apply();
         AppLog.d(TAG, "保活服务设置: " + (enabled ? "启用" : "禁用"));
     }
-    
+
     /**
      * 获取保活服务设置
      * @return true 表示启用保活服务
@@ -709,7 +679,7 @@ public class AppConfig {
         // 默认启用保活服务
         return prefs.getBoolean(KEY_KEEP_ALIVE_ENABLED, true);
     }
-    
+
     /**
      * 设置防止休眠（持续WakeLock）
      * @param enabled true 表示启用防止休眠
@@ -718,7 +688,7 @@ public class AppConfig {
         prefs.edit().putBoolean(KEY_PREVENT_SLEEP_ENABLED, enabled).apply();
         AppLog.d(TAG, "防止休眠设置: " + (enabled ? "启用" : "禁用"));
     }
-    
+
     /**
      * 获取防止休眠设置
      * @return true 表示启用防止休眠
@@ -730,7 +700,7 @@ public class AppConfig {
         //       3. 远程控制需要后台运行
         return prefs.getBoolean(KEY_PREVENT_SLEEP_ENABLED, true);
     }
-    
+
     /**
      * 设置录制模式
      * @param mode 录制模式（auto/media_recorder/codec）
@@ -739,7 +709,7 @@ public class AppConfig {
         prefs.edit().putString(KEY_RECORDING_MODE, mode).apply();
         AppLog.d(TAG, "录制模式设置: " + mode);
     }
-    
+
     /**
      * 获取录制模式
      * @return 录制模式，默认为自动
@@ -747,7 +717,7 @@ public class AppConfig {
     public String getRecordingMode() {
         return prefs.getString(KEY_RECORDING_MODE, RECORDING_MODE_AUTO);
     }
-    
+
     /**
      * 判断是否应该使用 Codec 录制模式
      * @return true 表示应该使用 CodecVideoRecorder
@@ -765,7 +735,7 @@ public class AppConfig {
             return true;
         }
     }
-    
+
     /**
      * 重置所有配置为默认值
      */
@@ -773,9 +743,9 @@ public class AppConfig {
         prefs.edit().clear().apply();
         AppLog.d(TAG, "配置已重置为默认值");
     }
-    
+
     // ==================== 分辨率配置相关方法 ====================
-    
+
     /**
      * 设置目标分辨率
      * @param resolution 分辨率字符串（如 "1280x720"）或 "default"
@@ -784,7 +754,7 @@ public class AppConfig {
         prefs.edit().putString(KEY_TARGET_RESOLUTION, resolution).apply();
         AppLog.d(TAG, "目标分辨率设置: " + resolution);
     }
-    
+
     /**
      * 获取目标分辨率
      * @return 分辨率字符串，默认为 "default"
@@ -792,14 +762,14 @@ public class AppConfig {
     public String getTargetResolution() {
         return prefs.getString(KEY_TARGET_RESOLUTION, RESOLUTION_DEFAULT);
     }
-    
+
     /**
      * 是否使用默认分辨率
      */
     public boolean isDefaultResolution() {
         return RESOLUTION_DEFAULT.equals(getTargetResolution());
     }
-    
+
     /**
      * 解析分辨率字符串为宽高数组
      * @param resolution 分辨率字符串（如 "1280x720"）
@@ -821,9 +791,9 @@ public class AppConfig {
         }
         return null;
     }
-    
+
     // ==================== 码率配置相关方法 ====================
-    
+
     /**
      * 设置码率等级
      * @param level 码率等级（low/medium/high）
@@ -832,7 +802,7 @@ public class AppConfig {
         prefs.edit().putString(KEY_BITRATE_LEVEL, level).apply();
         AppLog.d(TAG, "码率等级设置: " + level);
     }
-    
+
     /**
      * 获取码率等级
      * @return 码率等级，默认为 medium
@@ -840,7 +810,7 @@ public class AppConfig {
     public String getBitrateLevel() {
         return prefs.getString(KEY_BITRATE_LEVEL, BITRATE_MEDIUM);
     }
-    
+
     /**
      * 根据分辨率和帧率计算码率（bps）
      * 公式：像素数 × 帧率 × 0.1
@@ -854,7 +824,7 @@ public class AppConfig {
         long bitrate = (long) width * height * frameRate / 10;
         return (int) bitrate;
     }
-    
+
     /**
      * 根据当前配置获取实际应用的码率（bps）
      * @param width 宽度
@@ -865,7 +835,7 @@ public class AppConfig {
     public int getActualBitrate(int width, int height, int frameRate) {
         int baseBitrate = calculateBitrate(width, height, frameRate);
         String level = getBitrateLevel();
-        
+
         switch (level) {
             case BITRATE_LOW:
                 // 50%，取整到 0.5Mbps
@@ -879,7 +849,7 @@ public class AppConfig {
                 return roundToHalfMbps(baseBitrate);
         }
     }
-    
+
     /**
      * 将码率四舍五入到最接近的 0.5Mbps
      * @param bitrate 原始码率（bps）
@@ -892,7 +862,7 @@ public class AppConfig {
         // 最小 0.5Mbps，最大 20Mbps
         return Math.max(halfMbps, Math.min(rounded, 20000000));
     }
-    
+
     /**
      * 获取码率等级的显示名称
      */
@@ -907,7 +877,7 @@ public class AppConfig {
                 return "标准";
         }
     }
-    
+
     /**
      * 格式化码率为可读字符串
      * @param bitrate 码率（bps）
@@ -921,7 +891,7 @@ public class AppConfig {
             return String.format(java.util.Locale.getDefault(), "%d Kbps", bitrate / 1000);
         }
     }
-    
+
     /**
      * 根据硬件最大帧率计算标准帧率（接近30fps的成倍降低值）
      * @param hardwareMaxFps 硬件支持的最大帧率
@@ -931,12 +901,12 @@ public class AppConfig {
         if (hardwareMaxFps <= 0) {
             return 30;  // 默认30fps
         }
-        
+
         // 如果硬件帧率本身就是30或接近30，直接使用
         if (hardwareMaxFps >= 25 && hardwareMaxFps <= 35) {
             return hardwareMaxFps;
         }
-        
+
         // 如果超过30，降到30或以下的整数倍
         if (hardwareMaxFps > 35) {
             // 60fps -> 30fps, 120fps -> 30fps
@@ -945,13 +915,13 @@ public class AppConfig {
             // 确保结果在合理范围内
             return Math.max(15, Math.min(result, 30));
         }
-        
+
         // 如果低于25，直接使用硬件帧率
         return hardwareMaxFps;
     }
-    
+
     // ==================== 帧率配置相关方法 ====================
-    
+
     /**
      * 设置帧率等级
      * @param level 帧率等级（standard/low）
@@ -960,7 +930,7 @@ public class AppConfig {
         prefs.edit().putString(KEY_FRAMERATE_LEVEL, level).apply();
         AppLog.d(TAG, "帧率等级设置: " + level);
     }
-    
+
     /**
      * 获取帧率等级
      * @return 帧率等级，默认为 standard
@@ -968,7 +938,7 @@ public class AppConfig {
     public String getFramerateLevel() {
         return prefs.getString(KEY_FRAMERATE_LEVEL, FRAMERATE_STANDARD);
     }
-    
+
     /**
      * 根据配置的帧率等级获取实际帧率
      * @param hardwareMaxFps 硬件支持的最大帧率
@@ -977,16 +947,16 @@ public class AppConfig {
     public int getActualFrameRate(int hardwareMaxFps) {
         int standardFps = getStandardFrameRate(hardwareMaxFps);
         String level = getFramerateLevel();
-        
+
         if (FRAMERATE_LOW.equals(level)) {
             // 低帧率：标准值除以2，最低10fps
             return Math.max(10, standardFps / 2);
         }
-        
+
         // 标准帧率
         return standardFps;
     }
-    
+
     /**
      * 获取帧率等级的显示名称
      */
@@ -996,9 +966,9 @@ public class AppConfig {
         }
         return "标准";
     }
-    
+
     // ==================== 车型配置相关方法 ====================
-    
+
     /**
      * 设置车型（仅保留历史兼容，运行时固定为豪越 L）。
      */
@@ -1014,28 +984,28 @@ public class AppConfig {
     public String getCarModel() {
         return CAR_MODEL_HAOYUE_L;
     }
-    
+
     /**
      * 是否为自定义车型
      */
     public boolean isCustomCarModel() {
         return CAR_MODEL_CUSTOM.equals(getCarModel());
     }
-    
+
     /**
      * 是否为多视角布局
      */
     public boolean isMultiviewCarModel() {
         return CAR_MODEL_MULTIVIEW.equals(getCarModel());
     }
-    
+
     /**
      * 是否需要自定义布局管理器（自定义车型和多视角都需要）
      */
     public boolean needsCustomLayoutManager() {
         return isCustomCarModel() || isMultiviewCarModel();
     }
-    
+
     /**
      * 设置摄像头数量
      * @param count 摄像头数量（4/2/1）
@@ -1044,7 +1014,7 @@ public class AppConfig {
         prefs.edit().putInt(KEY_CAMERA_COUNT, count).apply();
         AppLog.d(TAG, "摄像头数量设置: " + count);
     }
-    
+
     /**
      * 获取摄像头数量
      * 对于预设车型返回固定数量，对于自定义车型返回用户设置的数量
@@ -1072,7 +1042,7 @@ public class AppConfig {
                 return prefs.getInt(KEY_CAMERA_COUNT, 4);
         }
     }
-    
+
     /**
      * 获取用户设置的摄像头数量（仅用于自定义车型）
      * @return 用户设置的摄像头数量，默认为4
@@ -1080,7 +1050,7 @@ public class AppConfig {
     public int getCustomCameraCount() {
         return prefs.getInt(KEY_CAMERA_COUNT, 4);
     }
-    
+
     /**
      * 设置屏幕方向（仅4摄像头时有效）
      * @param orientation 屏幕方向（landscape/portrait）
@@ -1089,7 +1059,7 @@ public class AppConfig {
         prefs.edit().putString(KEY_SCREEN_ORIENTATION, orientation).apply();
         AppLog.d(TAG, "屏幕方向设置: " + orientation);
     }
-    
+
     /**
      * 获取屏幕方向（仅4摄像头时有效）
      * @return 屏幕方向，默认为横屏
@@ -1097,7 +1067,7 @@ public class AppConfig {
     public String getScreenOrientation() {
         return prefs.getString(KEY_SCREEN_ORIENTATION, "landscape");
     }
-    
+
     /**
      * 设置摄像头编号
      * @param position 位置（front/back/left/right）
@@ -1125,7 +1095,7 @@ public class AppConfig {
         prefs.edit().putString(key, cameraId).apply();
         AppLog.d(TAG, "摄像头编号设置: " + position + " = " + cameraId);
     }
-    
+
     /**
      * 获取摄像头编号
      * @param position 位置（front/back/left/right）
@@ -1156,7 +1126,7 @@ public class AppConfig {
         }
         return prefs.getString(key, defaultValue);
     }
-    
+
     /**
      * 设置摄像头名称
      * @param position 位置（front/back/left/right）
@@ -1184,7 +1154,7 @@ public class AppConfig {
         prefs.edit().putString(key, name).apply();
         AppLog.d(TAG, "摄像头名称设置: " + position + " = " + name);
     }
-    
+
     /**
      * 获取摄像头名称
      * 对于预设车型返回默认名称，对于自定义车型返回用户设置的名称
@@ -1196,7 +1166,7 @@ public class AppConfig {
         if (!isCustomCarModel()) {
             return getDefaultCameraName(position);
         }
-        
+
         // 自定义车型返回用户设置的名称
         String key;
         String defaultValue = getDefaultCameraName(position);
@@ -1218,7 +1188,7 @@ public class AppConfig {
         }
         return prefs.getString(key, defaultValue);
     }
-    
+
     /**
      * 获取预设车型的默认摄像头名称
      * 新增预设车型时，如果名称不同于默认值，在此添加
@@ -1226,16 +1196,16 @@ public class AppConfig {
      * @return 默认名称
      */
     public String getDefaultCameraName(String position) {
-        // 默认名称（适用于大多数预设车型）
+        // 默认名称（适用于大多数预设车型）：与预览画面位置一致，显示“前视/后视/左视/右视”。
         switch (position) {
             case "front":
-                return "前";
+                return "前视";
             case "back":
-                return "后";
+                return "后视";
             case "left":
-                return "左";
+                return "左视";
             case "right":
-                return "右";
+                return "右视";
             default:
                 return "未知";
         }
@@ -1299,7 +1269,7 @@ public class AppConfig {
         }
         return prefs.getInt(key, 0);
     }
-    
+
     /**
      * 设置摄像头镜像
      * @param position 摄像头位置（front/back/left/right）
@@ -1393,7 +1363,7 @@ public class AppConfig {
     public String[][] getAllCameraConfig() {
         int count = getCameraCount();
         String[][] config;
-        
+
         if (count == 4) {
             config = new String[][] {
                 {"front", getCameraId("front"), getCameraName("front")},
@@ -1411,12 +1381,12 @@ public class AppConfig {
                 {"front", getCameraId("front"), getCameraName("front")}
             };
         }
-        
+
         return config;
     }
-    
+
     // ==================== 存储位置配置相关方法 ====================
-    
+
     /**
      * 设置存储位置
      * @param location 存储位置（internal 或 external_sd）
@@ -1425,7 +1395,7 @@ public class AppConfig {
         prefs.edit().putString(KEY_STORAGE_LOCATION, location).apply();
         AppLog.d(TAG, "存储位置设置: " + location);
     }
-    
+
     /**
      * 获取存储位置
      * @return 存储位置，默认为内部存储
@@ -1433,7 +1403,7 @@ public class AppConfig {
     public String getStorageLocation() {
         return prefs.getString(KEY_STORAGE_LOCATION, STORAGE_INTERNAL);
     }
-    
+
     /**
      * 是否使用U盘存储
      * @return true 表示使用U盘
@@ -1441,7 +1411,7 @@ public class AppConfig {
     public boolean isUsingExternalSdCard() {
         return STORAGE_EXTERNAL_SD.equals(getStorageLocation());
     }
-    
+
     /**
      * 设置自定义U盘路径
      * @param path U盘路径，设为null或空字符串表示使用自动检测
@@ -1455,7 +1425,7 @@ public class AppConfig {
             AppLog.d(TAG, "设置自定义U盘路径: " + path.trim());
         }
     }
-    
+
     /**
      * 获取自定义U盘路径
      * @return 自定义路径，如果未设置返回null
@@ -1467,14 +1437,14 @@ public class AppConfig {
         }
         return path;
     }
-    
+
     /**
      * 是否使用自定义U盘路径
      */
     public boolean hasCustomSdCardPath() {
         return getCustomSdCardPath() != null;
     }
-    
+
     /**
      * 设置上次自动检测到的U盘路径（缓存）
      * @param path U盘路径
@@ -1487,7 +1457,7 @@ public class AppConfig {
             AppLog.d(TAG, "缓存U盘路径: " + path.trim());
         }
     }
-    
+
     /**
      * 获取上次自动检测到的U盘路径（缓存）
      * @return 缓存的路径，如果未设置返回null
@@ -1495,28 +1465,28 @@ public class AppConfig {
     public String getLastDetectedSdPath() {
         return prefs.getString(KEY_LAST_DETECTED_SD_PATH, null);
     }
-    
+
     /**
      * 检查本次启动是否已显示过U盘回退提示
      */
     public static boolean isSdFallbackShownThisSession() {
         return sdFallbackShownThisSession;
     }
-    
+
     /**
      * 标记本次启动已显示过U盘回退提示
      */
     public static void setSdFallbackShownThisSession(boolean shown) {
         sdFallbackShownThisSession = shown;
     }
-    
+
     /**
      * 重置U盘回退提示标志（应用启动时调用）
      */
     public static void resetSdFallbackFlag() {
         sdFallbackShownThisSession = false;
     }
-    
+
     /**
      * 检查当前是否应该使用中转写入
      * 当选择U盘存储且启用了中转写入时，使用中转写入以避免U盘慢速写入导致录制卡顿
@@ -1530,7 +1500,7 @@ public class AppConfig {
         // 检查用户是否启用了中转写入（默认启用）
         return prefs.getBoolean(KEY_RELAY_WRITE_ENABLED, true);
     }
-    
+
     /**
      * 设置中转写入开关
      * @param enabled true 表示启用中转写入
@@ -1539,7 +1509,7 @@ public class AppConfig {
         prefs.edit().putBoolean(KEY_RELAY_WRITE_ENABLED, enabled).apply();
         AppLog.d(TAG, "中转写入设置: " + (enabled ? "启用" : "禁用"));
     }
-    
+
     /**
      * 获取中转写入开关状态
      * @return true 表示中转写入已启用
@@ -1547,9 +1517,9 @@ public class AppConfig {
     public boolean isRelayWriteEnabled() {
         return prefs.getBoolean(KEY_RELAY_WRITE_ENABLED, true);
     }
-    
+
     // ==================== 悬浮窗配置相关方法 ====================
-    
+
     /**
      * 设置悬浮窗开关
      * @param enabled true 表示启用悬浮窗
@@ -1558,7 +1528,7 @@ public class AppConfig {
         prefs.edit().putBoolean(KEY_FLOATING_WINDOW_ENABLED, enabled).apply();
         AppLog.d(TAG, "悬浮窗设置: " + (enabled ? "启用" : "禁用"));
     }
-    
+
     /**
      * 获取悬浮窗开关状态
      * @return true 表示启用悬浮窗
@@ -1566,7 +1536,7 @@ public class AppConfig {
     public boolean isFloatingWindowEnabled() {
         return prefs.getBoolean(KEY_FLOATING_WINDOW_ENABLED, false);
     }
-    
+
     /**
      * 设置悬浮窗大小（dp）
      * @param sizeDp 悬浮窗大小，单位dp
@@ -1575,7 +1545,7 @@ public class AppConfig {
         prefs.edit().putInt(KEY_FLOATING_WINDOW_SIZE, sizeDp).apply();
         AppLog.d(TAG, "悬浮窗大小设置: " + sizeDp + "dp");
     }
-    
+
     /**
      * 获取悬浮窗大小（dp）
      * @return 悬浮窗大小，默认为中等大小
@@ -1583,7 +1553,7 @@ public class AppConfig {
     public int getFloatingWindowSize() {
         return prefs.getInt(KEY_FLOATING_WINDOW_SIZE, FLOATING_SIZE_MEDIUM);
     }
-    
+
     /**
      * 设置悬浮窗透明度（0-100）
      * @param alpha 透明度百分比，0为完全透明，100为完全不透明
@@ -1592,7 +1562,7 @@ public class AppConfig {
         prefs.edit().putInt(KEY_FLOATING_WINDOW_ALPHA, alpha).apply();
         AppLog.d(TAG, "悬浮窗透明度设置: " + alpha + "%");
     }
-    
+
     /**
      * 获取悬浮窗透明度（0-100）
      * @return 透明度百分比，默认为100（完全不透明）
@@ -1600,7 +1570,7 @@ public class AppConfig {
     public int getFloatingWindowAlpha() {
         return prefs.getInt(KEY_FLOATING_WINDOW_ALPHA, 100);
     }
-    
+
     /**
      * 保存悬浮窗位置
      * @param x X坐标
@@ -1612,7 +1582,7 @@ public class AppConfig {
             .putInt(KEY_FLOATING_WINDOW_Y, y)
             .apply();
     }
-    
+
     /**
      * 获取悬浮窗X位置
      * @return X坐标，默认-1表示未设置
@@ -1620,7 +1590,7 @@ public class AppConfig {
     public int getFloatingWindowX() {
         return prefs.getInt(KEY_FLOATING_WINDOW_X, -1);
     }
-    
+
     /**
      * 获取悬浮窗Y位置
      * @return Y坐标，默认-1表示未设置
@@ -1628,9 +1598,9 @@ public class AppConfig {
     public int getFloatingWindowY() {
         return prefs.getInt(KEY_FLOATING_WINDOW_Y, -1);
     }
-    
+
     // ==================== 存储清理配置相关方法 ====================
-    
+
     /**
      * 设置视频存储限制（GB）
      * v118 起固定三档：5 / 10 / 15GB，默认 10GB。
@@ -1648,7 +1618,7 @@ public class AppConfig {
         prefs.edit().putInt(KEY_VIDEO_STORAGE_LIMIT_GB, capped).apply();
         AppLog.d(TAG, "视频存储限制设置: " + capped + " GB");
     }
-    
+
     /**
      * 获取视频存储限制（GB）
      * @return 存储限制，单位GB；5 / 10 / 15，默认 10GB
@@ -1660,7 +1630,58 @@ public class AppConfig {
         }
         return 10;
     }
-    
+
+    // ==================== U盘容量自动匹配 ====================
+
+    /**
+     * 根据U盘总容量给出视频占用上限（GB）。
+     * 小盘按 50%、中等盘 55%、大盘 60%，并保留至少 8GB 剩余空间，
+     * 避免写满U盘导致录制中断。
+     */
+    public int getAutoVideoLimitGbForSdCard(long totalBytes) {
+        if (totalBytes <= 0) return 0;
+        int limit = computeAutoVideoLimitGb(totalBytes);
+        return limit < 1 ? 0 : limit;
+    }
+
+    /**
+     * 获取当前生效的视频存储上限（GB）。
+     * U盘存储时按U盘容量自动匹配，内部存储时沿用用户设置。
+     */
+    public int getEffectiveVideoStorageLimitGb() {
+        return getEffectiveVideoStorageLimitGb(
+                getVideoStorageLimitGb(),
+                isUsingExternalSdCard(),
+                StorageHelper.detectSdCardTotalBytes());
+    }
+
+    /** 纯函数版本，便于在无 U 盘/测试环境下验证匹配规则。 */
+    static int computeAutoVideoLimitGb(long totalBytes) {
+        long gb = totalBytes / (1024L * 1024L * 1024L);
+        if (gb <= 0) return 0;
+        long ratioLimit;
+        if (gb < 64) {
+            ratioLimit = gb / 2;
+        } else if (gb < 256) {
+            ratioLimit = (long) (gb * 0.55);
+        } else {
+            ratioLimit = (long) (gb * 0.6);
+        }
+        long reserve = Math.min(8L, Math.max(1L, gb / 5));
+        long limit = Math.min(ratioLimit, gb - reserve);
+        return limit < 1 ? 0 : (int) limit;
+    }
+
+    static int getEffectiveVideoStorageLimitGb(int configuredGb, boolean externalSd,
+                                               long sdCardTotalBytes) {
+        if (externalSd) {
+            int auto = computeAutoVideoLimitGb(sdCardTotalBytes);
+            // 检测不到U盘容量时保守使用用户设置。
+            if (auto > 0) return auto;
+        }
+        return configuredGb;
+    }
+
     /**
      * 设置图片存储限制（GB）
      * @param limitGb 存储限制，单位GB，0表示不限制
@@ -1669,7 +1690,7 @@ public class AppConfig {
         prefs.edit().putInt(KEY_PHOTO_STORAGE_LIMIT_GB, limitGb).apply();
         AppLog.d(TAG, "图片存储限制设置: " + limitGb + " GB");
     }
-    
+
     /**
      * 获取图片存储限制（GB）
      * @return 存储限制，单位GB，0表示不限制，默认10GB
@@ -1677,7 +1698,7 @@ public class AppConfig {
     public int getPhotoStorageLimitGb() {
         return prefs.getInt(KEY_PHOTO_STORAGE_LIMIT_GB, 10);
     }
-    
+
     /**
      * 检查是否启用了存储清理功能
      * @return true 如果至少有一项存储限制设置大于0
@@ -1685,9 +1706,9 @@ public class AppConfig {
     public boolean isStorageCleanupEnabled() {
         return getVideoStorageLimitGb() > 0 || getPhotoStorageLimitGb() > 0;
     }
-    
+
     // ==================== 分段录制配置相关方法 ====================
-    
+
     /**
      * 设置分段时长（分钟）
      * @param minutes 分段时长，单位分钟（1/3/5）
@@ -1696,7 +1717,7 @@ public class AppConfig {
         prefs.edit().putInt(KEY_SEGMENT_DURATION_MINUTES, minutes).apply();
         AppLog.d(TAG, "分段时长设置: " + minutes + " 分钟");
     }
-    
+
     /**
      * 获取分段时长（分钟）
      * @return 分段时长，单位分钟，默认为5分钟
@@ -1704,7 +1725,7 @@ public class AppConfig {
     public int getSegmentDurationMinutes() {
         return prefs.getInt(KEY_SEGMENT_DURATION_MINUTES, SEGMENT_DURATION_5_MIN);
     }
-    
+
     /**
      * 获取分段时长（毫秒）
      * @return 分段时长，单位毫秒
@@ -1712,9 +1733,9 @@ public class AppConfig {
     public long getSegmentDurationMs() {
         return getSegmentDurationMinutes() * 60 * 1000L;
     }
-    
+
     // ==================== 录制状态显示配置相关方法 ====================
-    
+
     /**
      * 设置录制状态显示开关
      * @param enabled true 表示显示录制时间和分段数
@@ -1723,7 +1744,7 @@ public class AppConfig {
         prefs.edit().putBoolean(KEY_RECORDING_STATS_ENABLED, enabled).apply();
         AppLog.d(TAG, "录制状态显示设置: " + (enabled ? "显示" : "隐藏"));
     }
-    
+
     /**
      * 获取录制状态显示开关状态
      * @return true 表示显示录制时间和分段数
@@ -1732,9 +1753,9 @@ public class AppConfig {
         // 默认开启录制状态显示
         return prefs.getBoolean(KEY_RECORDING_STATS_ENABLED, true);
     }
-    
+
     // ==================== 补盲功能全局开关 ====================
-    
+
     /**
      * 设置补盲功能全局开关
      * 关闭时，所有补盲子功能（转向灯联动、主屏悬浮窗、副屏显示、模拟按钮、画面矫正）均不生效
@@ -1744,7 +1765,7 @@ public class AppConfig {
         prefs.edit().putBoolean(KEY_BLIND_SPOT_GLOBAL_ENABLED, enabled).apply();
         AppLog.d(TAG, "补盲功能全局开关: " + (enabled ? "启用" : "禁用"));
     }
-    
+
     /**
      * 获取补盲功能全局开关状态
      * @return true 表示补盲功能已启用
@@ -1752,9 +1773,9 @@ public class AppConfig {
     public boolean isBlindSpotGlobalEnabled() {
         return prefs.getBoolean(KEY_BLIND_SPOT_GLOBAL_ENABLED, false);
     }
-    
+
     // ==================== 超视模式配置相关方法 ====================
-    
+
     /**
      * 设置超视模式开关
      * @param enabled true 表示启用超视模式
@@ -1763,7 +1784,7 @@ public class AppConfig {
         prefs.edit().putBoolean(KEY_SUPERVISION_MODE_ENABLED, enabled).apply();
         AppLog.d(TAG, "超视模式设置: " + (enabled ? "启用" : "禁用"));
     }
-    
+
     /**
      * 获取超视模式开关状态
      * @return true 表示超视模式已启用
@@ -1771,7 +1792,7 @@ public class AppConfig {
     public boolean isSupervisionModeEnabled() {
         return prefs.getBoolean(KEY_SUPERVISION_MODE_ENABLED, false);
     }
-    
+
     /**
      * 设置左视悬浮窗位置和大小
      */
@@ -1785,7 +1806,7 @@ public class AppConfig {
             .commit(); // 使用commit()同步保存
         AppLog.i(TAG, "💾 保存左视窗完成，当前读取: x=" + getSupervisionLeftX());
     }
-    
+
     public int getSupervisionLeftX() {
         int val = prefs.getInt(KEY_SUPERVISION_LEFT_X, 100);
         AppLog.d(TAG, "📍 读取左视窗X: " + val + " (key=" + KEY_SUPERVISION_LEFT_X + ")");
@@ -1809,7 +1830,7 @@ public class AppConfig {
         AppLog.d(TAG, "📍 读取左视窗Height: " + val);
         return val;
     }
-    
+
     /**
      * 设置右视悬浮窗位置和大小
      */
@@ -1830,20 +1851,20 @@ public class AppConfig {
         AppLog.d(TAG, "📍 读取右视窗X: " + val + " (key=" + KEY_SUPERVISION_RIGHT_X + ")");
         return val;
     }
-    
+
     public int getSupervisionRightY() {
         // 右视窗Y默认值：与左视窗默认Y相同
         return prefs.getInt(KEY_SUPERVISION_RIGHT_Y, 100);
     }
-    
+
     public int getSupervisionRightWidth() {
         return prefs.getInt(KEY_SUPERVISION_RIGHT_WIDTH, 800);
     }
-    
+
     public int getSupervisionRightHeight() {
         return prefs.getInt(KEY_SUPERVISION_RIGHT_HEIGHT, 600);
     }
-    
+
     /**
      * 设置长视模式开关
      * @param enabled true 表示启用长视模式
@@ -1852,7 +1873,7 @@ public class AppConfig {
         prefs.edit().putBoolean(KEY_LONG_VIEW_MODE_ENABLED, enabled).apply();
         AppLog.d(TAG, "长视模式设置: " + (enabled ? "启用" : "禁用"));
     }
-    
+
     /**
      * 获取长视模式开关状态
      * @return true 表示长视模式已启用
@@ -1860,7 +1881,7 @@ public class AppConfig {
     public boolean isLongViewModeEnabled() {
         return prefs.getBoolean(KEY_LONG_VIEW_MODE_ENABLED, false);
     }
-    
+
     /**
      * 重置超视模式悬浮窗位置和大小为默认值
      * 左右两个画面在同一水平线上，相距10dp
@@ -1876,7 +1897,7 @@ public class AppConfig {
         // 左窗口在右窗口左侧，水平对齐（Y坐标相同）
         int leftX = rightX - width - gap;
         int leftY = rightY;
-        
+
         prefs.edit()
             .putInt(KEY_SUPERVISION_LEFT_X, leftX)
             .putInt(KEY_SUPERVISION_LEFT_Y, leftY)
@@ -1887,10 +1908,10 @@ public class AppConfig {
             .putInt(KEY_SUPERVISION_RIGHT_WIDTH, width)
             .putInt(KEY_SUPERVISION_RIGHT_HEIGHT, height)
             .apply();
-        
+
         AppLog.i(TAG, "🎯 重置超视模式默认位置: 左窗口(" + leftX + "," + leftY + "), 右窗口(" + rightX + "," + rightY + "), 尺寸=" + width + "x" + height);
     }
-    
+
     /**
      * 强制将所有待处理的SharedPreferences写入磁盘
      * 用于确保保存操作立即生效
@@ -1900,9 +1921,9 @@ public class AppConfig {
         // 这里可以添加日志确认
         AppLog.i(TAG, "forceSave() called - 数据应该已保存");
     }
-    
+
     // ==================== 补盲选项配置相关方法 (原副屏显示) ====================
-    
+
     /**
      * 设置副屏显示开关
      */
@@ -1910,33 +1931,33 @@ public class AppConfig {
         prefs.edit().putBoolean(KEY_SECONDARY_DISPLAY_ENABLED, enabled).apply();
         AppLog.d(TAG, "副屏显示设置: " + (enabled ? "启用" : "禁用"));
     }
-    
+
     public boolean isSecondaryDisplayEnabled() {
         return prefs.getBoolean(KEY_SECONDARY_DISPLAY_ENABLED, false);
     }
-    
+
     /**
      * 设置副屏显示的摄像头位置
      */
     public void setSecondaryDisplayCamera(String position) {
         prefs.edit().putString(KEY_SECONDARY_DISPLAY_CAMERA, position).apply();
     }
-    
+
     public String getSecondaryDisplayCamera() {
         return prefs.getString(KEY_SECONDARY_DISPLAY_CAMERA, "front");
     }
-    
+
     /**
      * 设置副屏 Display ID
      */
     public void setSecondaryDisplayId(int displayId) {
         prefs.edit().putInt(KEY_SECONDARY_DISPLAY_ID, displayId).apply();
     }
-    
+
     public int getSecondaryDisplayId() {
         return prefs.getInt(KEY_SECONDARY_DISPLAY_ID, 0); // 0 为默认主屏，通常副屏从1开始
     }
-    
+
     /**
      * 设置副屏位置和大小
      */
@@ -1948,52 +1969,52 @@ public class AppConfig {
             .putInt(KEY_SECONDARY_DISPLAY_HEIGHT, height)
             .apply();
     }
-    
+
     public int getSecondaryDisplayX() {
         return prefs.getInt(KEY_SECONDARY_DISPLAY_X, 0);
     }
-    
+
     public int getSecondaryDisplayY() {
         return prefs.getInt(KEY_SECONDARY_DISPLAY_Y, 139);
     }
-    
+
     public int getSecondaryDisplayWidth() {
         return prefs.getInt(KEY_SECONDARY_DISPLAY_WIDTH, 318);
     }
-    
+
     public int getSecondaryDisplayHeight() {
         return prefs.getInt(KEY_SECONDARY_DISPLAY_HEIGHT, 236);
     }
-    
+
     /**
      * 设置副屏旋转角度
      */
     public void setSecondaryDisplayRotation(int rotation) {
         prefs.edit().putInt(KEY_SECONDARY_DISPLAY_ROTATION, rotation).apply();
     }
-    
+
     public int getSecondaryDisplayRotation() {
         return prefs.getInt(KEY_SECONDARY_DISPLAY_ROTATION, 0);
     }
-    
+
     /**
      * 设置是否显示白边框
      */
     public void setSecondaryDisplayBorderEnabled(boolean enabled) {
         prefs.edit().putBoolean(KEY_SECONDARY_DISPLAY_BORDER, enabled).apply();
     }
-    
+
     public boolean isSecondaryDisplayBorderEnabled() {
         return prefs.getBoolean(KEY_SECONDARY_DISPLAY_BORDER, false);
     }
-    
+
     /**
      * 设置屏幕方向
      */
     public void setSecondaryDisplayOrientation(int orientation) {
         prefs.edit().putInt(KEY_SECONDARY_DISPLAY_ORIENTATION, orientation).apply();
     }
-    
+
     public int getSecondaryDisplayOrientation() {
         return prefs.getInt(KEY_SECONDARY_DISPLAY_ORIENTATION, 180);
     }
@@ -2548,7 +2569,7 @@ public class AppConfig {
     }
 
     // ==================== 车门联动配置 ====================
-    
+
     /**
      * 设置车门联动开关（左右补盲）
      */
@@ -2722,7 +2743,7 @@ public class AppConfig {
     }
 
     // ==================== 时间角标配置相关方法 ====================
-    
+
     /**
      * 设置时间角标开关
      * @param enabled true 表示在保存的视频和图片上添加时间角标
@@ -2731,7 +2752,7 @@ public class AppConfig {
         prefs.edit().putBoolean(KEY_TIMESTAMP_WATERMARK_ENABLED, enabled).apply();
         AppLog.d(TAG, "时间角标设置: " + (enabled ? "启用" : "禁用"));
     }
-    
+
     /**
      * 获取时间角标开关状态
      * @return true 表示启用时间角标
@@ -2761,7 +2782,7 @@ public class AppConfig {
     }
 
     // ==================== 录制摄像头选择配置相关方法 ====================
-    
+
     /**
      * 设置某个摄像头是否参与主界面录制
      * @param position 位置（front/back/left/right）
@@ -2789,7 +2810,7 @@ public class AppConfig {
         prefs.edit().putBoolean(key, enabled).apply();
         AppLog.d(TAG, "录制摄像头设置: " + position + " = " + (enabled ? "启用" : "禁用"));
     }
-    
+
     /**
      * 获取某个摄像头是否参与主界面录制
      * @param position 位置（front/back/left/right）
@@ -2816,7 +2837,7 @@ public class AppConfig {
         // 默认启用（全选）
         return prefs.getBoolean(key, true);
     }
-    
+
     /**
      * 获取所有启用录制的摄像头位置集合
      * 仅返回当前车型配置中存在的摄像头
@@ -2825,7 +2846,7 @@ public class AppConfig {
     public java.util.Set<String> getEnabledRecordingCameras() {
         java.util.Set<String> enabled = new java.util.HashSet<>();
         int cameraCount = getCameraCount();
-        
+
         // 根据摄像头数量判断哪些位置存在
         if (cameraCount >= 1 && isRecordingCameraEnabled("front")) {
             enabled.add("front");
@@ -2841,7 +2862,7 @@ public class AppConfig {
                 enabled.add("right");
             }
         }
-        
+
         // 安全检查：如果结果为空，返回所有可用摄像头（防止无法录制）
         if (enabled.isEmpty()) {
             AppLog.w(TAG, "没有启用的录制摄像头，自动启用所有可用摄像头");
@@ -2854,10 +2875,10 @@ public class AppConfig {
             // 同时重置配置
             resetRecordingCameraSelection();
         }
-        
+
         return enabled;
     }
-    
+
     /**
      * 重置录制摄像头选择为全选
      */
@@ -2870,7 +2891,7 @@ public class AppConfig {
             .apply();
         AppLog.d(TAG, "录制摄像头选择已重置为全选");
     }
-    
+
     /**
      * 获取某个摄像头画面是否显示（与录制开关分离）
      * @param position 位置（front/back/left/right）
@@ -2897,7 +2918,7 @@ public class AppConfig {
         // 默认显示（开启）
         return prefs.getBoolean(key, true);
     }
-    
+
     /**
      * 设置某个摄像头画面是否显示（与录制开关分离）
      * @param position 位置（front/back/left/right）
@@ -2923,7 +2944,7 @@ public class AppConfig {
         }
         prefs.edit().putBoolean(key, visible).apply();
     }
-    
+
     /**
      * 获取用于显示的摄像头名称（用于录制摄像头选择等设置界面）
      * 使用配置中的名称，如果为空则返回"位置N"
@@ -2939,9 +2960,9 @@ public class AppConfig {
         }
         return name;
     }
-    
+
     // ==================== 亮度/降噪调节配置相关方法 ====================
-    
+
     /**
      * 设置是否启用亮度/降噪调节
      * @param enabled true 表示启用
@@ -2950,7 +2971,7 @@ public class AppConfig {
         prefs.edit().putBoolean(KEY_IMAGE_ADJUST_ENABLED, enabled).apply();
         AppLog.d(TAG, "亮度/降噪调节设置: " + (enabled ? "启用" : "禁用"));
     }
-    
+
     /**
      * 获取是否启用亮度/降噪调节
      * @return true 表示启用
@@ -2958,7 +2979,7 @@ public class AppConfig {
     public boolean isImageAdjustEnabled() {
         return prefs.getBoolean(KEY_IMAGE_ADJUST_ENABLED, false);
     }
-    
+
     /**
      * 设置曝光补偿值
      * @param value 曝光补偿值（范围取决于设备，通常 -12 到 +12）
@@ -2967,7 +2988,7 @@ public class AppConfig {
         prefs.edit().putInt(KEY_EXPOSURE_COMPENSATION, value).apply();
         AppLog.d(TAG, "曝光补偿设置: " + value);
     }
-    
+
     /**
      * 获取曝光补偿值
      * @return 曝光补偿值，默认为 0
@@ -2975,7 +2996,7 @@ public class AppConfig {
     public int getExposureCompensation() {
         return prefs.getInt(KEY_EXPOSURE_COMPENSATION, 0);
     }
-    
+
     /**
      * 设置白平衡模式
      * @param mode 白平衡模式（AWB_MODE_* 常量）
@@ -2984,7 +3005,7 @@ public class AppConfig {
         prefs.edit().putInt(KEY_AWB_MODE, mode).apply();
         AppLog.d(TAG, "白平衡模式设置: " + mode);
     }
-    
+
     /**
      * 获取白平衡模式
      * @return 白平衡模式，默认为 AWB_MODE_DEFAULT（不设置）
@@ -2992,7 +3013,7 @@ public class AppConfig {
     public int getAwbMode() {
         return prefs.getInt(KEY_AWB_MODE, AWB_MODE_DEFAULT);
     }
-    
+
     /**
      * 设置色调映射模式
      * @param mode 色调映射模式（TONEMAP_MODE_* 常量）
@@ -3001,7 +3022,7 @@ public class AppConfig {
         prefs.edit().putInt(KEY_TONEMAP_MODE, mode).apply();
         AppLog.d(TAG, "色调映射模式设置: " + mode);
     }
-    
+
     /**
      * 获取色调映射模式
      * @return 色调映射模式，默认为 TONEMAP_MODE_DEFAULT（不设置）
@@ -3009,7 +3030,7 @@ public class AppConfig {
     public int getTonemapMode() {
         return prefs.getInt(KEY_TONEMAP_MODE, TONEMAP_MODE_DEFAULT);
     }
-    
+
     /**
      * 设置边缘增强模式
      * @param mode 边缘增强模式（EDGE_MODE_* 常量）
@@ -3018,7 +3039,7 @@ public class AppConfig {
         prefs.edit().putInt(KEY_EDGE_MODE, mode).apply();
         AppLog.d(TAG, "边缘增强模式设置: " + mode);
     }
-    
+
     /**
      * 获取边缘增强模式
      * @return 边缘增强模式，默认为 EDGE_MODE_DEFAULT（不设置）
@@ -3026,7 +3047,7 @@ public class AppConfig {
     public int getEdgeMode() {
         return prefs.getInt(KEY_EDGE_MODE, EDGE_MODE_DEFAULT);
     }
-    
+
     /**
      * 设置降噪模式
      * @param mode 降噪模式（NOISE_REDUCTION_* 常量）
@@ -3035,7 +3056,7 @@ public class AppConfig {
         prefs.edit().putInt(KEY_NOISE_REDUCTION_MODE, mode).apply();
         AppLog.d(TAG, "降噪模式设置: " + mode);
     }
-    
+
     /**
      * 获取降噪模式
      * @return 降噪模式，默认为 NOISE_REDUCTION_DEFAULT（不设置）
@@ -3043,7 +3064,7 @@ public class AppConfig {
     public int getNoiseReductionMode() {
         return prefs.getInt(KEY_NOISE_REDUCTION_MODE, NOISE_REDUCTION_DEFAULT);
     }
-    
+
     /**
      * 设置特效模式
      * @param mode 特效模式（EFFECT_MODE_* 常量）
@@ -3052,7 +3073,7 @@ public class AppConfig {
         prefs.edit().putInt(KEY_EFFECT_MODE, mode).apply();
         AppLog.d(TAG, "特效模式设置: " + mode);
     }
-    
+
     /**
      * 获取特效模式
      * @return 特效模式，默认为 EFFECT_MODE_DEFAULT（不设置）
@@ -3060,7 +3081,7 @@ public class AppConfig {
     public int getEffectMode() {
         return prefs.getInt(KEY_EFFECT_MODE, EFFECT_MODE_DEFAULT);
     }
-    
+
     /**
      * 设置场景模式
      * @param mode 场景模式
@@ -3069,7 +3090,7 @@ public class AppConfig {
         prefs.edit().putInt(KEY_SCENE_MODE, mode).apply();
         AppLog.d(TAG, "场景模式设置: " + mode);
     }
-    
+
     /**
      * 获取场景模式
      * @return 场景模式，默认为 -1（不设置）
@@ -3077,7 +3098,7 @@ public class AppConfig {
     public int getSceneMode() {
         return prefs.getInt(KEY_SCENE_MODE, -1);
     }
-    
+
     /**
      * 重置所有亮度/降噪调节参数为默认值
      */
@@ -3093,7 +3114,7 @@ public class AppConfig {
             .apply();
         AppLog.d(TAG, "亮度/降噪调节参数已重置为默认值");
     }
-    
+
     /**
      * 获取白平衡模式的显示名称
      */
@@ -3111,7 +3132,7 @@ public class AppConfig {
             default: return "未知";
         }
     }
-    
+
     /**
      * 获取色调映射模式的显示名称
      */
@@ -3124,7 +3145,7 @@ public class AppConfig {
             default: return "未知";
         }
     }
-    
+
     /**
      * 获取边缘增强模式的显示名称
      */
@@ -3137,7 +3158,7 @@ public class AppConfig {
             default: return "未知";
         }
     }
-    
+
     /**
      * 获取降噪模式的显示名称
      */
@@ -3150,7 +3171,7 @@ public class AppConfig {
             default: return "未知";
         }
     }
-    
+
     /**
      * 获取特效模式的显示名称
      */
@@ -3166,9 +3187,9 @@ public class AppConfig {
             default: return "未知";
         }
     }
-    
+
     // ==================== 自定义车型自由操控配置相关方法 ====================
-    
+
     /**
      * 设置自由操控开关
      * @param enabled true 表示启用自由操控
@@ -3177,7 +3198,7 @@ public class AppConfig {
         prefs.edit().putBoolean(KEY_CUSTOM_FREE_CONTROL_ENABLED, enabled).apply();
         AppLog.d(TAG, "自由操控设置: " + (enabled ? "启用" : "禁用"));
     }
-    
+
     /**
      * 获取自由操控开关状态
      * @return true 表示启用自由操控
@@ -3185,7 +3206,7 @@ public class AppConfig {
     public boolean isCustomFreeControlEnabled() {
         return prefs.getBoolean(KEY_CUSTOM_FREE_CONTROL_ENABLED, false);
     }
-    
+
     /**
      * 设置按钮样式
      * @param style 按钮样式（BUTTON_STYLE_STANDARD / BUTTON_STYLE_MULTI）
@@ -3194,7 +3215,7 @@ public class AppConfig {
         prefs.edit().putString(KEY_CUSTOM_BUTTON_STYLE, style).apply();
         AppLog.d(TAG, "按钮样式设置: " + style);
     }
-    
+
     /**
      * 获取按钮样式
      * @return 按钮样式，默认为标准按钮
@@ -3202,7 +3223,7 @@ public class AppConfig {
     public String getCustomButtonStyle() {
         return prefs.getString(KEY_CUSTOM_BUTTON_STYLE, BUTTON_STYLE_STANDARD);
     }
-    
+
     /**
      * 设置按钮布局方向
      * @param orientation 方向（BUTTON_ORIENTATION_HORIZONTAL / BUTTON_ORIENTATION_VERTICAL）
@@ -3211,7 +3232,7 @@ public class AppConfig {
         prefs.edit().putString(KEY_CUSTOM_BUTTON_ORIENTATION, orientation).apply();
         AppLog.d(TAG, "按钮布局方向设置: " + orientation);
     }
-    
+
     /**
      * 获取按钮布局方向
      * @return 布局方向，默认为横版
@@ -3219,7 +3240,7 @@ public class AppConfig {
     public String getCustomButtonOrientation() {
         return prefs.getString(KEY_CUSTOM_BUTTON_ORIENTATION, BUTTON_ORIENTATION_HORIZONTAL);
     }
-    
+
     /**
      * 保存自定义布局数据（JSON格式）
      * @param layoutDataJson 布局数据JSON字符串
@@ -3228,7 +3249,7 @@ public class AppConfig {
         prefs.edit().putString(KEY_CUSTOM_LAYOUT_DATA, layoutDataJson).apply();
         AppLog.d(TAG, "自定义布局数据已保存");
     }
-    
+
     /**
      * 获取自定义布局数据
      * @return 布局数据JSON字符串，如果未设置返回null
@@ -3236,7 +3257,7 @@ public class AppConfig {
     public String getCustomLayoutData() {
         return prefs.getString(KEY_CUSTOM_LAYOUT_DATA, null);
     }
-    
+
     /**
      * 清除自定义布局数据
      */
@@ -3252,7 +3273,7 @@ public class AppConfig {
     public void setCustomLayoutVersion(int version) {
         prefs.edit().putInt(KEY_CUSTOM_LAYOUT_VERSION, version).apply();
     }
-    
+
     /**
      * 根据旋转角度计算实际显示比例
      * @param width 原始宽度
@@ -3267,7 +3288,7 @@ public class AppConfig {
         }
         return new int[]{width, height};
     }
-    
+
     /**
      * 获取按钮样式的显示名称
      */
@@ -3277,7 +3298,7 @@ public class AppConfig {
         }
         return "标准";
     }
-    
+
     /**
      * 获取按钮方向的显示名称
      */
@@ -3287,9 +3308,9 @@ public class AppConfig {
         }
         return "横版";
     }
-    
+
     // ==================== 版本更新配置相关方法 ====================
-    
+
     /**
      * 设置更新服务器地址
      * @param url 服务器地址（如 https://example.com/update/）
@@ -3303,7 +3324,7 @@ public class AppConfig {
             AppLog.d(TAG, "更新服务器地址设置: " + url.trim());
         }
     }
-    
+
     /**
      * 获取更新服务器地址
      * @return 服务器地址，默认为官方更新服务器
@@ -3315,7 +3336,7 @@ public class AppConfig {
         }
         return url;
     }
-    
+
     /**
      * 检查是否已配置更新服务器
      * @return true 表示已配置
@@ -3738,7 +3759,7 @@ public class AppConfig {
         int halfHeight = (containerHeight - 20) / 2;
         int padding = 10;
         int vehicleControlWidth = 280;
-        
+
         // 计算左右视图宽度，使其相等且右视图右边缘与后视图对齐
         int totalViewWidth = defaultLeftWidth + defaultRightWidth + vehicleControlWidth + padding * 4;
         // 从传入的宽度反推容器宽度，这里简化处理

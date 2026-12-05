@@ -37,7 +37,7 @@
                 android:id="@+id/nav_header_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="豪越L四眼卫士"
+                android:text="23豪越L四眼卫士"
                 android:textColor="@color/nav_header_text"
                 android:textSize="22sp"
                 android:textStyle="bold" />

@@ -11,4 +11,4 @@ local.properties
 captures/
 .trae/
 # generated installer output (see tools/build_23_installer.ps1)
-release/23-haoyue/
+release/

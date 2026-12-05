@@ -144,8 +144,36 @@ public class EvsCaptureStarter {
         sSuError = errors.toString();
         sDirectSu = ok ? 1 : 0;
         AppLog.i(TAG, "direct su available=" + ok + " path=" + sSuPath
-                + " error=" + sSuError);
+                + " error=" + sSuError + " " + describeSuFailure(errors.toString()));
         return ok;
+    }
+
+    /** 给界面用的一行 root 状态：直接 su 还是本地 ADB。 */
+    public static String describeRootAccess(Context context) {
+        if (canExecuteSu()) return "direct su";
+        // 本地 ADB 用 su 0 执行时，uid 是 0 但固件标识仍在输出里。
+        // 只有 su 被拒或 key 未授权时，才会出现 shell uid(2000) 或认证字样。
+        String adb = runRootCommand(context, "id -u; getprop ro.build.fingerprint");
+        String text = adb == null ? "" : adb.trim();
+        if (text.contains("ecarx/IHU518G")) return "local adb root";
+        if (text.contains("2000")) return "local adb shell (su denied): " + tail(text, 80);
+        if (text.toLowerCase(java.util.Locale.US).contains("authentication")) {
+            return "local adb unauthorized";
+        }
+        return "no root channel: " + tail(text, 80);
+    }
+
+    /** App 作为 untrusted_app 被 Magisk 拒绝时给出明确提示，而不是空的 stderr。 */
+    private static String describeSuFailure(String errors) {
+        String text = String.valueOf(errors).toLowerCase(java.util.Locale.US);
+        // Magisk 的 su 走非标准标签（如 su_exec / su_client），App 直接 exec 会被拒绝。
+        if (text.contains("permission denied") || text.contains("selinux")) {
+            return "reason=su blocked for app uid (SELinux)";
+        }
+        if (text.contains("cannot run program \"/sbin/su\"")) {
+            return "reason=/sbin/su not executable by app uid";
+        }
+        return "reason=su unavailable";
     }
 
     private static String readProcess(Process p, long timeoutMs) {
@@ -416,6 +444,11 @@ public class EvsCaptureStarter {
             AppLog.e(TAG, "ensure failed (force=" + force + ")", t);
             return new Result(false, t.toString());
         }
+    }
+
+    /** 等待 AVM 采集端就绪，供“打开 App 自动恢复”确认结果。 */
+    public static boolean waitHookSocket(long timeoutMs) {
+        return waitSocket(timeoutMs);
     }
 
     private static boolean waitSocket(long timeoutMs) {

@@ -59,7 +59,7 @@ public class BootReceiver extends BroadcastReceiver {
             // 直接启动前台服务，不检查任何配置
             // 这是保活应用的关键做法：无条件启动
             Intent serviceIntent = new Intent(context, CameraForegroundService.class);
-            serviceIntent.putExtra("title", "豪越L四眼卫士 开机启动");
+            serviceIntent.putExtra("title", "23豪越L四眼卫士 开机启动");
             serviceIntent.putExtra("content", "服务正在运行");
             
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -115,13 +115,6 @@ public class BootReceiver extends BroadcastReceiver {
             if (appConfig.isAutoStartOnBoot()) {
                 AppLog.d(TAG, "尝试启动完整应用...");
                 tryStartMainActivity(context);
-            }
-
-            // 先打开一次原厂 360，再让应用接管（车主指定的开机顺序）。
-            // 只发送原厂公开广播，不重启原厂服务，不影响原车影像。
-            if (AppConfig.isAvmHookDevice() && appConfig.isStockAvmPrimeEnabled()
-                    && LicenseManager.isActivated(context)) {
-                new Thread(StockAvmPrimer.create(context, appConfig), "StockAvmPrime").start();
             }
         } catch (Exception e) {
             AppLog.e(TAG, "延迟初始化失败: " + e.getMessage(), e);

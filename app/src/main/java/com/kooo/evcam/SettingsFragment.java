@@ -56,23 +56,23 @@ public class SettingsFragment extends Fragment {
     private SwitchMaterial recordingStatsSwitch;
     private SwitchMaterial timestampWatermarkSwitch;
     private SwitchMaterial forceH264Switch;
-    
+
     // 预览画面矫正相关
     private SwitchMaterial previewCorrectionSwitch;
     private LinearLayout previewCorrectionButtonsLayout;
     private Button openPreviewCorrectionFloatingButton;
     private Button resetPreviewCorrectionButton;
     private PreviewCorrectionFloatingWindow previewCorrectionFloatingWindow;
-    
+
     // 鱼眼矫正相关
     private SwitchMaterial fisheyeCorrectionSwitch;
     private LinearLayout fisheyeCorrectionButtonsLayout;
     private Button openFisheyeCorrectionFloatingButton;
     private Button resetFisheyeCorrectionButton;
     private FisheyeCorrectionFloatingWindow fisheyeCorrectionFloatingWindow;
-    
+
     private AppConfig appConfig;
-    
+
     // 悬浮窗相关
     private SwitchMaterial floatingWindowSwitch;
     private LinearLayout floatingWindowSettingsLayout;
@@ -82,16 +82,16 @@ public class SettingsFragment extends Fragment {
     private static final String[] FLOATING_SIZE_OPTIONS = {"超小", "特小", "小", "中", "大", "超大", "特大", "特特大", "PLUS大", "MAX大"};
     private boolean isInitializingFloatingSize = false;
     private int lastAppliedFloatingSize = -1;  // 记录上次应用的大小，避免重复触发
-    
+
     // 车型配置相关（当前版本固定豪越 L）
-    
+
     // 录制模式配置相关
     private Spinner recordingModeSpinner;
     private TextView recordingModeDescText;
     private static final String[] RECORDING_MODE_OPTIONS = {"自动（推荐）", "MediaRecorder", "MediaCodec"};
     private boolean isInitializingRecordingMode = false;
     private String lastAppliedRecordingMode = null;
-    
+
     // 分段时长配置相关
     private Spinner segmentDurationSpinner;
     private static final String[] SEGMENT_DURATION_OPTIONS = {"1分钟", "3分钟", "5分钟"};
@@ -103,7 +103,7 @@ public class SettingsFragment extends Fragment {
     private static final String[] EVS_QUALITY_OPTIONS = {"标准（省空间）", "清晰（推荐）", "证据（最高）"};
     private boolean isInitializingEvsQuality = false;
     private int lastAppliedEvsQuality = -1;
-    
+
     // 存储位置配置相关
     private Spinner storageLocationSpinner;
     private TextView storageLocationDescText;
@@ -112,27 +112,27 @@ public class SettingsFragment extends Fragment {
     private boolean isInitializingStorageLocation = false;
     private String lastAppliedStorageLocation = null;
     private boolean hasExternalSdCard = false;
-    
+
     // 中转写入配置相关
     private SwitchMaterial relayWriteSwitch;
     private TextView relayWriteDescText;
     private boolean isInitializingRelayWrite = false;
-    
-    
+
+
     // 存储清理配置相关
     private Spinner videoStorageLimitSpinner;
     private EditText photoStorageLimitEdit;
     private TextView videoUsedSizeText;
     private TextView photoUsedSizeText;
     private boolean isInitializingStorageCleanup = false;
-    
+
     // 录制摄像头选择配置相关
     private android.widget.CheckBox cbRecordCameraFront;
     private android.widget.CheckBox cbRecordCameraBack;
     private android.widget.CheckBox cbRecordCameraLeft;
     private android.widget.CheckBox cbRecordCameraRight;
     private boolean isInitializingRecordingCameraSelection = false;
-    
+
     // 版本更新相关
     private TextView currentVersionText;
     private Button checkUpdateButton;
@@ -178,28 +178,28 @@ public class SettingsFragment extends Fragment {
         // 初始化应用配置
         if (getContext() != null) {
             appConfig = new AppConfig(getContext());
-            
+
             // 初始化Debug开关状态
             debugSwitch.setChecked(AppLog.isDebugToInfoEnabled(getContext()));
-            
+
             // 根据 Debug 状态显示或隐藏保存日志按钮
             updateSaveLogsButtonVisibility(debugSwitch.isChecked());
-            
+
             // 初始化录制模式配置（EVS 模式下会隐藏）
             initRecordingModeConfig(view);
-            
+
             // 初始化分段时长配置
             initSegmentDurationConfig(view);
 
             // 初始化 EVS 画质配置
             initEvsQualityConfig(view);
-            
+
             // 初始化录制摄像头选择配置
             initRecordingCameraSelectionConfig(view);
-            
+
             // 初始化存储位置配置
             initStorageLocationConfig(view);
-            
+
             // 初始化存储清理配置
             initStorageCleanupConfig(view);
 
@@ -249,7 +249,7 @@ public class SettingsFragment extends Fragment {
 
         // 初始化版本更新功能
         initVersionUpdate(view);
-        
+
         // 初始化使用提示入口
         Button btnUsageGuide = view.findViewById(R.id.btn_usage_guide);
         btnUsageGuide.setOnClickListener(v -> showUsageGuideDialog());
@@ -282,7 +282,7 @@ public class SettingsFragment extends Fragment {
                 String message = isChecked ? "录制状态显示已开启" : "录制状态显示已关闭";
                 Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show();
                 AppLog.d("SettingsFragment", message);
-                
+
                 // 通知 MainActivity 刷新设置
                 if (getActivity() instanceof MainActivity) {
                     ((MainActivity) getActivity()).refreshRecordingStatsSettings();
@@ -455,7 +455,7 @@ public class SettingsFragment extends Fragment {
                 String message = isChecked ? "启动自动录制已启用，下次启动生效" : "启动自动录制已禁用";
                 Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show();
                 AppLog.d("SettingsFragment", message);
-                
+
                 // 更新息屏录制开关的可见性
                 updateScreenOffRecordingVisibility(isChecked);
             }
@@ -505,7 +505,7 @@ public class SettingsFragment extends Fragment {
 
         // 初始化定制键唤醒设置
         initCustomKeyWakeupSettings(view);
-        
+
         // 沉浸式状态栏兼容
         View toolbar = view.findViewById(R.id.toolbar);
         if (toolbar != null) {
@@ -520,7 +520,7 @@ public class SettingsFragment extends Fragment {
 
         return view;
     }
-    
+
     /**
      * 显示使用提示对话框
      */
@@ -559,13 +559,13 @@ public class SettingsFragment extends Fragment {
      */
     private void loadQrcodeImage(android.widget.ImageView imageView) {
         if (getActivity() == null || getContext() == null) return;
-        
+
         // 根据屏幕密度动态设置二维码尺寸
         // 低DPI大屏设备使用更大尺寸，高DPI设备使用适中尺寸
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
         float density = dm.density;
         int screenWidthPx = dm.widthPixels;
-        
+
         // 计算二维码尺寸（像素）
         // density: mdpi=1.0, hdpi=1.5, xhdpi=2.0, xxhdpi=3.0, xxxhdpi=4.0
         int qrcodeSizePx;
@@ -582,27 +582,27 @@ public class SettingsFragment extends Fragment {
             // xxhdpi 及以上（高密度设备）：使用屏幕宽度的18%
             qrcodeSizePx = (int) (screenWidthPx * 0.18f);
         }
-        
+
         // 设置ImageView尺寸
         android.view.ViewGroup.LayoutParams params = imageView.getLayoutParams();
         params.width = qrcodeSizePx;
         params.height = qrcodeSizePx;
         imageView.setLayoutParams(params);
-        
+
         // URL混淆存储，防止被轻易修改
         // 原始URL经过Base64编码后分段存储
         final String[] p = {
             "aHR0cHM6Ly9ldmNhbS5jaGF0d2Vi", // 第一段
-            "LmNsb3VkLzE3Njk0NzcxOTc4NTUu", // 第二段  
+            "LmNsb3VkLzE3Njk0NzcxOTc4NTUu", // 第二段
             "anBn"                           // 第三段
         };
-        
+
         new Thread(() -> {
             try {
                 // 组合并解码URL
                 String encoded = p[0] + p[1] + p[2];
                 String url = new String(android.util.Base64.decode(encoded, android.util.Base64.DEFAULT));
-                
+
                 // 下载图片
                 java.net.URL imageUrl = new java.net.URL(url);
                 java.net.HttpURLConnection conn = (java.net.HttpURLConnection) imageUrl.openConnection();
@@ -610,12 +610,12 @@ public class SettingsFragment extends Fragment {
                 conn.setReadTimeout(5000);
                 conn.setDoInput(true);
                 conn.connect();
-                
+
                 java.io.InputStream is = conn.getInputStream();
                 final android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeStream(is);
                 is.close();
                 conn.disconnect();
-                
+
                 // 在主线程更新UI
                 if (bitmap != null && getActivity() != null) {
                     getActivity().runOnUiThread(() -> imageView.setImageBitmap(bitmap));
@@ -631,13 +631,13 @@ public class SettingsFragment extends Fragment {
      */
     private void openPermissionSettings() {
         if (getActivity() == null) return;
-        
+
         FragmentTransaction transaction = getActivity().getSupportFragmentManager().beginTransaction();
         transaction.replace(R.id.fragment_container, new PermissionSettingsFragment());
         transaction.addToBackStack(null);
         transaction.commit();
     }
-    
+
     /**
      * 初始化悬浮窗设置
      */
@@ -647,22 +647,22 @@ public class SettingsFragment extends Fragment {
         floatingWindowSizeSpinner = view.findViewById(R.id.spinner_floating_window_size);
         floatingWindowAlphaSeekBar = view.findViewById(R.id.seekbar_floating_window_alpha);
         floatingWindowAlphaText = view.findViewById(R.id.tv_floating_window_alpha_value);
-        
+
         if (floatingWindowSwitch == null || getContext() == null || appConfig == null) {
             return;
         }
-        
+
         // 初始化悬浮窗开关状态
         boolean floatingEnabled = appConfig.isFloatingWindowEnabled();
         floatingWindowSwitch.setChecked(floatingEnabled);
         updateFloatingWindowSettingsVisibility(floatingEnabled);
-        
+
         // 设置悬浮窗开关监听器
         floatingWindowSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (getContext() == null || appConfig == null) {
                 return;
             }
-            
+
             // 检查悬浮窗权限
             if (isChecked && !WakeUpHelper.hasOverlayPermission(getContext())) {
                 Toast.makeText(getContext(), "请先在权限设置中授权悬浮窗权限", Toast.LENGTH_SHORT).show();
@@ -670,14 +670,14 @@ public class SettingsFragment extends Fragment {
                 WakeUpHelper.requestOverlayPermission(getContext());
                 return;
             }
-            
+
             appConfig.setFloatingWindowEnabled(isChecked);
             updateFloatingWindowSettingsVisibility(isChecked);
-            
+
             if (isChecked) {
                 FloatingWindowService.start(getContext());
                 Toast.makeText(getContext(), "悬浮窗已开启", Toast.LENGTH_SHORT).show();
-                
+
                 if (getActivity() instanceof MainActivity) {
                     ((MainActivity) getActivity()).broadcastCurrentRecordingState();
                 }
@@ -686,10 +686,10 @@ public class SettingsFragment extends Fragment {
                 Toast.makeText(getContext(), "悬浮窗已关闭", Toast.LENGTH_SHORT).show();
             }
         });
-        
+
         // 初始化悬浮窗大小选择器
         initFloatingWindowSizeSpinner();
-        
+
         // 初始化悬浮窗透明度滑块
         initFloatingWindowAlphaSeekBar();
     }
@@ -767,7 +767,7 @@ public class SettingsFragment extends Fragment {
             }
         });
     }
-    
+
     /**
      * 初始化悬浮窗大小选择器
      */
@@ -775,12 +775,12 @@ public class SettingsFragment extends Fragment {
         if (floatingWindowSizeSpinner == null || getContext() == null) {
             return;
         }
-        
+
         isInitializingFloatingSize = true;
-        
+
         // 记录当前保存的大小值
         lastAppliedFloatingSize = appConfig.getFloatingWindowSize();
-        
+
         ArrayAdapter<String> adapter = new ArrayAdapter<>(
                 getContext(),
                 R.layout.spinner_item,
@@ -788,7 +788,7 @@ public class SettingsFragment extends Fragment {
         );
         adapter.setDropDownViewResource(R.layout.spinner_dropdown_item);
         floatingWindowSizeSpinner.setAdapter(adapter);
-        
+
         floatingWindowSizeSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
@@ -836,31 +836,31 @@ public class SettingsFragment extends Fragment {
                         sizeName = "MAX大";
                         break;
                 }
-                
+
                 // 初始化阶段不处理
                 if (isInitializingFloatingSize) {
                     return;
                 }
-                
+
                 // 与上次应用的值相同，不重复处理
                 if (sizeDp == lastAppliedFloatingSize) {
                     return;
                 }
-                
+
                 lastAppliedFloatingSize = sizeDp;
                 appConfig.setFloatingWindowSize(sizeDp);
-                
+
                 if (getContext() != null && appConfig.isFloatingWindowEnabled()) {
                     FloatingWindowService.sendUpdateFloatingWindow(getContext());
                     Toast.makeText(getContext(), "悬浮窗大小已设置为「" + sizeName + "」", Toast.LENGTH_SHORT).show();
                 }
             }
-            
+
             @Override
             public void onNothingSelected(AdapterView<?> parent) {
             }
         });
-        
+
         // 根据当前保存的尺寸确定选中项
         int currentSize = appConfig.getFloatingWindowSize();
         int selectedIndex;
@@ -886,12 +886,12 @@ public class SettingsFragment extends Fragment {
             selectedIndex = 9;  // MAX大
         }
         floatingWindowSizeSpinner.setSelection(selectedIndex);
-        
+
         floatingWindowSizeSpinner.post(() -> {
             isInitializingFloatingSize = false;
         });
     }
-    
+
     /**
      * 初始化悬浮窗透明度滑块
      */
@@ -899,36 +899,36 @@ public class SettingsFragment extends Fragment {
         if (floatingWindowAlphaSeekBar == null || floatingWindowAlphaText == null || getContext() == null) {
             return;
         }
-        
+
         floatingWindowAlphaSeekBar.setMax(80);
-        
+
         int currentAlpha = appConfig.getFloatingWindowAlpha();
         floatingWindowAlphaSeekBar.setProgress(currentAlpha - 20);
         floatingWindowAlphaText.setText(currentAlpha + "%");
-        
+
         floatingWindowAlphaSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 int alpha = progress + 20;
                 floatingWindowAlphaText.setText(alpha + "%");
             }
-            
+
             @Override
             public void onStartTrackingTouch(SeekBar seekBar) {
             }
-            
+
             @Override
             public void onStopTrackingTouch(SeekBar seekBar) {
                 int alpha = seekBar.getProgress() + 20;
                 appConfig.setFloatingWindowAlpha(alpha);
-                
+
                 if (getContext() != null && appConfig.isFloatingWindowEnabled()) {
                     FloatingWindowService.sendUpdateFloatingWindow(getContext());
                 }
             }
         });
     }
-    
+
     /**
      * 更新悬浮窗设置区域的可见性
      */
@@ -1081,26 +1081,26 @@ public class SettingsFragment extends Fragment {
     @Override
     public void onResume() {
         super.onResume();
-        
+
         // 重新检测 U盘（可能在授权后返回或U盘插拔）- 异步执行避免卡顿
         if (getContext() != null) {
             final Context context = getContext();
             final String currentLocation = appConfig != null ? appConfig.getStorageLocation() : AppConfig.STORAGE_INTERNAL;
-            
+
             // 异步检测 U盘
             new Thread(() -> {
                 boolean newHasSdCard = StorageHelper.hasExternalSdCard(context);
-                
+
                 if (getActivity() != null) {
                     getActivity().runOnUiThread(() -> {
                         if (getContext() == null) return;
-                        
+
                         if (newHasSdCard != hasExternalSdCard) {
                             hasExternalSdCard = newHasSdCard;
                             if (storageDebugButton != null) {
                                 storageDebugButton.setVisibility(hasExternalSdCard ? View.GONE : View.VISIBLE);
                             }
-                            
+
                             // 更新 Spinner 选项文字
                             if (storageLocationSpinner != null) {
                                  storageLocationOptions = new String[] {"外接U盘", "内部存储"};
@@ -1110,10 +1110,10 @@ public class SettingsFragment extends Fragment {
                                         storageLocationOptions
                                 );
                                 adapter.setDropDownViewResource(R.layout.spinner_dropdown_item);
-                                
+
                                 isInitializingStorageLocation = true;
                                 storageLocationSpinner.setAdapter(adapter);
-                                
+
                                 // 恢复用户之前的选择
                                  int selectedIndex = AppConfig.STORAGE_EXTERNAL_SD.equals(currentLocation) ? 0 : 1;
                                 storageLocationSpinner.setSelection(selectedIndex);
@@ -1122,42 +1122,42 @@ public class SettingsFragment extends Fragment {
                                 // 只是界面切换后重新检测状态，避免每次打开设置都提示"检测到U盘"
                             }
                         }
-                        
+
                         // 始终更新描述文字（可能U盘状态变化或空间变化）
                         updateStorageLocationDescriptionAsync(currentLocation);
                     });
                 }
             }).start();
-            
+
             // 更新存储占用大小显示（已经是异步的）
             updateStorageUsedSizeDisplay();
         }
-        
+
         // 更新悬浮窗开关状态
         if (floatingWindowSwitch != null && getContext() != null && appConfig != null) {
             boolean hasPermission = WakeUpHelper.hasOverlayPermission(getContext());
             boolean isEnabled = appConfig.isFloatingWindowEnabled();
-            
+
             if (isEnabled && hasPermission) {
                 FloatingWindowService.start(getContext());
             }
         }
     }
-    
+
     /**
      * 初始化录制模式配置
      */
     private void initRecordingModeConfig(View view) {
         recordingModeSpinner = view.findViewById(R.id.spinner_recording_mode);
         recordingModeDescText = view.findViewById(R.id.tv_recording_mode_desc);
-        
+
         if (recordingModeSpinner == null || getContext() == null) {
             return;
         }
-        
+
         isInitializingRecordingMode = true;
         lastAppliedRecordingMode = (appConfig != null) ? appConfig.getRecordingMode() : null;
-        
+
         ArrayAdapter<String> adapter = new ArrayAdapter<>(
                 getContext(),
                 R.layout.spinner_item,
@@ -1165,14 +1165,14 @@ public class SettingsFragment extends Fragment {
         );
         adapter.setDropDownViewResource(R.layout.spinner_dropdown_item);
         recordingModeSpinner.setAdapter(adapter);
-        
+
         recordingModeSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 String newMode;
                 String modeName;
                 String modeDesc;
-                
+
                 if (position == 0) {
                     newMode = AppConfig.RECORDING_MODE_AUTO;
                     modeName = "自动";
@@ -1188,30 +1188,30 @@ public class SettingsFragment extends Fragment {
                     modeName = "MediaCodec";
                     modeDesc = "软编码方案，解决部分设备兼容问题";
                 }
-                
+
                 updateRecordingModeDescription(modeDesc);
-                
+
                 if (isInitializingRecordingMode) {
                     return;
                 }
-                
+
                 if (newMode.equals(lastAppliedRecordingMode)) {
                     return;
                 }
-                
+
                 lastAppliedRecordingMode = newMode;
                 appConfig.setRecordingMode(newMode);
-                
+
                 if (getContext() != null) {
                     Toast.makeText(getContext(), "已切换为「" + modeName + "」模式，下次录制生效", Toast.LENGTH_SHORT).show();
                 }
             }
-            
+
             @Override
             public void onNothingSelected(AdapterView<?> parent) {
             }
         });
-        
+
         String currentMode = appConfig.getRecordingMode();
         int selectedIndex = 0;
         if (AppConfig.RECORDING_MODE_MEDIA_RECORDER.equals(currentMode)) {
@@ -1220,12 +1220,12 @@ public class SettingsFragment extends Fragment {
             selectedIndex = 2;
         }
         recordingModeSpinner.setSelection(selectedIndex);
-        
+
         recordingModeSpinner.post(() -> {
             isInitializingRecordingMode = false;
         });
     }
-    
+
     /**
      * 更新录制模式描述文字
      */
@@ -1234,20 +1234,20 @@ public class SettingsFragment extends Fragment {
             recordingModeDescText.setText(desc);
         }
     }
-    
+
     /**
      * 初始化分段时长配置
      */
     private void initSegmentDurationConfig(View view) {
         segmentDurationSpinner = view.findViewById(R.id.spinner_segment_duration);
-        
+
         if (segmentDurationSpinner == null || getContext() == null) {
             return;
         }
-        
+
         isInitializingSegmentDuration = true;
         lastAppliedSegmentDuration = (appConfig != null) ? appConfig.getSegmentDurationMinutes() : AppConfig.SEGMENT_DURATION_1_MIN;
-        
+
         ArrayAdapter<String> adapter = new ArrayAdapter<>(
                 getContext(),
                 R.layout.spinner_item,
@@ -1255,13 +1255,13 @@ public class SettingsFragment extends Fragment {
         );
         adapter.setDropDownViewResource(R.layout.spinner_dropdown_item);
         segmentDurationSpinner.setAdapter(adapter);
-        
+
         segmentDurationSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 int newDuration;
                 String durationName;
-                
+
                 if (position == 0) {
                     newDuration = AppConfig.SEGMENT_DURATION_1_MIN;
                     durationName = "1分钟";
@@ -1272,28 +1272,28 @@ public class SettingsFragment extends Fragment {
                     newDuration = AppConfig.SEGMENT_DURATION_5_MIN;
                     durationName = "5分钟";
                 }
-                
+
                 if (isInitializingSegmentDuration) {
                     return;
                 }
-                
+
                 if (newDuration == lastAppliedSegmentDuration) {
                     return;
                 }
-                
+
                 lastAppliedSegmentDuration = newDuration;
                 appConfig.setSegmentDurationMinutes(newDuration);
-                
+
                 if (getContext() != null) {
                     Toast.makeText(getContext(), "分段时长已设置为「" + durationName + "」，下次录制生效", Toast.LENGTH_SHORT).show();
                 }
             }
-            
+
             @Override
             public void onNothingSelected(AdapterView<?> parent) {
             }
         });
-        
+
         // 根据当前配置设置选中项
         int currentDuration = appConfig.getSegmentDurationMinutes();
         int selectedIndex = 0;  // 默认1分钟
@@ -1303,7 +1303,7 @@ public class SettingsFragment extends Fragment {
             selectedIndex = 2;
         }
         segmentDurationSpinner.setSelection(selectedIndex);
-        
+
         segmentDurationSpinner.post(() -> {
             isInitializingSegmentDuration = false;
         });
@@ -1382,42 +1382,42 @@ public class SettingsFragment extends Fragment {
         cbRecordCameraBack = view.findViewById(R.id.cb_record_camera_back);
         cbRecordCameraLeft = view.findViewById(R.id.cb_record_camera_left);
         cbRecordCameraRight = view.findViewById(R.id.cb_record_camera_right);
-        
+
         if (cbRecordCameraFront == null || getContext() == null || appConfig == null) {
             return;
         }
-        
+
         isInitializingRecordingCameraSelection = true;
-        
+
         // 根据摄像头数量显示/隐藏对应的 CheckBox
         int cameraCount = appConfig.getCameraCount();
-        
+
         // 前摄像头（1摄及以上都有）
         cbRecordCameraFront.setVisibility(cameraCount >= 1 ? View.VISIBLE : View.GONE);
         cbRecordCameraFront.setText(appConfig.getRecordingCameraDisplayName("front", 1));
         cbRecordCameraFront.setChecked(appConfig.isRecordingCameraEnabled("front"));
-        
+
         // 后摄像头（2摄及以上才有）
         cbRecordCameraBack.setVisibility(cameraCount >= 2 ? View.VISIBLE : View.GONE);
         cbRecordCameraBack.setText(appConfig.getRecordingCameraDisplayName("back", 2));
         cbRecordCameraBack.setChecked(appConfig.isRecordingCameraEnabled("back"));
-        
+
         // 左摄像头（4摄才有）
         cbRecordCameraLeft.setVisibility(cameraCount >= 4 ? View.VISIBLE : View.GONE);
         cbRecordCameraLeft.setText(appConfig.getRecordingCameraDisplayName("left", 3));
         cbRecordCameraLeft.setChecked(appConfig.isRecordingCameraEnabled("left"));
-        
+
         // 右摄像头（4摄才有）
         cbRecordCameraRight.setVisibility(cameraCount >= 4 ? View.VISIBLE : View.GONE);
         cbRecordCameraRight.setText(appConfig.getRecordingCameraDisplayName("right", 4));
         cbRecordCameraRight.setChecked(appConfig.isRecordingCameraEnabled("right"));
-        
+
         // 设置监听器
         android.widget.CompoundButton.OnCheckedChangeListener listener = (buttonView, isChecked) -> {
             if (isInitializingRecordingCameraSelection) {
                 return;
             }
-            
+
             // 检查是否至少有一个勾选
             if (!isChecked && !hasAtLeastOneRecordingCameraEnabled(buttonView)) {
                 // 恢复勾选状态
@@ -1425,7 +1425,7 @@ public class SettingsFragment extends Fragment {
                 Toast.makeText(getContext(), "至少需要选择一个摄像头", Toast.LENGTH_SHORT).show();
                 return;
             }
-            
+
             // 保存设置
             String position = getPositionFromCheckBox(buttonView);
             if (position != null) {
@@ -1435,18 +1435,18 @@ public class SettingsFragment extends Fragment {
                 Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show();
             }
         };
-        
+
         cbRecordCameraFront.setOnCheckedChangeListener(listener);
         cbRecordCameraBack.setOnCheckedChangeListener(listener);
         cbRecordCameraLeft.setOnCheckedChangeListener(listener);
         cbRecordCameraRight.setOnCheckedChangeListener(listener);
-        
+
         // 延迟结束初始化标记
         cbRecordCameraFront.post(() -> {
             isInitializingRecordingCameraSelection = false;
         });
     }
-    
+
     /**
      * 更新录制摄像头选择的 UI（车型切换时调用）
      */
@@ -1454,38 +1454,38 @@ public class SettingsFragment extends Fragment {
         if (cbRecordCameraFront == null || getContext() == null || appConfig == null) {
             return;
         }
-        
+
         isInitializingRecordingCameraSelection = true;
-        
+
         // 根据摄像头数量显示/隐藏对应的 CheckBox
         int cameraCount = appConfig.getCameraCount();
-        
+
         // 前摄像头（1摄及以上都有）
         cbRecordCameraFront.setVisibility(cameraCount >= 1 ? View.VISIBLE : View.GONE);
         cbRecordCameraFront.setText(appConfig.getRecordingCameraDisplayName("front", 1));
         cbRecordCameraFront.setChecked(appConfig.isRecordingCameraEnabled("front"));
-        
+
         // 后摄像头（2摄及以上才有）
         cbRecordCameraBack.setVisibility(cameraCount >= 2 ? View.VISIBLE : View.GONE);
         cbRecordCameraBack.setText(appConfig.getRecordingCameraDisplayName("back", 2));
         cbRecordCameraBack.setChecked(appConfig.isRecordingCameraEnabled("back"));
-        
+
         // 左摄像头（4摄才有）
         cbRecordCameraLeft.setVisibility(cameraCount >= 4 ? View.VISIBLE : View.GONE);
         cbRecordCameraLeft.setText(appConfig.getRecordingCameraDisplayName("left", 3));
         cbRecordCameraLeft.setChecked(appConfig.isRecordingCameraEnabled("left"));
-        
+
         // 右摄像头（4摄才有）
         cbRecordCameraRight.setVisibility(cameraCount >= 4 ? View.VISIBLE : View.GONE);
         cbRecordCameraRight.setText(appConfig.getRecordingCameraDisplayName("right", 4));
         cbRecordCameraRight.setChecked(appConfig.isRecordingCameraEnabled("right"));
-        
+
         // 延迟结束初始化标记
         cbRecordCameraFront.post(() -> {
             isInitializingRecordingCameraSelection = false;
         });
     }
-    
+
     /**
      * 检查除了当前按钮外，是否还有至少一个摄像头被勾选
      */
@@ -1504,7 +1504,7 @@ public class SettingsFragment extends Fragment {
         }
         return false;
     }
-    
+
     /**
      * 根据 CheckBox 获取对应的摄像头位置
      */
@@ -1520,7 +1520,7 @@ public class SettingsFragment extends Fragment {
         }
         return null;
     }
-    
+
     /**
      * 初始化存储位置配置
      * 注意：U盘检测涉及文件系统操作，需要异步执行避免卡顿
@@ -1529,26 +1529,26 @@ public class SettingsFragment extends Fragment {
         storageLocationSpinner = view.findViewById(R.id.spinner_storage_location);
         storageLocationDescText = view.findViewById(R.id.tv_storage_location_desc);
         storageDebugButton = view.findViewById(R.id.btn_storage_debug);
-        
+
         if (storageLocationSpinner == null || getContext() == null) {
             return;
         }
-        
+
         isInitializingStorageLocation = true;
         lastAppliedStorageLocation = (appConfig != null) ? appConfig.getStorageLocation() : null;
-        
+
         // 先使用默认状态初始化 UI（假设没有U盘，避免主线程阻塞）
         hasExternalSdCard = false;
-        
+
         // 设置调试按钮点击事件（先显示，检测完后可能隐藏）
         if (storageDebugButton != null) {
             storageDebugButton.setVisibility(View.VISIBLE);
             storageDebugButton.setOnClickListener(v -> showStorageDebugInfo());
         }
-        
+
         // 初始化 Spinner（使用默认选项，后续异步更新）
         storageLocationOptions = new String[] {"外接U盘", "内部存储"};
-        
+
         ArrayAdapter<String> adapter = new ArrayAdapter<>(
                 getContext(),
                 R.layout.spinner_item,
@@ -1556,13 +1556,13 @@ public class SettingsFragment extends Fragment {
         );
         adapter.setDropDownViewResource(R.layout.spinner_dropdown_item);
         storageLocationSpinner.setAdapter(adapter);
-        
+
         storageLocationSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 String newLocation;
                 String locationName;
-                
+
                  if (position == 0) {
                      newLocation = AppConfig.STORAGE_EXTERNAL_SD;
                      locationName = "外接U盘";
@@ -1574,23 +1574,30 @@ public class SettingsFragment extends Fragment {
                      newLocation = AppConfig.STORAGE_INTERNAL;
                      locationName = "内部存储";
                 }
-                
+
                 updateStorageLocationDescriptionAsync(newLocation);
-                
+
                 if (isInitializingStorageLocation) {
                     return;
                 }
-                
+
                 if (newLocation.equals(lastAppliedStorageLocation)) {
                     return;
                 }
-                
+
                 lastAppliedStorageLocation = newLocation;
                 appConfig.setStorageLocation(newLocation);
-                
+                // U盘存储时按U盘容量自动匹配占用上限；切回内部存储恢复用户设置。
+                StorageHelper.clearCache();
+                new Thread(() -> {
+                    int effective = appConfig.getEffectiveVideoStorageLimitGb();
+                    AppLog.i("SettingsFragment", "生效的视频存储上限: " + effective + " GB ("
+                            + newLocation + ")");
+                }, "StorageLimitRefresh").start();
+
                 // 更新中转写入开关的可见性
                 updateRelayWriteVisibility();
-                
+
                 if (getContext() != null) {
                     Toast.makeText(getContext(), "存储位置已切换为「" + locationName + "」", Toast.LENGTH_SHORT).show();
                     // 异步获取路径描述
@@ -1600,12 +1607,12 @@ public class SettingsFragment extends Fragment {
                     }).start();
                 }
             }
-            
+
             @Override
             public void onNothingSelected(AdapterView<?> parent) {
             }
         });
-        
+
         String currentLocation = appConfig.getStorageLocation();
         int selectedIndex = 0;
         // 保持用户选择的存储位置，即使U盘不可用也显示选中状态
@@ -1615,36 +1622,36 @@ public class SettingsFragment extends Fragment {
              selectedIndex = 1;
         }
         storageLocationSpinner.setSelection(selectedIndex);
-        
+
         // 显示加载中状态
         if (storageLocationDescText != null) {
             storageLocationDescText.setText("正在检测存储设备...");
         }
-        
+
         // 异步检测 U盘并更新 UI
         final String finalCurrentLocation = currentLocation;
         final int finalSelectedIndex = selectedIndex;
         new Thread(() -> {
             // 在后台线程执行耗时的 I/O 操作
             boolean detected = StorageHelper.hasExternalSdCard(getContext());
-            
+
             // 回到主线程更新 UI
             if (getActivity() != null) {
                 getActivity().runOnUiThread(() -> {
                     if (getContext() == null || storageLocationSpinner == null) {
                         return;
                     }
-                    
+
                     hasExternalSdCard = detected;
-                    
+
                     // 更新调试按钮可见性
                     if (storageDebugButton != null) {
                         storageDebugButton.setVisibility(hasExternalSdCard ? View.GONE : View.VISIBLE);
                     }
-                    
+
                     // 更新 Spinner 选项文字
                      storageLocationOptions = new String[] {"外接U盘", "内部存储"};
-                    
+
                     ArrayAdapter<String> newAdapter = new ArrayAdapter<>(
                             getContext(),
                             R.layout.spinner_item,
@@ -1652,62 +1659,62 @@ public class SettingsFragment extends Fragment {
                     );
                     newAdapter.setDropDownViewResource(R.layout.spinner_dropdown_item);
                     storageLocationSpinner.setAdapter(newAdapter);
-                    
+
                     // 恢复用户选择
                      storageLocationSpinner.setSelection(AppConfig.STORAGE_EXTERNAL_SD.equals(finalCurrentLocation) ? 0 : 1);
-                    
+
                     // 异步更新描述文字
                     updateStorageLocationDescriptionAsync(finalCurrentLocation);
-                    
+
                     storageLocationSpinner.post(() -> {
                         isInitializingStorageLocation = false;
                     });
                 });
             }
         }).start();
-        
+
         // 初始化中转写入开关
         initRelayWriteConfig(view);
     }
-    
+
     /**
      * 初始化中转写入配置
      */
     private void initRelayWriteConfig(View view) {
         relayWriteSwitch = view.findViewById(R.id.switch_relay_write);
         relayWriteDescText = view.findViewById(R.id.tv_relay_write_desc);
-        
+
         if (relayWriteSwitch == null || getContext() == null) {
             return;
         }
-        
+
         isInitializingRelayWrite = true;
-        
+
         // 加载当前设置
         boolean relayWriteEnabled = appConfig.isRelayWriteEnabled();
         relayWriteSwitch.setChecked(relayWriteEnabled);
         updateRelayWriteDescription(relayWriteEnabled);
-        
+
         // 根据存储位置显示/隐藏中转写入选项
         updateRelayWriteVisibility();
-        
+
         relayWriteSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (isInitializingRelayWrite) {
                 return;
             }
-            
+
             appConfig.setRelayWriteEnabled(isChecked);
             updateRelayWriteDescription(isChecked);
-            
-            String message = isChecked ? 
-                    "中转写入已开启：视频先写入内部存储再传输到U盘，避免录制卡顿" : 
+
+            String message = isChecked ?
+                    "中转写入已开启：视频先写入内部存储再传输到U盘，避免录制卡顿" :
                     "中转写入已关闭：视频直接写入U盘，可能因U盘速度慢导致录制卡顿";
             Toast.makeText(getContext(), message, Toast.LENGTH_LONG).show();
         });
-        
+
         isInitializingRelayWrite = false;
     }
-    
+
     /**
      * 更新中转写入开关的可见性
      * 仅在U盘存储时显示
@@ -1716,14 +1723,14 @@ public class SettingsFragment extends Fragment {
         if (relayWriteSwitch == null || relayWriteDescText == null) {
             return;
         }
-        
+
         ViewGroup parent = (ViewGroup) relayWriteSwitch.getParent();
         if (parent != null) {
             boolean useExternalSd = appConfig.isUsingExternalSdCard();
             parent.setVisibility(useExternalSd ? View.VISIBLE : View.GONE);
         }
     }
-    
+
     /**
      * 更新中转写入描述文字
      */
@@ -1731,7 +1738,7 @@ public class SettingsFragment extends Fragment {
         if (relayWriteDescText == null) {
             return;
         }
-        
+
         if (enabled) {
             relayWriteDescText.setText("已开启：视频先写入内部存储再传输到U盘，避免录制卡顿");
             relayWriteDescText.setTextColor(ContextCompat.getColor(getContext(), R.color.button_accent));
@@ -1740,7 +1747,7 @@ public class SettingsFragment extends Fragment {
             relayWriteDescText.setTextColor(ContextCompat.getColor(getContext(), R.color.text_secondary));
         }
     }
-    
+
     /**
      * 更新存储位置描述文字（同步版本，仅在已有数据时使用）
      * @deprecated 请使用 {@link #updateStorageLocationDescriptionAsync(String)} 避免主线程阻塞
@@ -1750,7 +1757,7 @@ public class SettingsFragment extends Fragment {
         // 直接调用异步版本
         updateStorageLocationDescriptionAsync(location);
     }
-    
+
     /**
      * 异步更新存储位置描述文字
      * 避免在主线程执行文件系统 I/O 操作导致卡顿
@@ -1759,24 +1766,24 @@ public class SettingsFragment extends Fragment {
         if (storageLocationDescText == null || getContext() == null) {
             return;
         }
-        
+
         // 先显示加载状态
         storageLocationDescText.setText("正在获取存储信息...");
-        
+
         final Context context = getContext();
         final boolean useExternal = AppConfig.STORAGE_EXTERNAL_SD.equals(location);
         final boolean isFallback = useExternal && !hasExternalSdCard;
-        
+
         new Thread(() -> {
             // 在后台线程执行耗时的 I/O 操作
-            java.io.File videoDir = useExternal ? 
+            java.io.File videoDir = useExternal ?
                     StorageHelper.getVideoDir(context, true) :
                     StorageHelper.getVideoDir(context, false);
             String path = videoDir.getAbsolutePath();
-            
+
             // 获取内部存储根路径用于判断
             String internalRoot = android.os.Environment.getExternalStorageDirectory().getAbsolutePath();
-            
+
             // 简化路径显示
             String displayPath;
             if (path.startsWith(internalRoot + "/")) {
@@ -1797,21 +1804,27 @@ public class SettingsFragment extends Fragment {
                 // 其他路径原样显示
                 displayPath = path;
             }
-            
+
             // 获取容量信息
             long availableSpace = StorageHelper.getAvailableSpace(videoDir);
             long totalSpace = StorageHelper.getTotalSpace(videoDir);
             String availableStr = StorageHelper.formatSize(availableSpace);
             String totalStr = StorageHelper.formatSize(totalSpace);
-            
+
             // 构建最终显示文字
             final String finalText;
+            final int effectiveLimitGb = useExternal && !isFallback
+                    ? new AppConfig(context).getEffectiveVideoStorageLimitGb() : 0;
+            String limitLine = "";
+            if (useExternal && !isFallback && effectiveLimitGb > 0) {
+                limitLine = "\n视频自动上限: " + effectiveLimitGb + " GB（按U盘容量）";
+            }
             if (isFallback) {
                 finalText = "⚠ U盘不可用，临时使用内部存储\n" + displayPath + "\n可用: " + availableStr + " / 共: " + totalStr;
             } else {
-                finalText = displayPath + "\n可用: " + availableStr + " / 共: " + totalStr;
+                finalText = displayPath + "\n可用: " + availableStr + " / 共: " + totalStr + limitLine;
             }
-            
+
             // 回到主线程更新 UI
             if (getActivity() != null) {
                 getActivity().runOnUiThread(() -> {
@@ -1822,7 +1835,7 @@ public class SettingsFragment extends Fragment {
             }
         }).start();
     }
-    
+
     /**
      * 显示存储设备调试信息
      */
@@ -1830,12 +1843,12 @@ public class SettingsFragment extends Fragment {
         if (getContext() == null) {
             return;
         }
-        
+
         StringBuilder sb = new StringBuilder();
-        
+
         // 首先检测存储权限状态
         sb.append("=== 存储权限状态 ===\n");
-        
+
         // 检查所有文件访问权限（Android 11+）
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             boolean hasAllFilesAccess = android.os.Environment.isExternalStorageManager();
@@ -1850,48 +1863,48 @@ public class SettingsFragment extends Fragment {
         } else {
             sb.append("Android 版本低于 11，无需「所有文件访问权限」\n");
         }
-        
+
         // 检查基础存储权限
         boolean hasStoragePermission;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             hasStoragePermission = androidx.core.content.ContextCompat.checkSelfPermission(
-                    getContext(), android.Manifest.permission.READ_MEDIA_VIDEO) 
+                    getContext(), android.Manifest.permission.READ_MEDIA_VIDEO)
                     == android.content.pm.PackageManager.PERMISSION_GRANTED;
             sb.append("媒体文件权限 (Android 13+): ");
         } else {
             hasStoragePermission = androidx.core.content.ContextCompat.checkSelfPermission(
-                    getContext(), android.Manifest.permission.WRITE_EXTERNAL_STORAGE) 
+                    getContext(), android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
                     == android.content.pm.PackageManager.PERMISSION_GRANTED;
             sb.append("存储读写权限: ");
         }
         sb.append(hasStoragePermission ? "已授权 ✓\n" : "未授权 ✗\n");
-        
+
         // 显示当前自定义路径
         String customPath = appConfig.getCustomSdCardPath();
         sb.append("\n=== 自定义U盘路径 ===\n");
         if (customPath != null) {
             sb.append("当前设置: " + customPath + "\n");
             java.io.File customDir = new java.io.File(customPath);
-            sb.append("路径状态: " + (customDir.exists() ? "存在" : "不存在") + 
+            sb.append("路径状态: " + (customDir.exists() ? "存在" : "不存在") +
                     ", " + (customDir.canWrite() ? "可写" : "不可写") + "\n");
         } else {
             sb.append("未设置（使用自动检测）\n");
         }
-        
+
         sb.append("\n");
-        
+
         // 然后显示存储设备检测信息
         List<String> debugInfo = StorageHelper.getStorageDebugInfo(getContext());
         for (String line : debugInfo) {
             sb.append(line).append("\n");
         }
-        
+
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(getContext(), R.style.Theme_Cam_MaterialAlertDialog)
                 .setTitle("存储设备检测信息")
                 .setMessage(sb.toString())
                 .setPositiveButton("确定", null)
                 .setNeutralButton("复制", (dialog, which) -> {
-                    android.content.ClipboardManager clipboard = 
+                    android.content.ClipboardManager clipboard =
                             (android.content.ClipboardManager) getContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
                     android.content.ClipData clip = android.content.ClipData.newPlainText("存储调试信息", sb.toString());
                     clipboard.setPrimaryClip(clip);
@@ -1902,13 +1915,13 @@ public class SettingsFragment extends Fragment {
                 })
                 .show();
     }
-    
+
     /**
      * 显示手动设置U盘路径对话框
      */
     private void showManualSdCardPathDialog() {
         if (getContext() == null) return;
-        
+
         android.widget.EditText input = new android.widget.EditText(getContext());
         input.setHint("例如: /storage/ABCD-1234");
         input.setSingleLine(true);
@@ -1916,13 +1929,13 @@ public class SettingsFragment extends Fragment {
         input.setTextColor(ContextCompat.getColor(getContext(), R.color.text_primary));
         input.setHintTextColor(ContextCompat.getColor(getContext(), R.color.text_secondary));
         input.setBackgroundResource(R.drawable.edit_text_background);
-        
+
         // 显示当前设置的路径
         String currentPath = appConfig.getCustomSdCardPath();
         if (currentPath != null) {
             input.setText(currentPath);
         }
-        
+
         // 设置边距
         android.widget.FrameLayout container = new android.widget.FrameLayout(getContext());
         android.widget.FrameLayout.LayoutParams params = new android.widget.FrameLayout.LayoutParams(
@@ -1932,7 +1945,7 @@ public class SettingsFragment extends Fragment {
         params.rightMargin = 48;
         input.setLayoutParams(params);
         container.addView(input);
-        
+
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(getContext(), R.style.Theme_Cam_MaterialAlertDialog)
                 .setTitle("手动设置U盘路径")
                 .setMessage("如果自动检测失败，你可以手动输入U盘的挂载路径。\n\n" +
@@ -1957,7 +1970,7 @@ public class SettingsFragment extends Fragment {
                         }
                         appConfig.setCustomSdCardPath(path);
                     }
-                    
+
                     // 重新检测并更新UI
                     hasExternalSdCard = StorageHelper.hasExternalSdCard(getContext());
                     if (storageDebugButton != null) {
@@ -1982,7 +1995,7 @@ public class SettingsFragment extends Fragment {
                 .setNegativeButton("取消", null)
                 .show();
     }
-    
+
     /**
      * 初始化存储清理配置
      */
@@ -2037,16 +2050,16 @@ public class SettingsFragment extends Fragment {
         photoStorageLimitEdit.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            
+
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            
+
             @Override
             public void afterTextChanged(Editable s) {
                 if (isInitializingStorageCleanup) {
                     return;
                 }
-                
+
                 int limit = 0;
                 String text = s.toString().trim();
                 if (!text.isEmpty()) {
@@ -2056,21 +2069,21 @@ public class SettingsFragment extends Fragment {
                         // 忽略无效输入
                     }
                 }
-                
+
                 appConfig.setPhotoStorageLimitGb(limit);
                 AppLog.d("SettingsFragment", "图片存储限制已设置为: " + limit + " GB");
-                
+
                 // 通知 MainActivity 重启清理任务
                 notifyStorageCleanupConfigChanged();
             }
         });
-        
+
         // 延迟结束初始化标记
         photoStorageLimitEdit.post(() -> {
             isInitializingStorageCleanup = false;
         });
     }
-    
+
     /**
      * 更新存储占用大小显示
      */
@@ -2078,16 +2091,16 @@ public class SettingsFragment extends Fragment {
         if (getContext() == null) {
             return;
         }
-        
+
         // 在后台线程计算大小，避免阻塞UI
         new Thread(() -> {
             StorageCleanupManager cleanupManager = new StorageCleanupManager(getContext());
             long videoSize = cleanupManager.getVideoUsedSize();
             long photoSize = cleanupManager.getPhotoUsedSize();
-            
+
             String videoSizeStr = "已用: " + StorageHelper.formatSize(videoSize);
             String photoSizeStr = "已用: " + StorageHelper.formatSize(photoSize);
-            
+
             // 回到主线程更新UI
             if (getActivity() != null) {
                 getActivity().runOnUiThread(() -> {
@@ -2101,7 +2114,7 @@ public class SettingsFragment extends Fragment {
             }
         }).start();
     }
-    
+
     /**
      * 通知 MainActivity 存储清理配置已更改
      */
@@ -2110,7 +2123,7 @@ public class SettingsFragment extends Fragment {
             ((MainActivity) getActivity()).restartStorageCleanupTask();
         }
     }
-    
+
     /**
      * 更新日志按钮区域的可见性（仅 Debug 开启时显示）
      */
@@ -2119,7 +2132,7 @@ public class SettingsFragment extends Fragment {
             logButtonsLayout.setVisibility(visible ? View.VISIBLE : View.GONE);
         }
     }
-    
+
     /**
      * 隐藏指定 View；EVS 模式下用于隐藏 Camera2 专属设置。
      */
@@ -2136,48 +2149,48 @@ public class SettingsFragment extends Fragment {
         if (getActivity() == null) {
             return;
         }
-        
+
         FragmentTransaction transaction = getActivity().getSupportFragmentManager().beginTransaction();
         transaction.replace(R.id.fragment_container, new ResolutionSettingsFragment());
         transaction.addToBackStack(null);
         transaction.commit();
     }
-    
+
     // ==================== 版本更新相关方法 ====================
-    
+
     /**
      * 初始化版本更新功能
      */
     private void initVersionUpdate(View view) {
         currentVersionText = view.findViewById(R.id.tv_current_version);
         checkUpdateButton = view.findViewById(R.id.btn_check_update);
-        
+
         if (currentVersionText == null || checkUpdateButton == null || getContext() == null) {
             return;
         }
-        
+
         versionUpdateManager = new VersionUpdateManager(getContext());
-        
+
         // 显示当前版本号
         String currentVersion = versionUpdateManager.getCurrentVersion();
         currentVersionText.setText("当前版本：v" + currentVersion);
-        
+
         // 设置检查更新按钮点击事件（直接检查，已有默认服务器）
         checkUpdateButton.setOnClickListener(v -> performCheckUpdate());
-        
+
         // 长按可以修改更新服务器地址（高级用户）
         checkUpdateButton.setOnLongClickListener(v -> {
             showUpdateServerConfigDialog();
             return true;
         });
     }
-    
+
     /**
      * 显示更新服务器配置对话框
      */
     private void showUpdateServerConfigDialog() {
         if (getContext() == null) return;
-        
+
         EditText inputEditText = new EditText(getContext());
         inputEditText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         inputEditText.setHint("例如：https://example.com/update/");
@@ -2185,13 +2198,13 @@ public class SettingsFragment extends Fragment {
         inputEditText.setTextColor(ContextCompat.getColor(getContext(), R.color.text_primary));
         inputEditText.setHintTextColor(ContextCompat.getColor(getContext(), R.color.text_secondary));
         inputEditText.setBackgroundResource(R.drawable.edit_text_background);
-        
+
         // 显示当前设置的地址
         String currentUrl = appConfig.getUpdateServerUrl();
         if (currentUrl != null) {
             inputEditText.setText(currentUrl);
         }
-        
+
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(getContext(), R.style.Theme_Cam_MaterialAlertDialog)
                 .setTitle("配置更新服务器")
                 .setMessage("请输入更新服务器地址。\n\n服务器目录应包含：\n• version.txt（版本号文件）\n• EVCam.apk（安装包）")
@@ -2216,17 +2229,17 @@ public class SettingsFragment extends Fragment {
                 .setNegativeButton("取消", null)
                 .show();
     }
-    
+
     /**
      * 执行版本检查
      */
     private void performCheckUpdate() {
         if (getContext() == null || versionUpdateManager == null) return;
-        
+
         // 禁用按钮防止重复点击
         checkUpdateButton.setEnabled(false);
         checkUpdateButton.setText("检查中...");
-        
+
         versionUpdateManager.checkUpdate(new VersionUpdateManager.UpdateCheckCallback() {
             @Override
             public void onUpdateAvailable(String newVersion) {
@@ -2234,14 +2247,14 @@ public class SettingsFragment extends Fragment {
                 checkUpdateButton.setText("检查 →");
                 showUpdateAvailableDialog(newVersion);
             }
-            
+
             @Override
             public void onNoUpdate() {
                 checkUpdateButton.setEnabled(true);
                 checkUpdateButton.setText("检查 →");
                 Toast.makeText(getContext(), "已是最新版本", Toast.LENGTH_SHORT).show();
             }
-            
+
             @Override
             public void onError(String error) {
                 checkUpdateButton.setEnabled(true);
@@ -2250,16 +2263,16 @@ public class SettingsFragment extends Fragment {
             }
         });
     }
-    
+
     /**
      * 显示发现新版本对话框
      */
     private void showUpdateAvailableDialog(String newVersion) {
         if (getContext() == null) return;
-        
+
         String currentVersion = versionUpdateManager.getCurrentVersion();
         String message = "当前版本：v" + currentVersion + "\n最新版本：v" + newVersion + "\n\n是否下载新版本？";
-        
+
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(getContext(), R.style.Theme_Cam_MaterialAlertDialog)
                 .setTitle("发现新版本")
                 .setMessage(message)
@@ -2269,13 +2282,13 @@ public class SettingsFragment extends Fragment {
                 .setNegativeButton("稍后再说", null)
                 .show();
     }
-    
+
     /**
      * 开始下载 APK
      */
     private void startDownload(String newVersion) {
         if (getContext() == null) return;
-        
+
         // 创建下载进度对话框
         android.app.ProgressDialog progressDialog = new android.app.ProgressDialog(getContext());
         progressDialog.setTitle("下载更新");
@@ -2289,19 +2302,19 @@ public class SettingsFragment extends Fragment {
             dialog.dismiss();
         });
         progressDialog.show();
-        
+
         versionUpdateManager.downloadApk(newVersion, new VersionUpdateManager.DownloadCallback() {
             @Override
             public void onProgress(int progress) {
                 progressDialog.setProgress(progress);
             }
-            
+
             @Override
             public void onComplete(java.io.File apkFile) {
                 progressDialog.dismiss();
                 showDownloadCompleteDialog(apkFile, newVersion);
             }
-            
+
             @Override
             public void onError(String error) {
                 progressDialog.dismiss();
@@ -2311,13 +2324,13 @@ public class SettingsFragment extends Fragment {
             }
         });
     }
-    
+
     /**
      * 显示下载完成对话框（提供 ADB 安装和手动安装两种方式）
      */
     private void showDownloadCompleteDialog(java.io.File apkFile, String newVersion) {
         if (getContext() == null) return;
-        
+
         String filePath = apkFile.getAbsolutePath();
         // 简化路径显示
         String displayPath = filePath;
@@ -2325,11 +2338,11 @@ public class SettingsFragment extends Fragment {
         if (filePath.startsWith(internalRoot)) {
             displayPath = filePath.replace(internalRoot, "内部存储");
         }
-        
-        String message = "豪越L四眼卫士 v" + newVersion + " 已下载完成！\n\n" +
+
+        String message = "23豪越L四眼卫士 v" + newVersion + " 已下载完成！\n\n" +
                 "文件位置：\n" + displayPath + "\n\n" +
                 "请选择安装方式：";
-        
+
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(getContext(), R.style.Theme_Cam_MaterialAlertDialog)
                 .setTitle("下载完成")
                 .setMessage(message)
@@ -2344,27 +2357,27 @@ public class SettingsFragment extends Fragment {
                 .setCancelable(false)
                 .show();
     }
-    
+
     /**
      * 通过 ADB 安装 APK（弹出日志对话框显示进度）
      */
     private void startAdbInstall(java.io.File apkFile) {
         if (getContext() == null) return;
-        
+
         // 创建可滚动的日志视图
         android.widget.ScrollView scrollView = new android.widget.ScrollView(getContext());
         scrollView.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         // 限制最大高度，防止对话框过大
         scrollView.setMinimumHeight(300);
-        
+
         TextView logView = new TextView(getContext());
         logView.setPadding(48, 24, 48, 24);
         logView.setTextSize(12);
         logView.setTypeface(android.graphics.Typeface.MONOSPACE);
         logView.setTextColor(ContextCompat.getColor(getContext(), R.color.text_primary));
         scrollView.addView(logView);
-        
+
         androidx.appcompat.app.AlertDialog dialog = new com.google.android.material.dialog.MaterialAlertDialogBuilder(
                 getContext(), R.style.Theme_Cam_MaterialAlertDialog)
                 .setTitle("ADB 安装更新")
@@ -2373,10 +2386,10 @@ public class SettingsFragment extends Fragment {
                 .setNegativeButton("关闭", null)
                 .create();
         dialog.show();
-        
+
         // 安装期间禁用关闭按钮
         dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
-        
+
         AdbPermissionHelper adbHelper = new AdbPermissionHelper(getContext());
         adbHelper.installApk(apkFile.getAbsolutePath(), new AdbPermissionHelper.Callback() {
             @Override
@@ -2385,7 +2398,7 @@ public class SettingsFragment extends Fragment {
                 logView.append(message + "\n");
                 scrollView.post(() -> scrollView.fullScroll(View.FOCUS_DOWN));
             }
-            
+
             @Override
             public void onComplete(boolean allSuccess) {
                 if (dialog.isShowing()) {
@@ -2402,15 +2415,15 @@ public class SettingsFragment extends Fragment {
             }
         });
     }
-    
+
     // ==================== 日志上传相关方法 ====================
-    
+
     /**
      * 显示设备名称输入对话框（首次上传时）
      */
     private void showDeviceNicknameInputDialog() {
         if (getContext() == null) return;
-        
+
         EditText inputEditText = new EditText(getContext());
         inputEditText.setInputType(InputType.TYPE_CLASS_TEXT);
         inputEditText.setHint("例如：张三的银河E5");
@@ -2419,7 +2432,7 @@ public class SettingsFragment extends Fragment {
         inputEditText.setTextColor(ContextCompat.getColor(getContext(), R.color.text_primary));
         inputEditText.setHintTextColor(ContextCompat.getColor(getContext(), R.color.text_secondary));
         inputEditText.setBackgroundResource(R.drawable.edit_text_background);
-        
+
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(getContext(), R.style.Theme_Cam_MaterialAlertDialog)
                 .setTitle("设置设备识别名称")
                 .setMessage("请输入一个便于识别的名称，用于区分不同用户的日志：")
@@ -2436,13 +2449,13 @@ public class SettingsFragment extends Fragment {
                 .setNegativeButton("取消", null)
                 .show();
     }
-    
+
     /**
      * 显示设备名称二次确认对话框（首次设置名称后）
      */
     private void showNicknameConfirmDialog(String nickname) {
         if (getContext() == null) return;
-        
+
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(getContext(), R.style.Theme_Cam_MaterialAlertDialog)
                 .setTitle("确认设备名称")
                 .setMessage("您输入的设备名称是：\n\n「" + nickname + "」\n\n确认使用此名称吗？")
@@ -2459,18 +2472,18 @@ public class SettingsFragment extends Fragment {
                 })
                 .show();
     }
-    
+
     /**
      * 显示上传确认对话框（包含名称确认和问题描述输入）
      */
     private void showUploadConfirmDialog(String nickname) {
         if (getContext() == null) return;
-        
+
         // 创建包含名称显示和问题描述输入的布局
         LinearLayout layout = new LinearLayout(getContext());
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(48, 24, 48, 8);
-        
+
         // 名称显示 - 适配夜间模式
         TextView nicknameLabel = new TextView(getContext());
         nicknameLabel.setText("上传身份：「" + nickname + "」");
@@ -2478,7 +2491,7 @@ public class SettingsFragment extends Fragment {
         nicknameLabel.setPadding(0, 0, 0, 24);
         nicknameLabel.setTextColor(ContextCompat.getColor(getContext(), R.color.text_primary));
         layout.addView(nicknameLabel);
-        
+
         // 日志选择标签
         TextView logTypeLabel = new TextView(getContext());
         logTypeLabel.setText("选择日志：");
@@ -2486,12 +2499,12 @@ public class SettingsFragment extends Fragment {
         logTypeLabel.setPadding(0, 0, 0, 8);
         logTypeLabel.setTextColor(ContextCompat.getColor(getContext(), R.color.text_secondary));
         layout.addView(logTypeLabel);
-        
+
         // 日志选择 RadioGroup
         RadioGroup logTypeGroup = new RadioGroup(getContext());
         logTypeGroup.setOrientation(RadioGroup.VERTICAL);
         logTypeGroup.setPadding(0, 0, 0, 16);
-        
+
         // 本次运行日志选项
         RadioButton currentLogRadio = new RadioButton(getContext());
         currentLogRadio.setId(View.generateViewId());
@@ -2499,7 +2512,7 @@ public class SettingsFragment extends Fragment {
         currentLogRadio.setTextColor(ContextCompat.getColor(getContext(), R.color.text_primary));
         currentLogRadio.setChecked(true);
         logTypeGroup.addView(currentLogRadio);
-        
+
         // 上次运行日志选项
         RadioButton previousLogRadio = new RadioButton(getContext());
         previousLogRadio.setId(View.generateViewId());
@@ -2512,12 +2525,12 @@ public class SettingsFragment extends Fragment {
             previousLogRadio.setText("上次运行日志（无可用日志）");
             previousLogRadio.setEnabled(false);
         }
-        previousLogRadio.setTextColor(ContextCompat.getColor(getContext(), 
+        previousLogRadio.setTextColor(ContextCompat.getColor(getContext(),
                 hasPrevious ? R.color.text_primary : R.color.text_secondary));
         logTypeGroup.addView(previousLogRadio);
-        
+
         layout.addView(logTypeGroup);
-        
+
         // 问题描述标签 - 适配夜间模式
         TextView descLabel = new TextView(getContext());
         descLabel.setText("问题描述：");
@@ -2525,7 +2538,7 @@ public class SettingsFragment extends Fragment {
         descLabel.setPadding(0, 0, 0, 8);
         descLabel.setTextColor(ContextCompat.getColor(getContext(), R.color.text_secondary));
         layout.addView(descLabel);
-        
+
         // 问题描述输入框 - 适配夜间模式
         EditText inputEditText = new EditText(getContext());
         inputEditText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
@@ -2536,7 +2549,7 @@ public class SettingsFragment extends Fragment {
         inputEditText.setHintTextColor(ContextCompat.getColor(getContext(), R.color.text_secondary));
         inputEditText.setBackgroundResource(R.drawable.edit_text_background);
         layout.addView(inputEditText);
-        
+
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(getContext(), R.style.Theme_Cam_MaterialAlertDialog)
                 .setTitle("上传日志")
                 .setView(layout)
@@ -2555,27 +2568,27 @@ public class SettingsFragment extends Fragment {
                 .setNegativeButton("取消", null)
                 .show();
     }
-    
+
     /**
      * 执行日志上传（默认上传本次运行日志）
      */
     private void performLogUpload(String deviceNickname, String problemDescription) {
         performLogUpload(deviceNickname, problemDescription, false);
     }
-    
+
     /**
      * 执行日志上传
      * @param uploadPreviousSession 是否上传上次运行的日志
      */
     private void performLogUpload(String deviceNickname, String problemDescription, boolean uploadPreviousSession) {
         if (getContext() == null) return;
-        
+
         // 禁用按钮防止重复点击
         uploadLogsButton.setEnabled(false);
         uploadLogsButton.setText("上传中...");
-        
+
         String logType = uploadPreviousSession ? "上次运行" : "本次运行";
-        
+
         AppLog.uploadLogsToServer(getContext(), deviceNickname, problemDescription, uploadPreviousSession, new AppLog.UploadCallback() {
             @Override
             public void onSuccess() {

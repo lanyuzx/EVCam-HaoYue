@@ -446,7 +446,7 @@ public class CameraRecordingService extends Service {
                 this, 0, notificationIntent, PendingIntent.FLAG_IMMUTABLE);
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("豪越L四眼卫士 录制中")
+                .setContentTitle("23豪越L四眼卫士 录制中")
                 .setContentText("正在录制行车视频")
                 .setSmallIcon(R.drawable.ic_nav_recording)
                 .setContentIntent(pendingIntent)

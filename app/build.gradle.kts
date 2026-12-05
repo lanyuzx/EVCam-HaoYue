@@ -38,8 +38,8 @@ android {
         applicationId = "com.kooo.evcam"
         minSdk = 28
         targetSdk = 36
-        versionCode = 154
-        versionName = "1.7.3-test-12050159"
+        versionCode = 193
+        versionName = "1.7.3-test-12052610"
 
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -88,8 +88,7 @@ android {
     sourceSets {
         getByName("main") {
             assets.directories.add("../assets")
-            // 23 款模块随 APK 分发：构建时把源码目录打成 zip，
-            // App 用这份包完成一键安装，避免第二份可执行 .so。
+            // 23 款模块随 APK 分发：构建时把源码目录打成 zip，App 里可一键升级模块。
             assets.directories.add(layout.buildDirectory.dir("generated/avmModuleAssets").get().asFile.absolutePath)
         }
     }
@@ -134,6 +133,8 @@ android {
         val outDir = layout.buildDirectory.dir("generated/avmModuleAssets/avm").get().asFile
         val zipFile = File(outDir, "evcam_avm_hook_selfheal.zip")
         val moduleDir = rootProject.file("magisk/evcam_avm_hook")
+        // 加载 hook 的入口脚本：init 里实际启动的是这个 wrapper，它再 exec ecarx_avm.real。
+        val wrapper = moduleDir.resolve("system/vendor/bin/ecarx_avm")
         val hookSo = layout.buildDirectory.file("generated/avmHook/evcam_avm_hook.so").get().asFile
         inputs.dir(moduleDir)
         inputs.file(hookSo)
@@ -156,7 +157,7 @@ android {
                     stream.closeEntry()
                 }
                 val binaries = listOf(
-                    "system/vendor/bin/ecarx_avm" to moduleDir.resolve("system/vendor/bin/ecarx_avm"),
+                    "system/vendor/bin/ecarx_avm" to wrapper,
                     "system/vendor/bin/ecarx_avm.real" to moduleDir.resolve("system/vendor/bin/ecarx_avm.real"),
                     "system/vendor/lib64/evcam_avm_hook.so" to hookSo)
                 for ((name, file) in binaries) {

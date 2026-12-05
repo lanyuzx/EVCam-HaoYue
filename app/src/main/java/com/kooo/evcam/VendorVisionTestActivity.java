@@ -37,7 +37,9 @@ import java.util.Locale;
 public class VendorVisionTestActivity extends Activity {
 
     private static final String TAG = "VendorVisionTest";
-    private static final String SOCKET_NAME = "evcam_evs";
+    /** 23 款：AVM hook 的采集成端是 @evcam_avm；其他机型是 @evcam_evs。 */
+    private final String socketName =
+            AppConfig.isAvmHookDevice() ? "evcam_avm" : "evcam_evs";
     private static final int HEADER_SIZE = 40;
     private static final int MAGIC = 0x45564331;
     private static final int MAX_FRAME_BYTES = 64 * 1024 * 1024;
@@ -123,17 +125,17 @@ public class VendorVisionTestActivity extends Activity {
     private void connectLoop(int gen) {
         if (!running || connecting || gen != generation) return;
         connecting = true;
-        updateStatus("连接 @evcam_evs ...");
+        updateStatus("连接 @" + socketName + " ...");
 
         readThread = new Thread(() -> {
             LocalSocket local = null;
             try {
                 local = new LocalSocket();
-                local.connect(new LocalSocketAddress(SOCKET_NAME,
+                local.connect(new LocalSocketAddress(socketName,
                         LocalSocketAddress.Namespace.ABSTRACT));
                 socket = local;
                 connectedAt = System.currentTimeMillis();
-                AppLog.i(TAG, "connected to @" + SOCKET_NAME);
+                AppLog.i(TAG, "connected to @" + socketName);
                 mainHandler.post(() -> updateStatus("已连接，等待原始帧..."));
 
                 DataInputStream dis = new DataInputStream(local.getInputStream());
@@ -213,22 +215,35 @@ public class VendorVisionTestActivity extends Activity {
         saveExecutor.execute(() -> saveRaw(cameraId, width, height, format,
                 stride, data));
 
-        // Java 逐像素 YUYV->ARGB 也要 15-40ms，同样节流在读线程之外？
-        // 这里保持同步但有 200ms/机位 间隔限制，空闲时几乎不触发。
+        // Java 逐像素转换较慢：按 200ms/机位 节流，并且只解码到显示尺寸，
+        // 避免 1280x800 全尺寸 ARGB 每帧分配几十 MB 导致 OOM / 卡死。
         long now = SystemClock.uptimeMillis();
         if (now - lastPreviewAt[cameraId] >= PREVIEW_INTERVAL_MS) {
             lastPreviewAt[cameraId] = now;
             previewFrames[cameraId]++;
             long t0 = SystemClock.uptimeMillis();
+            int targetW = 640;
             Bitmap bitmap = convertToBitmap(width, height, format, stride,
-                    data);
+                    data, targetW);
             if (bitmap != null && frameCount % 30 == 0) {
-                AppLog.i(TAG, "convert cam=%d ms="
+                AppLog.i(TAG, "convert cam=" + cameraId + " ms="
                         + (SystemClock.uptimeMillis() - t0));
             }
             if (bitmap != null) {
                 final int cam = cameraId;
-                mainHandler.post(() -> frameViews[cam].setImageBitmap(bitmap));
+                mainHandler.post(() -> {
+                    if (isFinishing() || isDestroyed() || !running) {
+                        bitmap.recycle();
+                        return;
+                    }
+                    frameViews[cam].setImageBitmap(bitmap);
+                    // 有画面后去掉“等待”提示，避免盖住状态信息。
+                    if (previewFrames[cam] == 1 && statusView != null) {
+                        updateStatus("原始画面出流中  cam0/1/2/3="
+                                + cameraFrames[0] + "/" + cameraFrames[1] + "/"
+                                + cameraFrames[2] + "/" + cameraFrames[3]);
+                    }
+                });
             }
         }
 
@@ -325,18 +340,21 @@ public class VendorVisionTestActivity extends Activity {
     }
 
     private static Bitmap convertToBitmap(int width, int height, int format,
-                                          int stride, byte[] data) {
+                                          int stride, byte[] data, int targetWidth) {
         try {
             if (width <= 0 || height <= 0 || stride <= 0) return null;
-            if ((long) stride * height > data.length + 64L) return null;
-            if (format == 1 || format == 2) {
-                return rgbaToBitmap(width, height, stride, data, false);
-            }
-            if (format == 5) {
-                return rgbaToBitmap(width, height, stride, data, true);
+            if ((long) stride * height > data.length + 64L) {
+                // YUYV 的 stride 可能是字节数也可能是像素数，按字节再校验一次。
+                if ((long) stride * height / 2 > data.length + 64L) return null;
             }
             if (format == 0x56595559) {
-                return yuyvToBitmap(width, height, stride, data);
+                return yuyvToBitmap(width, height, stride, data, targetWidth);
+            }
+            if (format == 1 || format == 2) {
+                return rgbaToBitmap(width, height, stride, data, false, targetWidth);
+            }
+            if (format == 5) {
+                return rgbaToBitmap(width, height, stride, data, true, targetWidth);
             }
             if (format == 17) {
                 return yuv420ToBitmap(width, height, stride, data, true);
@@ -355,44 +373,53 @@ public class VendorVisionTestActivity extends Activity {
     }
 
     private static Bitmap rgbaToBitmap(int width, int height, int stride,
-                                       byte[] data, boolean bgra) {
-        int[] pixels = new int[width * height];
-        for (int y = 0; y < height; y++) {
+                                       byte[] data, boolean bgra, int targetWidth) {
+        int step = Math.max(1, width / Math.max(1, targetWidth));
+        int ow = width / step;
+        int oh = height / step;
+        int[] pixels = new int[ow * oh];
+        for (int oy = 0; oy < oh; oy++) {
+            int y = oy * step;
             int row = y * stride;
-            for (int x = 0; x < width; x++) {
-                int o = row + x * 4;
+            for (int ox = 0; ox < ow; ox++) {
+                int o = row + ox * step * 4;
                 if (o + 3 >= data.length) break;
                 int c0 = data[o] & 0xff;
                 int c1 = data[o + 1] & 0xff;
                 int c2 = data[o + 2] & 0xff;
-                int a = data[o + 3] & 0xff;
                 int r = bgra ? c2 : c0;
                 int b = bgra ? c0 : c2;
-                pixels[y * width + x] = (a << 24) | (r << 16) | (c1 << 8) | b;
+                pixels[oy * ow + ox] = 0xff000000 | (r << 16) | (c1 << 8) | b;
             }
         }
-        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888);
+        return Bitmap.createBitmap(pixels, ow, oh, Bitmap.Config.ARGB_8888);
     }
 
     private static Bitmap yuyvToBitmap(int width, int height, int stride,
-                                       byte[] data) {
-        int[] pixels = new int[width * height];
-        for (int y = 0; y < height; y++) {
-            int row = y * stride;
-            for (int x = 0; x < width; x += 2) {
-                int o = row + x * 2;
+                                       byte[] data, int targetWidth) {
+        int step = Math.max(2, width / Math.max(1, targetWidth));
+        step += step & 1; // 保持偶数，YUYV 宏像素对齐
+        int ow = Math.max(2, width / step);
+        int oh = Math.max(1, height / step);
+        int rowBytes = stride >= width * 2 ? stride : width * 2;
+        int[] pixels = new int[ow * oh];
+        for (int oy = 0; oy < oh; oy++) {
+            int y = oy * step;
+            int row = y * rowBytes;
+            for (int ox = 0; ox < ow; ox += 2) {
+                int o = row + ox * step * 2;
                 if (o + 3 >= data.length) break;
                 int y0 = data[o] & 0xff;
                 int u = (data[o + 1] & 0xff) - 128;
                 int y1 = data[o + 2] & 0xff;
                 int v = (data[o + 3] & 0xff) - 128;
-                pixels[y * width + x] = yuvToArgb(y0, u, v);
-                if (x + 1 < width) {
-                    pixels[y * width + x + 1] = yuvToArgb(y1, u, v);
+                pixels[oy * ow + ox] = yuvToArgb(y0, u, v);
+                if (ox + 1 < ow) {
+                    pixels[oy * ow + ox + 1] = yuvToArgb(y1, u, v);
                 }
             }
         }
-        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888);
+        return Bitmap.createBitmap(pixels, ow, oh, Bitmap.Config.ARGB_8888);
     }
 
     /** NV21: VU interleaved; otherwise U V. */

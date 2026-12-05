@@ -111,7 +111,8 @@ public final class AvmColdStartRecovery {
         if (EvsCaptureStarter.isSocketAvailable()) {
             return new Result(false, true, "hook already listening");
         }
-        // wrapper 起了进程但 hook 没加载：重启只会重演，直接告诉用户要重刷模块。
+        // 原厂进程先于模块覆盖启动时，进程里既没有 wrapper 也没有 hook；
+        // 这种情况下重启一次会走 wrapper，所以这里只拦“wrapper 已生效但 hook 没加载”。
         if (isHookLoadedButBroken(context)) {
             return new Result(false, false,
                     "模块已生效但 hook 未加载，请重新安装模块并重启");
@@ -122,6 +123,15 @@ public final class AvmColdStartRecovery {
         }
 
         String fingerprint = getprop(context, "ro.build.fingerprint");
+        if (fingerprint == null) {
+            // 读不到固件标识：区分“本机不支持”和“没有 root 通道可读”。
+            String root = EvsCaptureStarter.describeRootAccess(context);
+            if (root.startsWith("local adb")) {
+                // 本地 ADB 能拿到 root，但命令执行仍失败，需要单独定位，不能当成无 root。
+                return new Result(false, false, "root command failed (" + root + ")");
+            }
+            return new Result(false, false, "root unavailable (" + root + ")");
+        }
         if (!FIRMWARE_FINGERPRINT.equals(fingerprint)) {
             return new Result(false, false, "unsupported firmware: " + fingerprint);
         }
@@ -179,23 +189,33 @@ public final class AvmColdStartRecovery {
         String pid = firstLine(EvsCaptureStarter.runRootCommand(context,
                 "pidof ecarx_avm.real 2>/dev/null || pidof ecarx_avm 2>/dev/null"));
         if (pid == null || !pid.matches("\\d+")) return null;
+        // 只取该 AVM 进程最近 15 秒内的状态行：旧缓存行不能当作当前挡位。
+        // 原厂每 3 秒上报一次挡位/车速，用 epoch 秒比较；拿不到时间戳时退回最近 200 行。
         String log = EvsCaptureStarter.runRootCommand(context,
-                "logcat -d -t 200 -s ecarx_avm_state");
+                "logcat -d -v epoch --pid=" + pid + " -s ecarx_avm_state");
         if (log == null) log = "";
+        long nowSec = System.currentTimeMillis() / 1000L;
 
         String gear = null;
         String speed = null;
         boolean reverseOff = false;
         boolean softAvmOff = false;
         for (String line : log.split("\n")) {
-            if (line.contains("VehId=Vehicle_Gear value=")) {
-                gear = lastToken(line);
-            } else if (line.contains("VehId=Vehicle_IPK_Speed value=")) {
-                speed = lastToken(line);
-            } else if (line.contains("isReverseState=")) {
-                reverseOff = line.trim().endsWith(",isReverseState=0");
-            } else if (line.contains("isSoftAvmState=")) {
-                softAvmOff = line.trim().endsWith(",isSoftAvmState=0");
+            String t = line.trim();
+            String ts = t.split("\\s+", 2)[0];
+            try {
+                if (nowSec - (long) Double.parseDouble(ts) > 15) continue;
+            } catch (NumberFormatException ignored) {
+                // 没有时间戳的行（-t 模式）也接受。
+            }
+            if (t.contains("VehId=Vehicle_Gear value=")) {
+                gear = lastToken(t);
+            } else if (t.contains("VehId=Vehicle_IPK_Speed value=")) {
+                speed = lastToken(t);
+            } else if (t.contains("isReverseState=")) {
+                reverseOff = t.endsWith(",isReverseState=0");
+            } else if (t.contains("isSoftAvmState=")) {
+                softAvmOff = t.endsWith(",isSoftAvmState=0");
             }
         }
         boolean parked = "value=0x05".equals(gear);
@@ -254,33 +274,10 @@ public final class AvmColdStartRecovery {
         return "";
     }
 
-    /**
-     * 设备上已安装模块的版本（读 /data/adb/modules/evcam_avm_hook/module.prop）。
-     *
-     * <p>先把 module.prop 复制到应用可读的位置再读：直接 cat 需要应用拿到 root，
-     * 拿不到 root 时会被误判成“未安装”。
-     */
+    /** 设备上已安装模块的版本（读 /data/adb/modules/evcam_avm_hook/module.prop）。 */
     public static String readInstalledModuleVersion(Context context) {
         String text = EvsCaptureStarter.runRootCommand(context,
                 "cat /data/adb/modules/evcam_avm_hook/module.prop 2>/dev/null");
-        String version = parseVersionLine(text);
-        if (!version.isEmpty()) return version;
-
-        // 没有 root 时退回到应用私有目录里由 shell 授权脚本写入的副本。
-        java.io.File cached = new java.io.File(context.getFilesDir(), "installed_module.prop");
-        if (cached.isFile()) {
-            try {
-                version = parseVersionLine(new String(java.nio.file.Files.readAllBytes(
-                        cached.toPath()), java.nio.charset.StandardCharsets.UTF_8));
-                if (!version.isEmpty()) return version;
-            } catch (Throwable t) {
-                AppLog.w("AvmRecovery", "installed module cache unreadable: " + t);
-            }
-        }
-        return "";
-    }
-
-    private static String parseVersionLine(String text) {
         if (text == null || text.startsWith("(failed")) return "";
         for (String line : text.split("\n")) {
             if (line.startsWith("version=")) return line.substring(8).trim();

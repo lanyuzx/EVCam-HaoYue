@@ -12,27 +12,27 @@ import java.util.List;
 /**
  * 存储帮助类
  * 提供U盘检测和存储路径管理功能
- * 
+ *
  * 性能优化：使用内存缓存减少重复的文件系统 I/O 操作
  */
 public class StorageHelper {
     private static final String TAG = "StorageHelper";
-    
+
     // 存储目录名称
     public static final String VIDEO_DIR_NAME = "EVCam_Video";
     public static final String PHOTO_DIR_NAME = "EVCam_Photo";
     public static final String LOG_DIR_NAME = "EVCam_Log";
-    
+
     // ==================== 内存缓存（性能优化）====================
     // U盘检测结果缓存（避免重复的文件系统 I/O）
     private static volatile Boolean cachedHasSdCard = null;
     private static volatile File cachedSdCardRoot = null;
     private static volatile long cacheTimestamp = 0;
     private static final long CACHE_VALIDITY_MS = 5000;  // 缓存有效期：5秒
-    
+
     // 用于同步的锁对象
     private static final Object cacheLock = new Object();
-    
+
     /**
      * 清除内存缓存（U盘插拔时调用）
      */
@@ -44,14 +44,14 @@ public class StorageHelper {
             AppLog.d(TAG, "U盘检测缓存已清除");
         }
     }
-    
+
     /**
      * 检查缓存是否有效
      */
     private static boolean isCacheValid() {
         return cacheTimestamp > 0 && (System.currentTimeMillis() - cacheTimestamp) < CACHE_VALIDITY_MS;
     }
-    
+
     /**
      * 检测是否有U盘（并且可以写入公共目录）
      * 使用内存缓存，5秒内不重复检测
@@ -65,11 +65,11 @@ public class StorageHelper {
                 return cachedHasSdCard;
             }
         }
-        
+
         // 缓存无效，执行检测
         File sdCardRoot = getExternalSdCardRoot(context);
         boolean result = false;
-        
+
         if (sdCardRoot != null && sdCardRoot.exists()) {
             // 检查 DCIM 目录是否可写
             File dcimDir = new File(sdCardRoot, Environment.DIRECTORY_DCIM);
@@ -82,16 +82,16 @@ public class StorageHelper {
             }
             result = dcimDir.exists() && dcimDir.canWrite();
         }
-        
+
         // 更新缓存
         synchronized (cacheLock) {
             cachedHasSdCard = result;
             cacheTimestamp = System.currentTimeMillis();
         }
-        
+
         return result;
     }
-    
+
     /**
      * 检测是否发生了U盘回退
      * 即：用户选择了U盘存储，但U盘不可用，实际使用内部存储
@@ -100,17 +100,17 @@ public class StorageHelper {
      */
     public static boolean isSdCardFallback(Context context) {
         if (context == null) return false;
-        
+
         AppConfig config = new AppConfig(context);
         // 只有当用户选择了U盘时才需要检测回退
         if (!config.isUsingExternalSdCard()) {
             return false;
         }
-        
+
         // 检测U盘是否可用
         return !hasExternalSdCard(context);
     }
-    
+
     /**
      * 获取U盘路径
      * @param context 上下文
@@ -120,16 +120,16 @@ public class StorageHelper {
         if (context == null) {
             return null;
         }
-        
+
         try {
             // 获取所有外部存储设备
             File[] externalDirs = context.getExternalFilesDirs(null);
-            
+
             if (externalDirs == null || externalDirs.length < 2) {
                 AppLog.d(TAG, "未检测到U盘（仅有内部存储）");
                 return null;
             }
-            
+
             // 第一个是内部存储，第二个及以后是U盘
             for (int i = 1; i < externalDirs.length; i++) {
                 File dir = externalDirs[i];
@@ -144,7 +144,7 @@ public class StorageHelper {
                             return sdRoot;
                         }
                     }
-                    
+
                     // 如果无法获取根目录，返回应用专属目录的上级目录
                     AppLog.d(TAG, "检测到U盘（应用目录）: " + dir.getAbsolutePath());
                     return dir;
@@ -153,10 +153,10 @@ public class StorageHelper {
         } catch (Exception e) {
             AppLog.e(TAG, "检测U盘失败", e);
         }
-        
+
         return null;
     }
-    
+
     /**
      * 获取U盘的应用专属目录
      * @param context 上下文
@@ -166,10 +166,10 @@ public class StorageHelper {
         if (context == null) {
             return null;
         }
-        
+
         try {
             File[] externalDirs = context.getExternalFilesDirs(null);
-            
+
             if (externalDirs != null && externalDirs.length >= 2) {
                 File dir = externalDirs[1];
                 if (dir != null) {
@@ -183,10 +183,10 @@ public class StorageHelper {
         } catch (Exception e) {
             AppLog.e(TAG, "获取U盘应用目录失败", e);
         }
-        
+
         return null;
     }
-    
+
     /**
      * 获取视频存储目录
      * @param context 上下文
@@ -196,7 +196,7 @@ public class StorageHelper {
     public static File getVideoDir(Context context, boolean useExternalSd) {
         return getStorageDir(context, useExternalSd, VIDEO_DIR_NAME, Environment.DIRECTORY_DCIM);
     }
-    
+
     /**
      * 获取图片存储目录
      * @param context 上下文
@@ -206,7 +206,7 @@ public class StorageHelper {
     public static File getPhotoDir(Context context, boolean useExternalSd) {
         return getStorageDir(context, useExternalSd, PHOTO_DIR_NAME, Environment.DIRECTORY_DCIM);
     }
-    
+
     /**
      * 获取日志存储目录
      * @param context 上下文
@@ -216,7 +216,7 @@ public class StorageHelper {
     public static File getLogDir(Context context, boolean useExternalSd) {
         return getStorageDir(context, useExternalSd, LOG_DIR_NAME, Environment.DIRECTORY_DOWNLOADS);
     }
-    
+
     /**
      * 根据 AppConfig 配置获取视频存储目录
      * @param context 上下文
@@ -226,7 +226,7 @@ public class StorageHelper {
         AppConfig config = new AppConfig(context);
         return getVideoDir(context, config.isUsingExternalSdCard());
     }
-    
+
     /**
      * 获取录制时实际写入的目录
      * 如果启用了中转写入，返回临时目录；否则返回最终存储目录
@@ -235,7 +235,7 @@ public class StorageHelper {
      */
     public static File getRecordingDir(Context context) {
         AppConfig config = new AppConfig(context);
-        
+
         // 检查是否应该使用中转写入
         if (config.shouldUseRelayWrite()) {
             // 使用临时目录（内部存储的缓存目录）
@@ -250,11 +250,11 @@ public class StorageHelper {
             }
             return tempDir;
         }
-        
+
         // 不使用中转写入，直接返回最终存储目录
         return getVideoDir(context);
     }
-    
+
     /**
      * 获取视频的最终存储目录
      * 即使启用了中转写入，这个方法也返回最终的目标目录
@@ -265,7 +265,7 @@ public class StorageHelper {
         AppConfig config = new AppConfig(context);
         return getVideoDir(context, config.isUsingExternalSdCard());
     }
-    
+
     /**
      * 检查临时目录是否有足够空间
      * @param context 上下文
@@ -277,7 +277,7 @@ public class StorageHelper {
         long available = getAvailableSpace(cacheDir);
         return available > requiredBytes;
     }
-    
+
     /**
      * 获取临时目录的可用空间
      * @param context 上下文
@@ -286,7 +286,7 @@ public class StorageHelper {
     public static long getTempAvailableSpace(Context context) {
         return getAvailableSpace(context.getCacheDir());
     }
-    
+
     /**
      * 根据 AppConfig 配置获取图片存储目录
      * @param context 上下文
@@ -296,7 +296,7 @@ public class StorageHelper {
         AppConfig config = new AppConfig(context);
         return getPhotoDir(context, config.isUsingExternalSdCard());
     }
-    
+
     /**
      * 获取存储目录
      * @param context 上下文
@@ -307,7 +307,7 @@ public class StorageHelper {
      */
     private static File getStorageDir(Context context, boolean useExternalSd, String dirName, String parentDirType) {
         File dir;
-        
+
         if (useExternalSd) {
             // 使用U盘的公共目录（U盘/DCIM/EVCam_Video 或 U盘/DCIM/EVCam_Photo）
             File sdCardRoot = getExternalSdCardRoot(context);
@@ -324,7 +324,7 @@ public class StorageHelper {
             // 使用内部存储的公共目录
             dir = new File(Environment.getExternalStoragePublicDirectory(parentDirType), dirName);
         }
-        
+
         // 确保目录存在
         if (!dir.exists()) {
             boolean created = dir.mkdirs();
@@ -334,10 +334,37 @@ public class StorageHelper {
                 AppLog.e(TAG, "创建存储目录失败: " + dir.getAbsolutePath());
             }
         }
-        
+
         return dir;
     }
-    
+
+    /**
+     * 读取U盘总容量（字节）。没有U盘或读取失败返回 0。
+     * 使用已探测到的路径，避免重复扫描挂载表。
+     */
+    public static long detectSdCardTotalBytes() {
+        File root = getExternalSdCardRoot(null);
+        if (root == null) return 0;
+        try {
+            return getTotalSpace(root);
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /** 程序级 Context：用于不依赖界面的U盘路径缓存读取（AppConfig 需要）。 */
+    private static volatile android.content.Context appContext;
+
+    public static void initAppContext(android.content.Context context) {
+        if (context != null) {
+            appContext = context.getApplicationContext();
+        }
+    }
+
+    private static android.content.Context appContextForSdCard() {
+        return appContext;
+    }
+
     /**
      * 获取U盘根目录（用于写入公共目录）
      * 优化检测逻辑：内存缓存优先 + SharedPreferences缓存 + 无感切换不同U盘
@@ -345,10 +372,14 @@ public class StorageHelper {
      * @return U盘根目录，如果没有则返回 null
      */
     public static File getExternalSdCardRoot(Context context) {
+        // 检测只用路径缓存，不依赖界面 Context。
+        if (context == null) {
+            context = appContext;
+        }
         if (context == null) {
             return null;
         }
-        
+
         // 优先检查内存缓存（最快，避免任何 I/O）
         synchronized (cacheLock) {
             if (isCacheValid() && cachedSdCardRoot != null) {
@@ -361,25 +392,25 @@ public class StorageHelper {
                 cachedHasSdCard = null;
             }
         }
-        
+
         // 内存缓存未命中，执行检测
         File result = getExternalSdCardRootInternal(context);
-        
+
         // 更新内存缓存
         synchronized (cacheLock) {
             cachedSdCardRoot = result;
             cacheTimestamp = System.currentTimeMillis();
         }
-        
+
         return result;
     }
-    
+
     /**
      * 实际执行U盘检测（内部方法，不使用缓存）
      */
     private static File getExternalSdCardRootInternal(Context context) {
         AppConfig config = new AppConfig(context);
-        
+
         // 方法0：优先使用用户手动设置的路径
         String customPath = config.getCustomSdCardPath();
         if (customPath != null && !customPath.isEmpty()) {
@@ -388,7 +419,7 @@ public class StorageHelper {
                 return customDir;
             }
         }
-        
+
         // 方法1：检测上次 SharedPreferences 缓存的路径（比重新检测快）
         String spCachedPath = config.getLastDetectedSdPath();
         if (spCachedPath != null && !spCachedPath.isEmpty()) {
@@ -398,7 +429,7 @@ public class StorageHelper {
             }
             // 缓存的路径不可用了（U盘拔出或更换），继续检测
         }
-        
+
         // 方法2：读取 /proc/mounts（快速可靠，能看到所有挂载的存储设备）
         // 会检测任何 XXXX-XXXX 格式的 SD 卡，实现无感切换
         File sdRoot = getSdCardFromMounts();
@@ -407,7 +438,7 @@ public class StorageHelper {
             config.setLastDetectedSdPath(sdRoot.getAbsolutePath());
             return sdRoot;
         }
-        
+
         // 方法3：通过 getExternalFilesDirs 获取（标准 API）
         sdRoot = getSdCardFromExternalFilesDirs(context);
         if (sdRoot != null) {
@@ -415,11 +446,11 @@ public class StorageHelper {
             config.setLastDetectedSdPath(sdRoot.getAbsolutePath());
             return sdRoot;
         }
-        
+
         AppLog.d(TAG, "未检测到U盘");
         return null;
     }
-    
+
     /**
      * 方法1：读取 /proc/mounts 查找 SD 卡
      * 这是最可靠的方法，能看到系统实际挂载的所有存储设备
@@ -433,7 +464,7 @@ public class StorageHelper {
             while ((line = reader.readLine()) != null) {
                 String[] parts = line.split("\\s+");
                 if (parts.length < 2) continue;
-                
+
                 String mountPoint = parts[1];
                 if (isRemovableStorageMount(mountPoint)) {
                     File sdCard = new File(mountPoint);
@@ -450,7 +481,7 @@ public class StorageHelper {
         }
         return null;
     }
-    
+
     /**
      * 方法2：通过标准 API getExternalFilesDirs 获取 SD 卡
      * 接受 Android UUID 卷标和车机 USB OTG 卷标
@@ -458,11 +489,11 @@ public class StorageHelper {
     private static File getSdCardFromExternalFilesDirs(Context context) {
         try {
             File[] externalDirs = context.getExternalFilesDirs(null);
-            
+
             if (externalDirs == null || externalDirs.length < 2) {
                 return null;
             }
-            
+
             // 第一个是内部存储，第二个及以后可能是U盘
             for (int i = 1; i < externalDirs.length; i++) {
                 File dir = externalDirs[i];
@@ -486,9 +517,9 @@ public class StorageHelper {
         }
         return null;
     }
-    
-    
-    
+
+
+
     /**
      * 获取所有检测到的存储设备信息（用于调试）
      * @param context 上下文
@@ -496,13 +527,13 @@ public class StorageHelper {
      */
     public static List<String> getStorageDebugInfo(Context context) {
         List<String> info = new ArrayList<>();
-        
+
         // 0. 显示内部存储路径（用于对比）
         info.add("=== 内部存储 ===");
         String internalPath = Environment.getExternalStorageDirectory().getAbsolutePath();
         info.add("路径: " + internalPath);
         info.add("");
-        
+
         // 1. /proc/mounts 内容（最可靠的挂载信息）
         info.add("=== /proc/mounts ===");
         try {
@@ -529,7 +560,7 @@ public class StorageHelper {
         } catch (Exception e) {
             info.add("读取失败: " + e.getMessage());
         }
-        
+
         // 2. getExternalFilesDirs 信息
         info.add("");
         info.add("=== getExternalFilesDirs ===");
@@ -551,7 +582,7 @@ public class StorageHelper {
         } catch (Exception e) {
             info.add("错误: " + e.getMessage());
         }
-        
+
         // 3. 自定义路径
         info.add("");
         info.add("=== 自定义路径 ===");
@@ -564,7 +595,7 @@ public class StorageHelper {
         } else {
             info.add("未设置");
         }
-        
+
         // 4. 检测结果
         info.add("");
         info.add("=== 检测结果 ===");
@@ -575,7 +606,7 @@ public class StorageHelper {
         } else {
             info.add("未检测到U盘");
         }
-        
+
         return info;
     }
 
@@ -583,7 +614,7 @@ public class StorageHelper {
         return path.matches("/storage/[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")
                 || path.matches("/storage/usbotg-[A-Za-z0-9._-]+");
     }
-    
+
     /**
      * 获取存储空间信息
      * @param path 存储路径
@@ -593,7 +624,7 @@ public class StorageHelper {
         if (path == null || !path.exists()) {
             return -1;
         }
-        
+
         try {
             StatFs stat = new StatFs(path.getAbsolutePath());
             return stat.getAvailableBlocksLong() * stat.getBlockSizeLong();
@@ -602,7 +633,7 @@ public class StorageHelper {
             return -1;
         }
     }
-    
+
     /**
      * 获取总存储空间
      * @param path 存储路径
@@ -612,7 +643,7 @@ public class StorageHelper {
         if (path == null || !path.exists()) {
             return -1;
         }
-        
+
         try {
             StatFs stat = new StatFs(path.getAbsolutePath());
             return stat.getBlockCountLong() * stat.getBlockSizeLong();
@@ -621,7 +652,7 @@ public class StorageHelper {
             return -1;
         }
     }
-    
+
     /**
      * 格式化存储大小显示
      * @param bytes 字节数
@@ -631,11 +662,11 @@ public class StorageHelper {
         if (bytes < 0) {
             return "未知";
         }
-        
+
         final long KB = 1024;
         final long MB = KB * 1024;
         final long GB = MB * 1024;
-        
+
         if (bytes >= GB) {
             return String.format("%.1f GB", (double) bytes / GB);
         } else if (bytes >= MB) {
@@ -646,7 +677,7 @@ public class StorageHelper {
             return bytes + " B";
         }
     }
-    
+
     /**
      * 获取存储信息描述
      * @param context 上下文
@@ -656,7 +687,7 @@ public class StorageHelper {
     public static String getStorageInfoDesc(Context context, boolean useExternalSd) {
         File storageDir;
         String storageName;
-        
+
         if (useExternalSd) {
             storageDir = getExternalSdCardRoot(context);
             storageName = "U盘";
@@ -667,20 +698,20 @@ public class StorageHelper {
             storageDir = Environment.getExternalStorageDirectory();
             storageName = "内部存储";
         }
-        
+
         long available = getAvailableSpace(storageDir);
         long total = getTotalSpace(storageDir);
-        
+
         if (available < 0 || total < 0) {
             return storageName;
         }
-        
-        return String.format("%s（可用 %s / 共 %s）", 
-                storageName, 
-                formatSize(available), 
+
+        return String.format("%s（可用 %s / 共 %s）",
+                storageName,
+                formatSize(available),
                 formatSize(total));
     }
-    
+
     /**
      * 获取当前存储路径描述
      * @param context 上下文
@@ -689,7 +720,7 @@ public class StorageHelper {
     public static String getCurrentStoragePathDesc(Context context) {
         AppConfig config = new AppConfig(context);
         boolean useExternalSd = config.isUsingExternalSdCard();
-        
+
         File videoDir = getVideoDir(context, useExternalSd);
         return videoDir.getAbsolutePath();
     }

@@ -16,18 +16,7 @@ system/vendor/lib64/evcam_avm_hook.so    # hook（新增文件，不覆盖原库
 ## 启动时序
 
 这台车机的 `ecarx_avm` 启动早于 Magisk 挂载模块 overlay，第一次运行的是
-原厂二进制。实车日志还显示 AVM 的启动时刻并不固定：一次是开机约 31 分钟，
-另一次比相机 HAL 早上约 32 分钟。因此固定「开机完成后重载一次」都会漏掉。
-
-`v4-follow-test` 的 `service.sh` 在开机完成后持续跟随原厂 AVM（每 5 秒检查一次），直到本次开机中 hook 接入为止：
-
-- 只要 `@evcam_avm` 还没监听，就继续等待；原厂 AVM 在本次开机任意时刻启动都会被检查到。
-- 只有当前进程的 `/proc/<pid>/exe` 指向模块 wrapper（说明它是覆盖生效后新启动的），
-  且 `@evcam_avm` 尚未监听时，才通过 init `stop/start` 重载一次。
-- 重载前用两次新鲜状态快照确认 P 挡、零车速、无倒车/软件 AVM、原厂影像未开启；
-  任一项不满足或正在行驶都不动原厂进程。
-- AVM 长时间缺席时，脚本记录一次状态并停止检查，避免空转。
-- 开机就启动、启动早于 overlay 的原厂 AVM 不会被重载，保留原厂影像。
+原厂二进制。`service.sh` 在 `sys.boot_completed` 后检查固件、覆盖文件、进程和停车/影像状态，满足条件才通过 init 重载一次。
 
 第二次启动由 init 执行到模块 wrapper：
 
@@ -40,13 +29,7 @@ hook 监听 `@evcam_avm`。重载期间原厂影像可能短暂不可用，不�
 
 ## 安装
 
-停车并确认不使用原厂影像后，通过 Magisk 安装 `build/avm-follow-test/evcam_avm_hook_follow_test.zip`，再重启车机验收：
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/build_avm_manual_test.ps1 -NdkPath 'D:\GREEY\SDK\ndk\28.2.13676358' -Follow
-```
-
-安装后重启，启动阶段保持 P 挡、零车速，不打开原车 360 或倒车影像。
+停车并确认不使用原厂影像后，通过 Magisk 安装 `build/avm-boot-test/evcam_avm_hook_boot_test.zip`，再按开机方案验收。
 
 ## 验证
 

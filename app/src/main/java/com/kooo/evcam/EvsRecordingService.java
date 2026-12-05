@@ -63,27 +63,10 @@ public class EvsRecordingService extends Service {
         return c != null && c.isConnected();
     }
 
-    public static void retryAvmConnectionNow() {
-        EvsRecordingService service = sInstance;
-        EvsRawClient c = service != null ? service.client : null;
-        if (c != null) c.retryAvmConnectionNow();
-    }
-
     public static long getEvsLastFrameUptime() {
         EvsRecordingService service = sInstance;
         EvsRawClient c = service != null ? service.client : null;
         return c != null ? c.getLastFrameUptime() : 0;
-    }
-
-    /** 本机开机时刻（wall clock），用于判断“是不是开机后的第一次使用”。 */
-    public static long systemBootTimeMillis() {
-        return System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime();
-    }
-
-    /** 录制服务本次启动的 uptimeMillis，用于区分“刚启动”和“本次开机缺席”。 */
-    public static long getEvsStartUptime() {
-        EvsRecordingService service = sInstance;
-        return service != null ? service.serviceStartedAt : android.os.SystemClock.uptimeMillis();
     }
 
     public static String getEvsFrameCountSummary() {
@@ -97,17 +80,49 @@ public class EvsRecordingService extends Service {
         return sAvmPaused;
     }
 
+    /** 最近一次 AVM 采集端自动恢复的结论；没有尝试过时返回 null。 */
+    public static String getAvmRecoveryNote() {
+        return sLastAvmRecoveryNote;
+    }
+
+    private static String explainRecovery(AvmColdStartRecovery.Result r) {
+        String msg = r.message == null ? "" : r.message;
+        if (r.ok) return "AVM 采集端已恢复。";
+        if (msg.contains("retry gap")) return "自动恢复已尝试过，稍后会自动重试。";
+        if (msg.startsWith("root command failed")) {
+            return "EVCam 的 root 通道不稳定，自动恢复命令没有成功：" + msg;
+        }
+        if (msg.startsWith("root unavailable")) {
+            return "自动恢复需要 root 权限，当前 EVCam 无法执行 su。"
+                    + "请在 Magisk 中允许 EVCam 使用 root，或按模块说明完成一次授权。";
+        }
+        if (msg.startsWith("unsupported firmware")) {
+            return "当前固件不支持自动恢复：" + msg;
+        }
+        if (msg.startsWith("unsafe state") || msg.startsWith("state changed")) {
+            if (msg.contains("parked=false") && msg.contains("gear=null")) {
+                return "暂时读不到原厂挡位状态（AVM 状态日志刚重启），稍后会自动重试。";
+            }
+            return "当前不在停车、原车影像空闲状态，不会自动重启 AVM；停车后会再试一次。";
+        }
+        if (msg.contains("hook 未加载")) return "模块已生效但 hook 未加载，请重新安装模块。";
+        if (msg.startsWith("restart failed")) return "自动恢复未成功：" + msg;
+        return null;
+    }
+
     // 看门狗参数
     private static final long WATCHDOG_INTERVAL_MS = 6000;
     private static final long STALL_MS = 15000;
     private static final long RESTART_COOLDOWN_MS = 30000;
     private static final int STALE_CHECKS_TO_RESTART = 2;
+    /** 23 款采集端自动恢复：服务启动后先观察一段时间，避免和开机挂钩竞争。 */
+    private static final long AVM_RECOVERY_SETTLE_MS = 15000;
+    /** 最近一次自动恢复的结论，供界面解释“为什么还没出流”。 */
+    private static volatile String sLastAvmRecoveryNote;
+    private final java.util.concurrent.atomic.AtomicBoolean avmRecoveryRunning =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
     /** 360/倒车检测轮询：100ms，尽量在原车引擎打开摄像头前释放 EVS */
     private static final long AVM_WATCH_INTERVAL_MS = 100;
-    /** 23 款冷启动：连续无画面多久后才尝试一次停车恢复 */
-    private static final long COLD_START_INTERVAL_MS = 60000;
-    private volatile boolean coldStartFrameSeen = false;
-    private volatile long lastColdStartAttemptAt = 0;
 
     private final Object lifecycleLock = new Object();
     private volatile EvsRawClient client;
@@ -422,37 +437,12 @@ public class EvsRecordingService extends Service {
         }, "EvsAvmResume").start();
     }
 
-    /**
-     * hook 模式下没有画面时的状态记录。
-     *
-     * <p>2026-12-05: 这里原先会调用 {@link AvmColdStartRecovery} 重启 AVM。
-     * 在本机固件上重启 AVM 会破坏原厂取流管线，导致原车 360/倒车黑屏直到重启车机，
-     * 因此后台自动恢复已彻底停用。没有 hook 时只记录日志，由界面提示用户重启车机。
-     */
-    private void maybeColdStartRecovery() {
-        if (EvsCaptureStarter.isSocketAvailable()) {
-            coldStartFrameSeen = true;
-            return;
-        }
-        EvsRawClient c = client;
-        if (c != null && c.isConnected()) {
-            // 已连接但没有帧：说明本次开机没有挂上 hook，界面会提示重启车机。
-            coldStartFrameSeen = true;
-            return;
-        }
-        if (coldStartFrameSeen) return;
-        coldStartFrameSeen = true;
-        AppLog.w(TAG, "AVM hook absent this boot; automatic AVM restart disabled");
-    }
-
-    private void checkHealth() {        try {
+    private void checkHealth() {
+        try {
             // 首轮 ensure() 可能还在执行（本地 ADB 最坏 20 多秒），先别抢着重启。
             if (!initialStartDone || avmPaused || avmResuming) return;
             if (AppConfig.isAvmHookDevice()) {
-                // hook 进程由外部维护，App 不重启；EvsRawClient 会自己重连。
-                // 冷启动时原厂 AVM 可能早于 Magisk overlay 启动、根本没有 hook，
-                // 这种情况交给后台的停车自愈流程处理（行驶中不会动作）。
-                maybeColdStartRecovery();
+                checkAvmCapture();
                 return;
             }
             EvsRawClient c = client;
@@ -499,12 +489,41 @@ public class EvsRecordingService extends Service {
         }
     }
 
+    /**
+     * 23 款：采集端缺失时自动恢复一次。
+     *
+     * <p>{@link AvmColdStartRecovery} 只在 P 挡、零车速、倒车和原厂影像均空闲时
+     * 才请求 init 重启 AVM，并且自带上限，所以这里可以放心由看门狗发起。
+     * 采集端已在监听时不动作，交给 EvsRawClient 自己重连。
+     */
+    private void checkAvmCapture() {
+        if (avmPaused || EvsCaptureStarter.isSocketAvailable()) return;
+        if (SystemClock.uptimeMillis() - serviceStartedAt < AVM_RECOVERY_SETTLE_MS) return;
+        if (!avmRecoveryRunning.compareAndSet(false, true)) return;
+        new Thread(() -> {
+            try {
+                AvmColdStartRecovery.Result r =
+                        AvmColdStartRecovery.tryRecover(this, false);
+                AppLog.i(TAG, "AVM auto recovery: " + r);
+                sLastAvmRecoveryNote = explainRecovery(r);
+                if (r.performed && r.ok) {
+                    lastRestartAt = SystemClock.uptimeMillis();
+                    updateNotification(NOTIF_RESUME);
+                }
+            } catch (Throwable t) {
+                AppLog.e(TAG, "AVM auto recovery failed", t);
+            } finally {
+                avmRecoveryRunning.set(false);
+            }
+        }, "EvsAvmRecovery").start();
+    }
+
     // ---------------- 通知 ----------------
 
     private void createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID, "豪越L四眼卫士录制", NotificationManager.IMPORTANCE_LOW);
+                    CHANNEL_ID, "23豪越L四眼卫士录制", NotificationManager.IMPORTANCE_LOW);
             notificationManager.createNotificationChannel(channel);
         }
     }
@@ -525,7 +544,7 @@ public class EvsRecordingService extends Service {
                         : PendingIntent.FLAG_UPDATE_CURRENT);
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("豪越L四眼卫士 EVS 录制中")
+                .setContentTitle("23豪越L四眼卫士 EVS 录制中")
                 .setContentText(status)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setOngoing(true)

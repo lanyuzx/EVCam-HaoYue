@@ -135,33 +135,6 @@
                 android:lineSpacingExtra="4dp" />
         </LinearLayout>
 
-        <!-- 提示内容5：首次安装必须重启车机 -->
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center_horizontal"
-            android:orientation="horizontal"
-            android:layout_marginBottom="20dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="⑤"
-                android:textSize="25sp"
-                android:textColor="@color/dialog_guide_accent"
-                android:textStyle="bold"
-                android:layout_marginEnd="8dp" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="安装本软件后，请长按音量键重启车机一次，再打开软件使用。"
-                android:textSize="25sp"
-                android:textColor="@color/dialog_guide_accent"
-                android:textStyle="bold"
-                android:lineSpacingExtra="4dp" />
-        </LinearLayout>
-
         <!-- 分隔线2 -->
         <View
             android:layout_width="match_parent"
