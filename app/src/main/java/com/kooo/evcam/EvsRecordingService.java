@@ -42,6 +42,7 @@ public class EvsRecordingService extends Service {
     /** 供 Activity 判断 EVS 是否正在录制。 */
     private static volatile boolean sRunning = false;
     private static volatile boolean sAvmPaused = false;
+    private static volatile int sHookPreviewMask = 0xF;
     private static volatile EvsRecordingService sInstance = null;
     /** Activity 预览订阅；Service 持有唯一 EVS 客户端，预览从这里取帧。 */
     private static volatile EvsRawClient.Listener sPreviewListener = null;
@@ -91,6 +92,11 @@ public class EvsRecordingService extends Service {
     public static boolean isHookRecording() {
         EvsRecordingService service = sInstance;
         return service != null && service.hookRecording;
+    }
+
+    /** 当前 hook 预览机位位图；非 hook 时返回四路全开。 */
+    public static int getActivePreviewMask() {
+        return isHookRecording() ? sHookPreviewMask : 0xF;
     }
 
     // 看门狗参数
@@ -541,6 +547,7 @@ public class EvsRecordingService extends Service {
         EvsRecordingManager m = manager;
         if (hs == null || !hs.isRunning() || m == null) return;
         int previewMask = new AppConfig(this).getHookPreviewMask();
+        sHookPreviewMask = previewMask;
         AppLog.i(TAG, "hook preview mask=0x" + Integer.toHexString(previewMask));
         EvsRawClient hc = new EvsRawClient(new EvsRawClient.Listener() {
             @Override public void onFrame(int cameraId, Bitmap bitmap) {
@@ -568,6 +575,7 @@ public class EvsRecordingService extends Service {
         EvsRawClient hc = hookClient;
         hookClient = null;
         if (hc != null) hc.stop();
+        sHookPreviewMask = 0xF;
         EvsRawClient daemonClient = client;
         if (daemonClient != null) daemonClient.setPreviewListener(sPreviewListener);
         AppLog.i(TAG, "hook recording stopped");

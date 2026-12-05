@@ -6,7 +6,12 @@ import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.view.Gravity;
+import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.content.pm.PackageManager;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraManager;
@@ -106,6 +111,16 @@ public class MainActivity extends AppCompatActivity {
     private volatile String evsLastError = null;
     private final android.widget.ImageView[] evsOverlays =
             new android.widget.ImageView[4];
+    private final View[] evsPreviewPanes = new View[4];
+    private final View[] evsPreviewLabels = new View[4];
+    private final ViewGroup[] evsPreviewOrigParents = new ViewGroup[4];
+    private final int[] evsPreviewOrigIndex = new int[4];
+    private final ViewGroup.LayoutParams[] evsPreviewOrigParams =
+            new ViewGroup.LayoutParams[4];
+    private FrameLayout evsPreviewFullOverlay;
+    private boolean evsPreviewLayoutInit;
+    private int evsLastPreviewMask = -1;
+    private boolean evsLastPreviewHook;
     private android.widget.TextView evsStatusView;
     /** EVS 未出流时显示在画面中央的大提示，点一下打开诊断弹窗。 */
     private android.widget.TextView evsErrorView;
@@ -1095,6 +1110,8 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
+        initEvsPreviewLayoutViews();
+
         EvsRawClient.Listener listener = new EvsRawClient.Listener() {
             @Override public void onFrame(int cameraId, Bitmap bitmap) {
                 // 收到 EVS 帧后记住本车走 EVS，下次启动不再打开 Camera2。
@@ -1365,6 +1382,162 @@ public class MainActivity extends AppCompatActivity {
         AppLog.i(TAG, "EVS status view created");
     }
 
+    private void initEvsPreviewLayoutViews() {
+        if (evsPreviewLayoutInit) return;
+        View[] panes = {
+                textureBack != null ? (View) textureBack.getParent() : null,
+                textureRight != null ? (View) textureRight.getParent() : null,
+                textureLeft != null ? (View) textureLeft.getParent() : null,
+                textureFront != null ? (View) textureFront.getParent() : null
+        };
+        int[] labelIds = {R.id.label_back, R.id.label_right,
+                R.id.label_left, R.id.label_front};
+        for (int cam = 0; cam < 4; cam++) {
+            evsPreviewPanes[cam] = panes[cam];
+            evsPreviewLabels[cam] = findViewById(labelIds[cam]);
+        }
+        evsPreviewLayoutInit = true;
+    }
+
+    private void saveEvsPreviewOriginal(int cam, View pane) {
+        if (pane == null || evsPreviewOrigParents[cam] != null) return;
+        ViewParent parent = pane.getParent();
+        if (!(parent instanceof ViewGroup)) return;
+        ViewGroup group = (ViewGroup) parent;
+        evsPreviewOrigParents[cam] = group;
+        evsPreviewOrigIndex[cam] = group.indexOfChild(pane);
+        evsPreviewOrigParams[cam] = pane.getLayoutParams();
+    }
+
+    private void ensureEvsPreviewOverlay() {
+        if (evsPreviewFullOverlay != null) return;
+        View main = findViewById(R.id.main);
+        if (main == null || !(main.getParent() instanceof ViewGroup)) return;
+        FrameLayout overlay = new FrameLayout(this);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        ViewGroup.LayoutParams mlp = main.getLayoutParams();
+        if (mlp instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) mlp;
+            lp.topMargin = flp.topMargin;
+            lp.bottomMargin = flp.bottomMargin;
+            lp.leftMargin = flp.leftMargin;
+            lp.rightMargin = flp.rightMargin;
+        }
+        overlay.setBackgroundColor(Color.BLACK);
+        overlay.setVisibility(View.GONE);
+        ((ViewGroup) main.getParent()).addView(overlay, 1, lp);
+        evsPreviewFullOverlay = overlay;
+    }
+
+    private void restoreEvsPreviewGrid() {
+        View main = findViewById(R.id.main);
+        if (evsPreviewFullOverlay != null) {
+            evsPreviewFullOverlay.removeAllViews();
+            evsPreviewFullOverlay.setVisibility(View.GONE);
+        }
+        for (int cam = 0; cam < 4; cam++) {
+            View pane = evsPreviewPanes[cam];
+            if (pane == null) continue;
+            ViewGroup orig = evsPreviewOrigParents[cam];
+            if (orig != null && pane.getParent() != orig) {
+                ViewParent parent = pane.getParent();
+                if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(pane);
+                int index = Math.min(evsPreviewOrigIndex[cam], orig.getChildCount());
+                ViewGroup.LayoutParams params = evsPreviewOrigParams[cam];
+                if (params != null) orig.addView(pane, index, params);
+                else orig.addView(pane, index);
+            }
+            pane.setBackgroundColor(Color.TRANSPARENT);
+            View label = evsPreviewLabels[cam];
+            if (label != null) label.setVisibility(View.VISIBLE);
+        }
+        if (main != null) main.setVisibility(View.VISIBLE);
+    }
+
+    private void applyGridPreviewMask(int mask) {
+        for (int cam = 0; cam < 4; cam++) {
+            boolean selected = (mask & (1 << cam)) != 0;
+            View pane = evsPreviewPanes[cam];
+            if (pane != null) {
+                pane.setBackgroundColor(selected ? Color.TRANSPARENT : Color.BLACK);
+            }
+            View label = evsPreviewLabels[cam];
+            if (label != null) label.setVisibility(selected ? View.VISIBLE : View.GONE);
+            if (!selected && evsOverlays[cam] != null) {
+                evsOverlays[cam].setVisibility(View.GONE);
+            }
+        }
+    }
+
+    private void showEvsPreviewFull(int mask) {
+        restoreEvsPreviewGrid();
+        ensureEvsPreviewOverlay();
+        if (evsPreviewFullOverlay == null) return;
+        View main = findViewById(R.id.main);
+        if (main != null) main.setVisibility(View.GONE);
+        evsPreviewFullOverlay.removeAllViews();
+        evsPreviewFullOverlay.setVisibility(View.VISIBLE);
+
+        int count = Integer.bitCount(mask);
+        float d = getResources().getDisplayMetrics().density;
+        int margin = Math.round(2 * d);
+        if (count == 1) {
+            for (int cam = 0; cam < 4; cam++) {
+                if ((mask & (1 << cam)) == 0) continue;
+                View pane = evsPreviewPanes[cam];
+                if (pane == null) continue;
+                saveEvsPreviewOriginal(cam, pane);
+                ViewParent parent = pane.getParent();
+                if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(pane);
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+                lp.setMargins(margin, margin, margin, margin);
+                pane.setLayoutParams(lp);
+                pane.setBackgroundColor(Color.TRANSPARENT);
+                evsPreviewFullOverlay.addView(pane);
+                break;
+            }
+            return;
+        }
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setBackgroundColor(Color.BLACK);
+        evsPreviewFullOverlay.addView(row, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        for (int cam = 0; cam < 4; cam++) {
+            if ((mask & (1 << cam)) == 0) continue;
+            View pane = evsPreviewPanes[cam];
+            if (pane == null) continue;
+            saveEvsPreviewOriginal(cam, pane);
+            ViewParent parent = pane.getParent();
+            if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(pane);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            lp.setMargins(margin, margin, margin, margin);
+            pane.setLayoutParams(lp);
+            pane.setBackgroundColor(Color.TRANSPARENT);
+            row.addView(pane);
+        }
+    }
+
+    private void applyEvsPreviewLayout(boolean hook, int mask) {
+        if (!evsPreviewLayoutInit) return;
+        if (!hook) mask = 0xF;
+        if (mask == 0) mask = 0x6;
+        if (evsLastPreviewHook == hook && evsLastPreviewMask == mask) return;
+        evsLastPreviewHook = hook;
+        evsLastPreviewMask = mask;
+        int count = Integer.bitCount(mask);
+        if (!hook || count >= 3) {
+            restoreEvsPreviewGrid();
+            applyGridPreviewMask(hook ? mask : 0xF);
+        } else {
+            showEvsPreviewFull(mask);
+        }
+    }
+
     private void updateEvsStatus() {
         if (evsStatusView == null || !evsPreviewSubscribed) return;
         // 设置/回放界面不显示 EVS 浮层，避免盖住设置项
@@ -1374,6 +1547,8 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         evsStatusView.setVisibility(View.VISIBLE);
+        applyEvsPreviewLayout(EvsRecordingService.isHookRecording(),
+                EvsRecordingService.getActivePreviewMask());
         String status;
         long last = EvsRecordingService.getEvsLastFrameUptime();
         long since = android.os.SystemClock.uptimeMillis() - last;

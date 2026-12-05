@@ -97,6 +97,7 @@ public class SettingsFragment extends Fragment {
     private CheckBox cbPreviewBack;
     private CheckBox cbPreviewLeft;
     private CheckBox cbPreviewRight;
+    private boolean isInitializingHookPreview;
     private static final String[] EVS_QUALITY_OPTIONS = {"标准（省空间）", "清晰（推荐）", "证据（最高）"};
     private boolean isInitializingEvsQuality = false;
     private int lastAppliedEvsQuality = -1;
@@ -1088,16 +1089,26 @@ public class SettingsFragment extends Fragment {
 
         if (cbPreviewFront != null && cbPreviewBack != null
                 && cbPreviewLeft != null && cbPreviewRight != null) {
+            isInitializingHookPreview = true;
             int mask = appConfig.getHookPreviewMask();
             cbPreviewFront.setChecked((mask & 0x8) != 0);
             cbPreviewBack.setChecked((mask & 0x1) != 0);
             cbPreviewLeft.setChecked((mask & 0x4) != 0);
             cbPreviewRight.setChecked((mask & 0x2) != 0);
             CompoundButton.OnCheckedChangeListener laneListener = (b, checked) -> {
+                if (isInitializingHookPreview) return;
                 int m = (cbPreviewFront.isChecked() ? 0x8 : 0)
                         | (cbPreviewBack.isChecked() ? 0x1 : 0)
                         | (cbPreviewLeft.isChecked() ? 0x4 : 0)
                         | (cbPreviewRight.isChecked() ? 0x2 : 0);
+                if (m == 0) {
+                    b.setChecked(true);
+                    if (getContext() != null) {
+                        Toast.makeText(getContext(), "至少保留一个预览机位",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                    return;
+                }
                 appConfig.setHookPreviewMask(m);
                 if (getContext() != null) {
                     Toast.makeText(getContext(), "预览机位已更新，下次进入 360 生效",
@@ -1108,6 +1119,7 @@ public class SettingsFragment extends Fragment {
             cbPreviewBack.setOnCheckedChangeListener(laneListener);
             cbPreviewLeft.setOnCheckedChangeListener(laneListener);
             cbPreviewRight.setOnCheckedChangeListener(laneListener);
+            view.post(() -> isInitializingHookPreview = false);
         }
     }
 

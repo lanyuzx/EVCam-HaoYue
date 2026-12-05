@@ -674,7 +674,8 @@ public class AppConfig {
      * 默认左+右（0x6）。
      */
     public int getHookPreviewMask() {
-        return prefs.getInt(KEY_EVS_HOOK_PREVIEW_MASK, 0x6) & 0xF;
+        int mask = prefs.getInt(KEY_EVS_HOOK_PREVIEW_MASK, 0x6) & 0xF;
+        return mask == 0 ? 0x6 : mask;
     }
 
     public void setHookPreviewMask(int mask) {
