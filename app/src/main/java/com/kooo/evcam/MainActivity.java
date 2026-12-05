@@ -1322,7 +1322,8 @@ public class MainActivity extends AppCompatActivity {
         evsStatusView.setOnClickListener(v -> {
             boolean failed = evsLastError != null
                     || !EvsRecordingService.isEvsConnected()
-                    || EvsRecordingService.isAvmPaused();
+                    || (EvsRecordingService.isAvmPaused()
+                        && !EvsRecordingService.isHookRecording());
             if (failed) {
                 evsSetupDialogShown = false;
                 showEvsSetupDialog(evsLastError);
@@ -1376,7 +1377,9 @@ public class MainActivity extends AppCompatActivity {
         String status;
         long last = EvsRecordingService.getEvsLastFrameUptime();
         long since = android.os.SystemClock.uptimeMillis() - last;
-        if (EvsRecordingService.isAvmPaused()) {
+        if (EvsRecordingService.isHookRecording()) {
+            status = "360 全景录制中（原厂画面）";
+        } else if (EvsRecordingService.isAvmPaused()) {
             status = "360 占用摄像头，EVS 录制已暂停";
         } else if (!EvsRecordingService.isEvsConnected()) {
             if (evsLastError != null && !evsLastError.isEmpty()) {

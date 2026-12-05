@@ -45,6 +45,22 @@ public class EvsCaptureStarter {
     private static volatile String sSuError = "";
     private static volatile String sLastStatus = "none";
 
+    /** 平台版/本地 root 是否可直接执行 su；hook 旁路只支持这条路径。 */
+    public static boolean isDirectRootAvailable() {
+        return canExecuteSu();
+    }
+
+    /** 供实验性 hook 控制器执行 root 脚本；调用前先检查 isDirectRootAvailable()。 */
+    public static String runRootCommand(String command, long timeoutMs) throws Exception {
+        if (!canExecuteSu()) throw new IllegalStateException("direct su unavailable");
+        return runDirectSu(command, timeoutMs);
+    }
+
+    /** 把 APK 内 assets 复制到应用可读文件，供 root 脚本再复制到 /data/local/tmp。 */
+    public static void copyAssetTo(Context context, String asset, File target) throws Exception {
+        copyAsset(context, asset, target);
+    }
+
     public static String getLastStatus() {
         return sLastStatus;
     }

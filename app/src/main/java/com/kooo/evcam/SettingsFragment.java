@@ -90,6 +90,7 @@ public class SettingsFragment extends Fragment {
 
     // EVS 画质配置相关
     private Spinner evsQualitySpinner;
+    private SwitchMaterial hookShareSwitch;
     private static final String[] EVS_QUALITY_OPTIONS = {"标准（省空间）", "清晰（推荐）", "证据（最高）"};
     private boolean isInitializingEvsQuality = false;
     private int lastAppliedEvsQuality = -1;
@@ -184,6 +185,9 @@ public class SettingsFragment extends Fragment {
 
             // 初始化 EVS 画质配置
             initEvsQualityConfig(view);
+
+            // 实验：360 期间接管原厂渲染继续录像
+            initHookShareConfig(view);
             
             // 初始化录制摄像头选择配置
             initRecordingCameraSelectionConfig(view);
@@ -1041,6 +1045,31 @@ public class SettingsFragment extends Fragment {
 
         evsQualitySpinner.post(() -> {
             isInitializingEvsQuality = false;
+        });
+    }
+
+    /**
+     * 实验：360/倒车期间接管原厂渲染，用四路原始帧继续录像。
+     * 仅平台版可见；默认关闭，切换后下次录制服务启动生效。
+     */
+    private void initHookShareConfig(View view) {
+        View layout = view.findViewById(R.id.layout_hook_share);
+        hookShareSwitch = view.findViewById(R.id.switch_hook_share);
+        if (layout == null || hookShareSwitch == null || appConfig == null) return;
+
+        boolean supported = appConfig.isHookShareSupported() && appConfig.isEvsModeEnabled();
+        layout.setVisibility(supported ? View.VISIBLE : View.GONE);
+        if (!supported) return;
+
+        hookShareSwitch.setChecked(appConfig.isHookShareEnabled());
+        hookShareSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            appConfig.setHookShareEnabled(isChecked);
+            if (getContext() != null) {
+                Toast.makeText(getContext(),
+                        isChecked ? "已开启实验模式，下次开始录制时接管原厂渲染"
+                                : "已关闭，下次开始录制时恢复原厂服务",
+                        Toast.LENGTH_LONG).show();
+            }
         });
     }
 

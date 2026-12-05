@@ -43,7 +43,8 @@ public class EvsRawClient {
     }
 
     private static final String TAG = "EvsRawClient";
-    private static final String SOCKET_NAME = "evcam_evs";
+    public static final String DEFAULT_SOCKET_NAME = "evcam_evs";
+    public static final String HOOK_SOCKET_NAME = "evcam_evs_hook";
     private static final int HEADER_SIZE = 40;
     private static final int MAGIC = 0x45564331;
     private static final int MAX_FRAME_BYTES = 64 * 1024 * 1024;
@@ -55,6 +56,7 @@ public class EvsRawClient {
     private static final long RETRY_DELAY_MS = 2000;
 
     private final Listener listener;
+    private final String socketName;
     /** 只录制时关闭预览拷贝/转换，省 CPU 和 GC（后台 24 小时很关键）。 */
     private final boolean previewEnabled;
     private volatile RawListener rawListener;
@@ -99,8 +101,14 @@ public class EvsRawClient {
      * @param previewEnabled false 时只跑 RawListener(录制)，不拷贝/转换预览帧。
      */
     public EvsRawClient(Listener listener, boolean previewEnabled) {
+        this(listener, previewEnabled, DEFAULT_SOCKET_NAME);
+    }
+
+    public EvsRawClient(Listener listener, boolean previewEnabled, String socketName) {
         this.listener = listener;
         this.previewEnabled = previewEnabled;
+        this.socketName = socketName == null || socketName.isEmpty()
+                ? DEFAULT_SOCKET_NAME : socketName;
         for (int i = 0; i < 4; i++) frameLocks[i] = new Object();
     }
 
@@ -184,11 +192,11 @@ public class EvsRawClient {
             LocalSocket local = null;
             try {
                 local = new LocalSocket();
-                local.connect(new LocalSocketAddress(SOCKET_NAME,
+                local.connect(new LocalSocketAddress(socketName,
                         LocalSocketAddress.Namespace.ABSTRACT));
                 socket = local;
                 setConnected(true);
-                AppLog.i(TAG, "connected to @" + SOCKET_NAME);
+                AppLog.i(TAG, "connected to @" + socketName);
 
                 DataInputStream dis = new DataInputStream(
                         local.getInputStream());

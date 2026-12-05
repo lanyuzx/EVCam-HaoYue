@@ -21,6 +21,7 @@ public class AppConfig {
     private static final String KEY_AUTO_START_RECORDING = "auto_start_recording";  // 启动自动录制
     private static final String KEY_EVS_AUTO_RECORD_ON_BOOT = "evs_auto_record_on_boot";  // EVS 开机自动录制
     private static final String KEY_EVS_MODE_ENABLED = "evs_mode_enabled";  // 启用 EVS 四路模式（不再开 Camera2）
+    private static final String KEY_EVS_HOOK_SHARE = "evs_hook_share_enabled";  // 实验：接管原厂渲染旁路取帧
     private static final String KEY_SCREEN_OFF_RECORDING = "screen_off_recording";  // 息屏录制（锁车录制）
     private static final String KEY_KEEP_ALIVE_ENABLED = "keep_alive_enabled";  // 保活服务
     private static final String KEY_PREVENT_SLEEP_ENABLED = "prevent_sleep_enabled";  // 防止休眠（持续WakeLock）
@@ -636,6 +637,24 @@ public class AppConfig {
     public void setEvsModeEnabled(boolean enabled) {
         prefs.edit().putBoolean(KEY_EVS_MODE_ENABLED, enabled).apply();
         AppLog.d(TAG, "EVS 四路模式: " + (enabled ? "启用" : "禁用"));
+    }
+
+    /** 只有平台签名版具备接管原厂渲染服务的能力。 */
+    public boolean isHookShareSupported() {
+        return "platform".equals(BuildConfig.FLAVOR);
+    }
+
+    /**
+     * 实验：360/倒车时接管原厂渲染进程，旁路四路原始帧继续录像。
+     * 默认关闭；标准版永远返回 false。
+     */
+    public boolean isHookShareEnabled() {
+        return isHookShareSupported() && prefs.getBoolean(KEY_EVS_HOOK_SHARE, false);
+    }
+
+    public void setHookShareEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_EVS_HOOK_SHARE, enabled).apply();
+        AppLog.d(TAG, "原厂渲染旁路: " + (enabled ? "启用" : "禁用"));
     }
 
     private static boolean detectVx11() {
