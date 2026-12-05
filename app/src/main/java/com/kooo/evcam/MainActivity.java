@@ -1396,7 +1396,8 @@ public class MainActivity extends AppCompatActivity {
         }
         evsStatusView.setText(status);
         if (evsErrorView != null) {
-            boolean streaming = status.startsWith("EVS 出流中");
+            boolean streaming = status.startsWith("EVS 出流中")
+                    || EvsRecordingService.isHookRecording();
             boolean showError = !streaming
                     && (recordingLayout == null
                     || recordingLayout.getVisibility() == View.VISIBLE);

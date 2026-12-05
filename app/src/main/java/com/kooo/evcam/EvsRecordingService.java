@@ -50,29 +50,35 @@ public class EvsRecordingService extends Service {
         return sRunning;
     }
 
+    /** 当前活动帧源：360 期间是 hook 客户端，否则是 daemon 客户端。 */
+    private static EvsRawClient activeClient() {
+        EvsRecordingService service = sInstance;
+        if (service == null) return null;
+        if (service.hookRecording && service.hookClient != null) return service.hookClient;
+        return service.client;
+    }
+
     /** Activity 订阅预览帧；传 null 表示 Activity 暂停/销毁。 */
     public static void setPreviewListener(EvsRawClient.Listener listener) {
         sPreviewListener = listener;
         EvsRecordingService service = sInstance;
-        EvsRawClient c = service != null ? service.client : null;
-        if (c != null) c.setPreviewListener(listener);
+        if (service == null) return;
+        if (service.client != null) service.client.setPreviewListener(listener);
+        if (service.hookClient != null) service.hookClient.setPreviewListener(listener);
     }
 
     public static boolean isEvsConnected() {
-        EvsRecordingService service = sInstance;
-        EvsRawClient c = service != null ? service.client : null;
+        EvsRawClient c = activeClient();
         return c != null && c.isConnected();
     }
 
     public static long getEvsLastFrameUptime() {
-        EvsRecordingService service = sInstance;
-        EvsRawClient c = service != null ? service.client : null;
+        EvsRawClient c = activeClient();
         return c != null ? c.getLastFrameUptime() : 0;
     }
 
     public static String getEvsFrameCountSummary() {
-        EvsRecordingService service = sInstance;
-        EvsRawClient c = service != null ? service.client : null;
+        EvsRawClient c = activeClient();
         return c != null ? c.getFrameCountSummary() : "";
     }
 
@@ -542,7 +548,8 @@ public class EvsRecordingService extends Service {
             @Override public void onConnectionChanged(boolean connected) {
                 AppLog.i(TAG, "hook evs connected=" + connected);
             }
-        }, false, EvsRawClient.HOOK_SOCKET_NAME);
+        }, true, EvsRawClient.HOOK_SOCKET_NAME);
+        hc.setPreviewListener(sPreviewListener);
         hc.start();
         hookClient = hc;
         m.start(hc);
@@ -559,6 +566,8 @@ public class EvsRecordingService extends Service {
         EvsRawClient hc = hookClient;
         hookClient = null;
         if (hc != null) hc.stop();
+        EvsRawClient daemonClient = client;
+        if (daemonClient != null) daemonClient.setPreviewListener(sPreviewListener);
         AppLog.i(TAG, "hook recording stopped");
     }
 
