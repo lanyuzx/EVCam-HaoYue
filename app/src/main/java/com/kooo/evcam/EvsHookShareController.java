@@ -39,6 +39,11 @@ public final class EvsHookShareController {
     public EvsHookShareController(Context context) {
         this.context = context.getApplicationContext();
         this.config = new AppConfig(this.context);
+        // system uid 直接起 evsrenderengine 会 EGL_BAD_ALLOC；不要先跑一遍
+        // 失败路径，直接使用本地 ADB 的 su 0，减少 360 开始时的空窗。
+        if (EvsCaptureStarter.canRunAsSystem()) {
+            preferAdb = true;
+        }
     }
 
     public boolean isRunning() {
