@@ -1,7 +1,7 @@
 # 性能 / 内存 / 存储经验（2026-12-06）
 
 > 适用：豪越 L / VX11_A3 / Android 11 / EVS 四路
-> 基线版本：`feature/avm-hook-share`，versionCode 161 / `1.7.3-test-12062106`
+> 基线版本：`feature/avm-hook-share`，versionCode 162 / `1.7.3`（线上包）
 > 数据来源：`docs/测试报告_全量功能性能_20261206.md`、`docs/修复说明_停录预览与录像丢段_20261206.md`、`docs/性能信息采集_20261206.md`
 
 ---

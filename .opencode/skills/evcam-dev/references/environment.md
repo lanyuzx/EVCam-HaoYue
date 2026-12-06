@@ -1,7 +1,7 @@
 # 环境、构建、发布
 
 > 双机环境：**macOS 主力机（本机）** + Windows 备用机。两仓同源，构建互不影响。
-> 本机实测：2026-12-06（v161）。换机器时按本文件逐项对照，可避免重复踩坑。
+> 本机实测：2026-12-06（v162 线上包）。换机器时按本文件逐项对照，可避免重复踩坑。
 
 ## 0. 本机仓库位置（macOS 主力）
 
@@ -127,7 +127,7 @@ gradlew.bat :app:assemblePlatformRelease
 在脚本修好之前，用「手动发布清单」（任一台机器执行）：
 
 ```bash
-# 0. 确认版本：versionName 换新时间戳；正式发布时 versionCode +1（当前 161）
+# 0. 确认版本：versionName 换新时间戳；正式发布时 versionCode +1（当前 162，线上版 1.7.3）
 # 1. 构建两个 release
 [macOS] ./gradlew :app:assembleStandardRelease :app:assemblePlatformRelease
 # 2. 按既有命名规范改名（README 中的实际文件名）

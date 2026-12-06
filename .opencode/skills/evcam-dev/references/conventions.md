@@ -33,14 +33,14 @@ remoteCommandDispatcher.handleRecordingComplete(commandId, timestamp, callback);
 文件：`app/build.gradle.kts`
 
 ```kotlin
-versionCode = 161                       // 仅正式发布时递增
-versionName = "1.7.3-test-12062106"     // 每次改代码后只换时间戳
+versionCode = 162                       // 仅正式发布时递增
+versionName = "1.7.3"                   // 线上版；后续开发改为 1.7.3-test-MMddHHmm
 ```
 
 - 格式：`"<基础版本号>-test-MMddHHmm"`。
 - 已有 `-test-` 后缀就替换为新时间；没有就追加。
-- 基础版本号 1.7.3 与 `versionCode` 平时不动；正式发布时 `versionCode` 由作者 +1（当前 161）。
-- 例：12 月 6 日 21:06 → `"1.7.3-test-12062106"`（当前值）。
+- 基础版本号 1.7.3 与 `versionCode` 平时不动；正式发布时 `versionCode` 由作者 +1（当前 162）。
+- 例：线上版 `"1.7.3"`；后续开发 `"1.7.3-test-12062106"` 这种时间戳。
 
 ## 3. 新增配置项的三步
 

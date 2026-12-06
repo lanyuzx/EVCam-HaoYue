@@ -5,7 +5,7 @@ description: EVCam 是吉利豪越 L（ECARX VX11_A3）的四路环视行车记�
 
 # EVCam 开发规范
 
-> 快照：2026-12-06｜versionCode **161**｜`1.7.3-test-12062106`｜当前分支 `feature/avm-hook-share`｜固定适配 24/25 款豪越 L（VX11_A3，Android 11，EVS 四路）。
+> 快照：2026-12-06｜versionCode **162**｜`1.7.3`（线上包）｜当前分支 `feature/avm-hook-share`｜固定适配 24/25 款豪越 L（VX11_A3，Android 11，EVS 四路）。
 
 单模块 Android 项目：`app/`，包名 `com.kooo.evcam`，Java 11，约 **171 个 Java 文件 / 8.2 万行**（以 `references/file-index.md` 为准）。
 Camera2 仅内部兜底；实车 Camera2 摄像头数为 0，正式路径是 EVS/VHAL。
@@ -27,7 +27,7 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 - `platform` 版：`sharedUserId=android.uid.shell`，uid=2000；`directSu=false`，EVS daemon/360 hook 依赖车机**本地 ADB key**（`evcam_setup.sh` 一次性授权），不需要外部 PC。
 - 车机 ADB：`172.20.10.2:5555`；模拟器：`emulator-5554`。
 
-## 当前状态（2026-12-06，v161）
+## 当前状态（2026-12-06，v162 线上包）
 
 已落地：
 
@@ -75,7 +75,7 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ## 改动前必守的 10 条
 
 1. **业务逻辑不进 `MainActivity`**（6000+ 行）；新增能力放 `Manager`/`Handler`/`Helper`，Activity 只做 UI/生命周期。
-2. **改完代码更新 `app/build.gradle.kts` 的 `versionName`**：`"1.7.3-test-MMddHHmm"`；正式发布才 +1 `versionCode`（当前 161）。
+2. **改完代码更新 `app/build.gradle.kts` 的 `versionName`**：`"1.7.3-test-MMddHHmm"`；正式发布才 +1 `versionCode`（当前 162，线上版 `1.7.3`）。
 3. **Windows 上 shell 参数只用英文**；中文放代码注释/文档；提交格式仍是 `[修复] 中文描述`。
 4. **EVS 与 Camera2 互斥**：EVS 模式不要再开 Camera2，避免和原厂 360 抢 `avm` 摄像头。
 5. **录制不依赖 Activity**：预览归 `MainActivity`，录制归 `EvsRecordingService`。
