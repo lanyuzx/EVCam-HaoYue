@@ -1608,10 +1608,18 @@ public class MainActivity extends AppCompatActivity {
         String status;
         long last = EvsRecordingService.getEvsLastFrameUptime();
         long since = android.os.SystemClock.uptimeMillis() - last;
+        boolean avmConfirmed = false;
+        try {
+            avmConfirmed = AvmForegroundMonitor.isAvmConfirmed(this);
+        } catch (Throwable ignored) {
+        }
+        boolean avmResuming = EvsRecordingService.isAvmPaused() && !avmConfirmed;
         if (EvsRecordingService.isHookRecording()) {
             status = "360 全景录制中（原厂画面）";
         } else if (EvsRecordingService.isAvmPaused()) {
-            status = "360 占用摄像头，EVS 录制已暂停";
+            status = avmConfirmed
+                    ? "360 占用摄像头，EVS 录制已暂停"
+                    : "360 已退出，正在恢复 EVS 录制…";
         } else if (!EvsRecordingService.isEvsConnected()) {
             if (evsLastError != null && !evsLastError.isEmpty()) {
                 status = "EVS 启动失败：" + shortError(evsLastError);
@@ -1628,7 +1636,8 @@ public class MainActivity extends AppCompatActivity {
         evsStatusView.setText(status);
         if (evsErrorView != null) {
             boolean streaming = status.startsWith("EVS 出流中")
-                    || EvsRecordingService.isHookRecording();
+                    || EvsRecordingService.isHookRecording()
+                    || avmResuming;
             boolean showError = !streaming
                     && (recordingLayout == null
                     || recordingLayout.getVisibility() == View.VISIBLE);
