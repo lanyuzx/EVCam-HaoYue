@@ -117,7 +117,7 @@
                 android:layout_weight="1"
                 android:orientation="vertical"
                 android:gravity="center"
-                android:paddingStart="2dp"
+                android:paddingStart="56dp"
                 android:paddingEnd="2dp"
                 android:paddingTop="2dp"
                 android:paddingBottom="2dp">

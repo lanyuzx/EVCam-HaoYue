@@ -362,6 +362,12 @@ public class BlindSpotService extends Service {
             return false;
         }
         AppLog.i(TAG, "Using in-process AVM state (gear/turn-light) trigger mode");
+        // 重复初始化时先停掉旧实例，否则会有多个客户端同时抢同一个状态通道，
+        // 表现为连接刚建立就被另一端挤掉（state connected true/false 反复刷）。
+        if (avmStateClient != null) {
+            avmStateClient.stop();
+            avmStateClient = null;
+        }
         avmStateClient = new AvmStateClient(new AvmStateClient.Listener() {
             @Override
             public void onAvmState(int gear, int indicators) {
@@ -771,6 +777,15 @@ public class BlindSpotService extends Service {
             dedicatedBlindSpotWindow.setCameraPos(cameraPos);
             dedicatedBlindSpotWindow.show();
             dedicatedBlindSpotWindow.updateStatusLabel(cameraPos);
+            // 23 款：show() 之后没有 Camera2 Surface 回调，立即绑定 AVM 预览帧。
+            if (AvmBlindSpotSource.isApplicable()) {
+                final String pos = cameraPos;
+                mainHandler.postDelayed(() -> {
+                    if (dedicatedBlindSpotWindow != null) {
+                        dedicatedBlindSpotWindow.setCamera(pos);
+                    }
+                }, 120);
+            }
             // setCamera 需要 CameraManager，延后到初始化之后调用
         }
 
@@ -798,6 +813,9 @@ public class BlindSpotService extends Service {
 
         // --- 4. 需要 CameraManager 的操作 ---
         if (!reuseMain && dedicatedBlindSpotWindow != null) {
+            dedicatedBlindSpotWindow.setCamera(cameraPos);
+        } else if (AvmBlindSpotSource.isApplicable() && dedicatedBlindSpotWindow != null) {
+            // 23 款无 Camera2 预览，复用 AVM 帧显示
             dedicatedBlindSpotWindow.setCamera(cameraPos);
         }
 

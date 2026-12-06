@@ -30,7 +30,12 @@ public class AvmStateClient {
 
     public static final String SOCKET = "evcam_avm_state";
     private static final String TAG = "AvmStateClient";
-    private static final int RECORD_SIZE = 24;
+    /**
+     * 记录长度：源码版本为 24 字节，车机上实际运行的 hook 版本发送 28 字节。
+     * 两种都兼容，按 magic + 递增 sequence 自动识别，避免按错长度读导致反复重连。
+     */
+    private static final int RECORD_SIZE_V1 = 24;
+    private static final int RECORD_SIZE_V2 = 28;
     private static final int MAGIC = 0x45565354;
     private static final int VERSION = 1;
     private static final long RETRY_DELAY_MS = 2000;
@@ -146,24 +151,7 @@ public class AvmStateClient {
                 setConnected(true);
                 AppLog.i(TAG, "connected to @" + SOCKET);
 
-                DataInputStream in = new DataInputStream(local.getInputStream());
-                byte[] record = new byte[RECORD_SIZE];
-                while (running) {
-                    in.readFully(record);
-                    int magic = readInt(record, 0);
-                    if (magic != MAGIC) {
-                        throw new java.io.IOException("bad state magic 0x"
-                                + Integer.toHexString(magic));
-                    }
-                    int version = readInt(record, 4);
-                    if (version != VERSION) {
-                        throw new java.io.IOException("bad state version " + version);
-                    }
-                    long uptime = readLong(record, 20);
-                    int gear = readInt(record, 12);
-                    int indicators = readInt(record, 16);
-                    handleRecord(gear, indicators, uptime);
-                }
+                parseRecords(local);
             } catch (EOFException eof) {
                 AppLog.w(TAG, "state socket closed by hook");
             } catch (SocketTimeoutException timeout) {
@@ -181,6 +169,71 @@ public class AvmStateClient {
                 break;
             }
         }
+    }
+
+    /**
+     * 解析状态记录流。hook 版本不同，记录可能是 24 或 28 字节，
+     * 因此按 magic 重新对齐，而不是假设固定长度（假设错长度会与下一记录错位并反复重连）。
+     */
+    private void parseRecords(android.net.LocalSocket local) throws java.io.IOException {
+        java.io.InputStream in = local.getInputStream();
+        byte[] buf = new byte[RECORD_SIZE_V2 * 8];
+        int filled = 0;
+        boolean lengthLogged = false;
+        while (running) {
+            // 至少需要 24 字节才能解析一条记录头。
+            while (filled < RECORD_SIZE_V1) {
+                int n = in.read(buf, filled, buf.length - filled);
+                if (n < 0) throw new EOFException();
+                filled += n;
+            }
+            if (readInt(buf, 0) != MAGIC) {
+                // 错位：向后找最近的 magic 起点重新对齐。
+                int shift = findMagic(buf, filled);
+                if (shift <= 0) {
+                    // 当前缓冲里没有 magic，丢掉除尾部 3 字节外的数据继续找。
+                    int keep = Math.min(3, filled);
+                    System.arraycopy(buf, filled - keep, buf, 0, keep);
+                    filled = keep;
+                    continue;
+                }
+                System.arraycopy(buf, shift, buf, 0, filled - shift);
+                filled -= shift;
+                AppLog.w(TAG, "state stream resync, skipped=" + shift);
+                continue;
+            }
+            // 24 与 28 字节两种记录：看第 25~28 字节是否已经是下一条 magic。
+            while (filled < RECORD_SIZE_V2) {
+                int n = in.read(buf, filled, buf.length - filled);
+                if (n < 0) throw new EOFException();
+                filled += n;
+            }
+            boolean nextAtRecordSizeV1 =
+                    readInt(buf, RECORD_SIZE_V1) == MAGIC && filled >= RECORD_SIZE_V2;
+            int used = nextAtRecordSizeV1 ? RECORD_SIZE_V1 : RECORD_SIZE_V2;
+            if (!lengthLogged) {
+                lengthLogged = true;
+                AppLog.i(TAG, "state record length=" + used);
+            }
+            int version = readInt(buf, 4);
+            if (version != VERSION) {
+                throw new java.io.IOException("bad state version " + version);
+            }
+            long uptime = readLong(buf, 20);
+            int gear = readInt(buf, 12);
+            int indicators = readInt(buf, 16);
+            handleRecord(gear, indicators, uptime);
+
+            System.arraycopy(buf, used, buf, 0, filled - used);
+            filled -= used;
+        }
+    }
+
+    private static int findMagic(byte[] buf, int len) {
+        for (int i = 1; i + 3 < len; i++) {
+            if (readInt(buf, i) == MAGIC) return i;
+        }
+        return -1;
     }
 
     private void handleRecord(int gear, int indicators, long uptime) {

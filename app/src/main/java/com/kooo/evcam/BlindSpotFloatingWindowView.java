@@ -17,6 +17,7 @@ import android.view.View;
 import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -93,6 +94,7 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
                 : R.layout.view_blind_spot_floating;
         LayoutInflater.from(getContext()).inflate(layoutRes, this);
         textureView = findViewById(R.id.blind_spot_texture_view);
+        avmImageView = findViewById(R.id.blind_spot_avm_view);
         View saveLayout = findViewById(R.id.layout_save_config);
         View saveButton = findViewById(R.id.btn_save_blind_spot_config);
         View rotateButton = findViewById(R.id.btn_rotate_blind_spot);
@@ -194,6 +196,10 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
         textureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
             public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture surface, int width, int height) {
+                if (useAvmSource) {
+                    startAvmPreview();
+                    return;
+                }
                 MultiCameraManager cm = CameraManagerHolder.getInstance().getCameraManager();
                 if (cm != null) {
                     SingleCamera camera = cm.getCamera(cameraPos);
@@ -865,6 +871,12 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
 
     public void setCamera(String cameraPos) {
         this.cameraPos = cameraPos;
+        if (useAvmSource) {
+            // 23 款：只切换关注的视角，复用同一路 AVM 预览帧。
+            if (avmImageView != null) avmImageView.setImageDrawable(null);
+            startAvmPreview();
+            return;
+        }
         stopCameraPreview(true); // 切换摄像头时使用紧急模式清除旧surface
         applyTransformNow();
 
@@ -899,6 +911,10 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
     }
 
     private void startCameraPreview(Surface surface, boolean urgent) {
+        if (useAvmSource) {
+            startAvmPreview();
+            return;
+        }
         MultiCameraManager cameraManager = CameraManagerHolder.getInstance().getCameraManager();
         if (cameraManager == null) {
             cameraManager = CameraManagerHolder.getInstance().getOrInit(getContext());
@@ -934,6 +950,10 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
     }
 
     private void stopCameraPreview(boolean urgent) {
+        if (useAvmSource) {
+            stopAvmPreview();
+            return;
+        }
         if (currentCamera != null) {
             // 立即停止推帧，防止 Surface 销毁后 queueBuffer abandoned 刷屏
             currentCamera.stopRepeatingNow();
@@ -941,6 +961,48 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
             currentCamera.recreateSession(urgent);
             currentCamera = null;
         }
+    }
+
+    // ---------------- 23 款：AVM 采集成补盲画面 ----------------
+
+    /** 23 款无从 Camera2 取环视，改用录制服务同一路 AVM 帧。 */
+    private final boolean useAvmSource = AvmBlindSpotSource.isApplicable();
+    private ImageView avmImageView;
+
+    /** 使用 AVM 帧渲染补盲窗；失败时保持空窗，不影响原厂影像。 */
+    private void startAvmPreview() {
+        if (avmImageView == null) return;
+        AppLog.i(TAG, "AVM blind spot start, pos=" + cameraPos);
+        textureView.setVisibility(View.GONE);
+        avmImageView.setVisibility(View.VISIBLE);
+        AvmBlindSpotSource.request(cameraPos);
+        if (!avmSubscribed) {
+            avmSubscribed = true;
+            AvmBlindSpotSource.get(getContext()).start((left, right) -> {
+                ImageView view = avmImageView;
+                if (view == null) return;
+                android.graphics.Bitmap bmp = "left".equals(cameraPos) ? left : right;
+                if (bmp != null) {
+                    view.setImageBitmap(bmp);
+                    if (avmFrameCount++ % 50 == 0) {
+                        AppLog.d(TAG, "AVM frame " + cameraPos + " " + bmp.getWidth() + "x" + bmp.getHeight());
+                    }
+                }
+            });
+        }
+        applyTransformNow();
+    }
+
+    private boolean avmSubscribed;
+    private int avmFrameCount;
+
+    private void stopAvmPreview() {
+        if (avmSubscribed) {
+            avmSubscribed = false;
+            AvmBlindSpotSource.get(getContext()).stop();
+        }
+        AvmBlindSpotSource.release();
+        if (avmImageView != null) avmImageView.setImageDrawable(null);
     }
 
     public void show() {
@@ -959,6 +1021,10 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
                 windowManager.addView(this, params);
                 if (isAdjustPreviewMode) {
                     moveToAdjustPreviewDefaultPosition();
+                }
+                // 23 款：没有 Camera2 Surface 回调，显示后直接接入 AVM 预览帧。
+                if (useAvmSource) {
+                    startAvmPreview();
                 }
                 applyTransformNow();
                 

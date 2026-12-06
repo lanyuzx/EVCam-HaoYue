@@ -54,7 +54,42 @@ public class EvsRecordingService extends Service {
         sPreviewListener = listener;
         EvsRecordingService service = sInstance;
         EvsRawClient c = service != null ? service.client : null;
-        if (c != null) c.setPreviewListener(listener);
+        if (c != null) c.setPreviewListener(hasAnyPreviewListener() ? dispatchListener() : null);
+    }
+
+    private static boolean hasAnyPreviewListener() {
+        return sPreviewListener != null || sAuxPreviewListener != null;
+    }
+
+    /** 补盲等辅助模块订阅预览帧（与 Activity 预览共用同一路采集）。 */
+    private static volatile EvsRawClient.Listener sAuxPreviewListener = null;
+
+    public static void setAuxPreviewListener(EvsRawClient.Listener listener) {
+        sAuxPreviewListener = listener;
+        EvsRecordingService service = sInstance;
+        EvsRawClient c = service != null ? service.client : null;
+        if (c != null) c.setPreviewListener(hasAnyPreviewListener() ? dispatchListener() : null);
+    }
+
+    /** 把同一帧同时分发给 Activity 预览和辅助订阅者，避免多开一路采集。 */
+    private static EvsRawClient.Listener dispatchListener() {
+        return new EvsRawClient.Listener() {
+            @Override public void onFrame(int cameraId, Bitmap bitmap) {
+                EvsRawClient.Listener a = sPreviewListener;
+                if (a != null) a.onFrame(cameraId, bitmap);
+                EvsRawClient.Listener b = sAuxPreviewListener;
+                if (b != null) b.onFrame(cameraId, bitmap);
+                // 无人订阅时保持客户端预览转换开启，补盲窗随时接入都有帧可用。
+                if (a == null && b == null) return;
+            }
+
+            @Override public void onConnectionChanged(boolean connected) {
+                EvsRawClient.Listener a = sPreviewListener;
+                if (a != null) a.onConnectionChanged(connected);
+                EvsRawClient.Listener b = sAuxPreviewListener;
+                if (b != null) b.onConnectionChanged(connected);
+            }
+        };
     }
 
     public static boolean isEvsConnected() {
@@ -265,7 +300,7 @@ public class EvsRecordingService extends Service {
                 }
             }, true, AppConfig.isAvmHookDevice()
                     ? EvsRawClient.SOCKET_AVM : EvsRawClient.SOCKET_EVS);
-            newClient.setPreviewListener(sPreviewListener);
+            newClient.setPreviewListener(dispatchListener());
             EvsRecordingManager newManager = new EvsRecordingManager(this);
 
             // 与 onDestroy 串行化，避免“服务已销毁又开始录”的幽灵录制。
