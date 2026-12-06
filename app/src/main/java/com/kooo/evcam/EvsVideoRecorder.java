@@ -97,7 +97,7 @@ public class EvsVideoRecorder {
     private long lastStallRestartAt = 0;
     private long lastYuvMismatchLogAt = 0;
     private int colorFormat = COLOR_NV12;
-    /** PoC：只让前视一路走 GPU 直送，其他三路保持 CPU。失败自动回退。 */
+    /** GPU 直送：四路都可用；单路失败时该路自动回退 CPU。 */
     private boolean gpuMode;
     private GpuYuyvEncoder gpuEncoder;
     private volatile boolean running;
@@ -113,8 +113,9 @@ public class EvsVideoRecorder {
         hevc = isHevcSupported();
         mime = hevc ? MIME_HEVC : MIME_AVC;
         watermark = new TimeWatermark(position);
-        gpuMode = "front".equals(position)
-                && new AppConfig(this.context).isGpuEncoderEnabled();
+        // 四路都走 GPU 直送，降低 CPU 的 YUYV→NV12 与拷贝开销；
+        // 单路初始化/渲染失败会自动回退该路 CPU，不影响其它机位。
+        gpuMode = new AppConfig(this.context).isGpuEncoderEnabled();
         applyQualityConfig();
         nv12 = new byte[width * height * 3 / 2];
         AppLog.i(TAG, "codec=" + (hevc ? "HEVC" : "AVC") + " position=" + position);

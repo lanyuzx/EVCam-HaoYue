@@ -11,6 +11,15 @@
         android:layout_height="match_parent"
         android:layout_gravity="center" />
 
+    <!-- EVS 模式下的帧显示（Camera2 不可用时使用） -->
+    <ImageView
+        android:id="@+id/blind_spot_evs_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_gravity="center"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
+
     <!-- 状态栏 -->
     <com.kooo.evcam.BlindSpotStatusBarView
         android:id="@+id/blind_spot_status_bar"

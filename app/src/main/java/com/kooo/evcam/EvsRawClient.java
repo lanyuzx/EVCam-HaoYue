@@ -73,7 +73,8 @@ public class EvsRawClient {
 
     private final Listener listener;
     private final String socketName;
-    private final int previewMask;
+    /** bit0=后、bit1=右、bit2=左、bit3=前；运行中可改，下一次预览转换生效。 */
+    private volatile int previewMask;
     /** 只录制时关闭预览拷贝/转换，省 CPU 和 GC（后台 24 小时很关键）。 */
     private final boolean previewEnabled;
     private volatile RawListener rawListener;
@@ -135,6 +136,15 @@ public class EvsRawClient {
                 ? DEFAULT_SOCKET_NAME : socketName;
         this.previewMask = previewMask & 0xF;
         for (int i = 0; i < 4; i++) frameLocks[i] = new Object();
+    }
+
+    /** 运行中切换预览机位；不重连、不影响录制。 */
+    public void setPreviewMask(int mask) {
+        this.previewMask = mask & 0xF;
+    }
+
+    public int getPreviewMask() {
+        return previewMask;
     }
 
     public boolean isConnected() {
@@ -414,6 +424,10 @@ public class EvsRawClient {
                     pendingValid[cam] = false;
                 }
                 didWork = true;
+                if ((previewMask & (1 << cam)) == 0) {
+                    frame.release();
+                    continue;
+                }
                 Bitmap bitmap = null;
                 try {
                     long convertStart = System.nanoTime();

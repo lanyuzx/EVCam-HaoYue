@@ -43,9 +43,37 @@ public class EvsRecordingService extends Service {
     private static volatile boolean sRunning = false;
     private static volatile boolean sAvmPaused = false;
     private static volatile int sHookPreviewMask = 0xF;
+    /** 用户在设置页选的 360 预览机位。 */
+    private static volatile int sConfiguredPreviewMask = 0x6;
+    /** 补盲等其它页面临时需要的机位，与用户选择取并集。 */
+    private static volatile int sExtraPreviewMask = 0;
     private static volatile EvsRecordingService sInstance = null;
-    /** Activity 预览订阅；Service 持有唯一 EVS 客户端，预览从这里取帧。 */
-    private static volatile EvsRawClient.Listener sPreviewListener = null;
+    /**
+     * 预览订阅者可以有多个：主界面、补盲悬浮窗等。
+     * Service 持有唯一 EVS 客户端，所有预览都从这里分发。
+     */
+    private static final java.util.concurrent.CopyOnWriteArrayList<EvsRawClient.Listener>
+            sPreviewListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static final EvsRawClient.Listener sPreviewDispatcher =
+            new EvsRawClient.Listener() {
+                @Override public void onFrame(int cameraId, Bitmap bitmap) {
+                    for (EvsRawClient.Listener listener : sPreviewListeners) {
+                        try {
+                            listener.onFrame(cameraId, bitmap);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+
+                @Override public void onConnectionChanged(boolean connected) {
+                    for (EvsRawClient.Listener listener : sPreviewListeners) {
+                        try {
+                            listener.onConnectionChanged(connected);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            };
 
     public static boolean isRunning() {
         return sRunning;
@@ -59,13 +87,56 @@ public class EvsRecordingService extends Service {
         return service.client;
     }
 
-    /** Activity 订阅预览帧；传 null 表示 Activity 暂停/销毁。 */
+    /** 只保留一个预览订阅者；传 null 表示清空。 */
     public static void setPreviewListener(EvsRawClient.Listener listener) {
-        sPreviewListener = listener;
+        sPreviewListeners.clear();
+        if (listener != null) sPreviewListeners.add(listener);
+        attachPreviewDispatcher();
+    }
+
+    /** 增加一个预览订阅者（主界面和补盲可以同时存在）。 */
+    public static void addPreviewListener(EvsRawClient.Listener listener) {
+        if (listener == null) return;
+        if (!sPreviewListeners.contains(listener)) sPreviewListeners.add(listener);
+        attachPreviewDispatcher();
+    }
+
+    public static void removePreviewListener(EvsRawClient.Listener listener) {
+        if (listener == null) return;
+        sPreviewListeners.remove(listener);
+    }
+
+    private static void attachPreviewDispatcher() {
         EvsRecordingService service = sInstance;
         if (service == null) return;
-        if (service.client != null) service.client.setPreviewListener(listener);
-        if (service.hookClient != null) service.hookClient.setPreviewListener(listener);
+        if (service.client != null) service.client.setPreviewListener(sPreviewDispatcher);
+        if (service.hookClient != null) service.hookClient.setPreviewListener(sPreviewDispatcher);
+    }
+
+    /**
+     * 设置页改动后立即切换 360 预览机位，不重连、不中断录像。
+     */
+    public static void updateHookPreviewMask(int mask) {
+        mask &= 0xF;
+        if (mask == 0) mask = 0x6;
+        sConfiguredPreviewMask = mask;
+        applyHookPreviewMask();
+    }
+
+    /** 补盲等临时页面需要的机位；传 0 取消。 */
+    public static void setExtraPreviewMask(int mask) {
+        sExtraPreviewMask = mask & 0xF;
+        applyHookPreviewMask();
+    }
+
+    private static void applyHookPreviewMask() {
+        int mask = (sConfiguredPreviewMask | sExtraPreviewMask) & 0xF;
+        if (mask == 0) mask = 0x6;
+        sHookPreviewMask = mask;
+        EvsRecordingService service = sInstance;
+        if (service != null && service.hookClient != null) {
+            service.hookClient.setPreviewMask(mask);
+        }
     }
 
     public static boolean isEvsConnected() {
@@ -289,7 +360,7 @@ public class EvsRecordingService extends Service {
                     }
                 }
             }, true);
-            newClient.setPreviewListener(sPreviewListener);
+            newClient.setPreviewListener(sPreviewDispatcher);
             EvsRecordingManager newManager = new EvsRecordingManager(this);
 
             // 与 onDestroy 串行化，避免“服务已销毁又开始录”的幽灵录制。
@@ -546,7 +617,9 @@ public class EvsRecordingService extends Service {
         EvsHookShareController hs = hookShare;
         EvsRecordingManager m = manager;
         if (hs == null || !hs.isRunning() || m == null) return;
-        int previewMask = new AppConfig(this).getHookPreviewMask();
+        sConfiguredPreviewMask = new AppConfig(this).getHookPreviewMask();
+        int previewMask = (sConfiguredPreviewMask | sExtraPreviewMask) & 0xF;
+        if (previewMask == 0) previewMask = 0x6;
         sHookPreviewMask = previewMask;
         AppLog.i(TAG, "hook preview mask=0x" + Integer.toHexString(previewMask));
         EvsRawClient hc = new EvsRawClient(new EvsRawClient.Listener() {
@@ -558,7 +631,7 @@ public class EvsRecordingService extends Service {
                 AppLog.i(TAG, "hook evs connected=" + connected);
             }
         }, true, EvsRawClient.HOOK_SOCKET_NAME, previewMask);
-        hc.setPreviewListener(sPreviewListener);
+        hc.setPreviewListener(sPreviewDispatcher);
         hc.start();
         hookClient = hc;
         m.start(hc);
@@ -577,7 +650,7 @@ public class EvsRecordingService extends Service {
         if (hc != null) hc.stop();
         sHookPreviewMask = 0xF;
         EvsRawClient daemonClient = client;
-        if (daemonClient != null) daemonClient.setPreviewListener(sPreviewListener);
+        if (daemonClient != null) daemonClient.setPreviewListener(sPreviewDispatcher);
         AppLog.i(TAG, "hook recording stopped");
     }
 

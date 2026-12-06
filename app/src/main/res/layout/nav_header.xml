@@ -21,7 +21,7 @@
         <ImageView
             android:layout_width="64dp"
             android:layout_height="64dp"
-            android:src="@drawable/nav_logo"
+            android:src="@drawable/nav_logo_quad"
             android:scaleType="fitCenter"
             android:contentDescription="@string/app_name" />
 

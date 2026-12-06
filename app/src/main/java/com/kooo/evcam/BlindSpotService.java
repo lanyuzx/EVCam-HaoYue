@@ -9,6 +9,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
@@ -47,6 +48,7 @@ public class BlindSpotService extends Service {
     private WindowManager secondaryWindowManager;
     private View secondaryFloatingView;
     private TextureView secondaryTextureView;
+    private android.widget.ImageView secondaryEvsImage;
     private Surface secondaryCachedSurface;
     private View secondaryBorderView;
     private SingleCamera secondaryCamera;
@@ -78,6 +80,9 @@ public class BlindSpotService extends Service {
     private LogcatSignalObserver logcatSignalObserver;
     private VhalSignalObserver vhalSignalObserver;
     private CarSignalManagerObserver carSignalManagerObserver;
+    /** EVS 取流：豪越 L 的 Camera2 相机列表为空，补盲必须复用 EVS 帧。 */
+    private EvsRawClient.Listener evsPreviewListener;
+    private volatile long lastEvsFrameAt;
     private DoorSignalObserver doorSignalObserver; // 车门联动观察者
     private final Handler hideHandler = new Handler(Looper.getMainLooper());
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -169,6 +174,7 @@ public class BlindSpotService extends Service {
         appConfig = new AppConfig(this);
         displayManager = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
         initSignalObserver();
+        initEvsPreviewSource();
         initAvmAvoidance();
         initCustomKeyWakeup();
         initSupervisionModeReceiver();
@@ -203,6 +209,7 @@ public class BlindSpotService extends Service {
                         if (preCreatedLeftWindow == null) {
                             preCreatedLeftWindow = new BlindSpotFloatingWindowView(this, false);
                             preCreatedLeftWindow.setCameraPos("left");
+                            preCreatedLeftWindow.setEvsMode(appConfig.isEvsModeEnabled());
                             AppLog.d(TAG, "✅ 预创建左补盲窗口完成");
                         }
                         
@@ -210,6 +217,7 @@ public class BlindSpotService extends Service {
                         if (preCreatedRightWindow == null) {
                             preCreatedRightWindow = new BlindSpotFloatingWindowView(this, false);
                             preCreatedRightWindow.setCameraPos("right");
+                            preCreatedRightWindow.setEvsMode(appConfig.isEvsModeEnabled());
                             AppLog.d(TAG, "✅ 预创建右补盲窗口完成");
                         }
                         
@@ -249,6 +257,94 @@ public class BlindSpotService extends Service {
             registerReceiver(supervisionModeReceiver, filter);
         }
         AppLog.i(TAG, "🎯 超视模式广播接收器已注册 (EXPORTED)");
+    }
+
+    /**
+     * EVS 模式下的补盲取流。豪越 L 的 Camera2 cameraIdList 为空，
+     * 原补盲服务打开 Camera2 永远拿不到画面；这里复用录制服务的 EVS 帧。
+     */
+    private void initEvsPreviewSource() {
+        if (!appConfig.isEvsModeEnabled()) return;
+        if (evsPreviewListener == null) {
+            evsPreviewListener = new EvsRawClient.Listener() {
+                @Override public void onFrame(int cameraId, Bitmap bitmap) {
+                    String pos = resolveEvsTargetPos();
+                    if (pos == null) return;
+                    int want = evsCameraId(pos);
+                    if (want < 0 || cameraId != want) return;
+                    lastEvsFrameAt = android.os.SystemClock.uptimeMillis();
+                    if (mainHandler != null) {
+                        mainHandler.post(() -> dispatchEvsFrame(pos, bitmap));
+                    }
+                }
+
+                @Override public void onConnectionChanged(boolean connected) {
+                    AppLog.i(TAG, "blind spot EVS connected=" + connected);
+                    if (!connected && mainHandler != null) {
+                        mainHandler.post(() -> {
+                            if (mainFloatingWindowView != null) mainFloatingWindowView.setEvsMode(true);
+                            if (dedicatedBlindSpotWindow != null) dedicatedBlindSpotWindow.setEvsMode(true);
+                        });
+                    }
+                }
+            };
+        }
+        EvsRecordingService.addPreviewListener(evsPreviewListener);
+        // 只在补盲窗口真正显示时临时把对应机位加入预览 mask，
+        // 避免覆盖用户在设置页选的 360 预览机位。
+        EvsRecordingService.start(this);
+    }
+
+    /** 当前应该显示哪个机位；没有窗口时返回 null，不浪费 Bitmap 引用。 */
+    private String resolveEvsTargetPos() {
+        if (currentSignalCamera != null) return currentSignalCamera;
+        if (previewCameraPos != null) return previewCameraPos;
+        if (secondaryDesiredCameraPos != null) return secondaryDesiredCameraPos;
+        if (dedicatedBlindSpotWindow != null) return dedicatedBlindSpotWindow.getCameraPos();
+        if (mainFloatingWindowView != null) return appConfig.getMainFloatingCamera();
+        if (longViewLeftWindow != null) return "left";
+        if (longViewRightWindow != null) return "right";
+        return null;
+    }
+
+    private static int evsMask(String pos) {
+        int id = evsCameraId(pos);
+        return id < 0 ? 0 : (1 << id);
+    }
+
+    /** 机位到 EVS cameraId：cam0=后、cam1=右、cam2=左、cam3=前。 */
+    private static int evsCameraId(String pos) {
+        if ("back".equals(pos)) return 0;
+        if ("right".equals(pos)) return 1;
+        if ("left".equals(pos)) return 2;
+        if ("front".equals(pos)) return 3;
+        return -1;
+    }
+
+    private void dispatchEvsFrame(String pos, Bitmap bitmap) {
+        if (bitmap == null) return;
+        if (appConfig.isFisheyeCorrectionEnabled()) {
+            bitmap = EvsPreviewWarp.apply(bitmap, appConfig, pos, evsCameraId(pos));
+        }
+        if (mainFloatingWindowView != null) {
+            mainFloatingWindowView.setEvsFrame(bitmap);
+        }
+        if (dedicatedBlindSpotWindow != null
+                && pos.equals(dedicatedBlindSpotWindow.getCameraPos())) {
+            dedicatedBlindSpotWindow.setEvsFrame(bitmap);
+        }
+        if (secondaryFloatingView != null && secondaryEvsImage != null) {
+            if (secondaryTextureView != null) secondaryTextureView.setVisibility(View.GONE);
+            secondaryEvsImage.setImageBitmap(bitmap);
+            secondaryEvsImage.setVisibility(View.VISIBLE);
+        }
+        if ("left".equals(pos)) {
+            if (supervisionLeftWindow != null) supervisionLeftWindow.setEvsFrame(bitmap);
+            if (longViewLeftWindow != null) longViewLeftWindow.setEvsFrame(bitmap);
+        } else if ("right".equals(pos)) {
+            if (supervisionRightWindow != null) supervisionRightWindow.setEvsFrame(bitmap);
+            if (longViewRightWindow != null) longViewRightWindow.setEvsFrame(bitmap);
+        }
     }
 
     private void initSignalObserver() {
@@ -647,6 +743,9 @@ public class BlindSpotService extends Service {
         }
 
         currentSignalCamera = cameraPos;
+        if (appConfig.isEvsModeEnabled()) {
+            EvsRecordingService.setExtraPreviewMask(evsMask(cameraPos));
+        }
         AppLog.i(TAG, "🚦 转向灯激活，设置 currentSignalCamera = " + cameraPos);
 
         // --- 1. 尽早创建窗口 UI（addView 触发布局，与后续 IPC 并行，Surface 就绪更快） ---
@@ -663,6 +762,7 @@ public class BlindSpotService extends Service {
                 mainFloatingWindowView.setDesiredCamera(cameraPos, true);
                 mainFloatingWindowView.show();
                 mainFloatingWindowView.updateStatusLabel(cameraPos);
+                mainFloatingWindowView.setEvsMode(appConfig.isEvsModeEnabled());
                 isMainTempShown = true;
                 AppLog.d(TAG, "主屏开启临时补盲悬浮窗");
             }
@@ -681,6 +781,7 @@ public class BlindSpotService extends Service {
             dedicatedBlindSpotWindow.setCameraPos(cameraPos);
             dedicatedBlindSpotWindow.show();
             dedicatedBlindSpotWindow.updateStatusLabel(cameraPos);
+            dedicatedBlindSpotWindow.setEvsMode(appConfig.isEvsModeEnabled());
             // setCamera 需要 CameraManager，延后到初始化之后调用
         }
 
@@ -691,24 +792,26 @@ public class BlindSpotService extends Service {
             }
         }
 
-        // --- 2. 异步启动前台服务和初始化相机（与 UI 布局并行） ---
-        CameraForegroundService.start(this, "补盲运行中", "正在显示补盲画面");
-        com.kooo.evcam.camera.CameraManagerHolder.getInstance().getOrInit(this);
+        if (!appConfig.isEvsModeEnabled()) {
+            // --- 2. 异步启动前台服务和初始化相机（与 UI 布局并行） ---
+            CameraForegroundService.start(this, "补盲运行中", "正在显示补盲画面");
+            com.kooo.evcam.camera.CameraManagerHolder.getInstance().getOrInit(this);
 
-        // --- 3. 提前打开相机（与 Surface 创建并行，节省 ~20-60ms） ---
-        {
-            MultiCameraManager cm = com.kooo.evcam.camera.CameraManagerHolder.getInstance().getCameraManager();
-            if (cm != null) {
-                SingleCamera cam = cm.getCamera(cameraPos);
-                if (cam != null && !cam.isCameraOpened()) {
-                    CameraForegroundService.whenReady(this, cam::openCameraDeferred);
+            // --- 3. 提前打开相机（与 Surface 创建并行，节省 ~20-60ms） ---
+            {
+                MultiCameraManager cm = com.kooo.evcam.camera.CameraManagerHolder.getInstance().getCameraManager();
+                if (cm != null) {
+                    SingleCamera cam = cm.getCamera(cameraPos);
+                    if (cam != null && !cam.isCameraOpened()) {
+                        CameraForegroundService.whenReady(this, cam::openCameraDeferred);
+                    }
                 }
             }
-        }
 
-        // --- 4. 需要 CameraManager 的操作 ---
-        if (!reuseMain && dedicatedBlindSpotWindow != null) {
-            dedicatedBlindSpotWindow.setCamera(cameraPos);
+            // --- 4. 需要 CameraManager 的操作 ---
+            if (!reuseMain && dedicatedBlindSpotWindow != null) {
+                dedicatedBlindSpotWindow.setCamera(cameraPos);
+            }
         }
 
         // 显示转向箭头
@@ -721,7 +824,12 @@ public class BlindSpotService extends Service {
 
         // 副屏摄像头预览
         if (appConfig.isSecondaryDisplayEnabled()) {
-            startSecondaryCameraPreviewDirectly(cameraPos);
+            if (appConfig.isEvsModeEnabled()) {
+                if (secondaryTextureView != null) secondaryTextureView.setVisibility(View.GONE);
+                if (secondaryEvsImage != null) secondaryEvsImage.setVisibility(View.VISIBLE);
+            } else {
+                startSecondaryCameraPreviewDirectly(cameraPos);
+            }
         }
     }
 
@@ -754,6 +862,9 @@ public class BlindSpotService extends Service {
         }
 
         currentSignalCamera = cameraPos;
+        if (appConfig.isEvsModeEnabled()) {
+            EvsRecordingService.setExtraPreviewMask(evsMask(cameraPos));
+        }
         AppLog.d(TAG, "转向灯触发摄像头: " + cameraPos);
 
         // --- 1. 尽早创建窗口 UI（addView 触发布局，与后续 IPC 并行，Surface 就绪更快） ---
@@ -774,6 +885,7 @@ public class BlindSpotService extends Service {
                     mainFloatingWindowView.setDesiredCamera(cameraPos, true);
                     mainFloatingWindowView.show();
                     mainFloatingWindowView.updateStatusLabel(cameraPos);
+                    mainFloatingWindowView.setEvsMode(appConfig.isEvsModeEnabled());
                     isMainTempShown = true;
                     AppLog.d(TAG, "主屏开启临时补盲悬浮窗");
                 }
@@ -808,6 +920,7 @@ public class BlindSpotService extends Service {
                 
                 dedicatedBlindSpotWindow.show();
                 dedicatedBlindSpotWindow.updateStatusLabel(cameraPos);
+                dedicatedBlindSpotWindow.setEvsMode(appConfig.isEvsModeEnabled());
                 // setCamera 需要 CameraManager，延后到初始化之后调用
                 
                 // 异步重新预创建窗口（为下次做准备）
@@ -827,24 +940,26 @@ public class BlindSpotService extends Service {
         }
 
         // --- 2. 异步启动前台服务和初始化相机（与 UI 布局并行） ---
-        // 前台服务是后台访问摄像头的前提条件，但 addView 不需要它
-        // 冷启动时 CameraForegroundService 可能还未启动，导致摄像头被系统 CAMERA_DISABLED 拦截
-        CameraForegroundService.start(this, "补盲运行中", "正在显示补盲画面");
+        if (!appConfig.isEvsModeEnabled()) {
+            // 前台服务是后台访问摄像头的前提条件，但 addView 不需要它
+            // 冷启动时 CameraForegroundService 可能还未启动，导致摄像头被系统 CAMERA_DISABLED 拦截
+            CameraForegroundService.start(this, "补盲运行中", "正在显示补盲画面");
 
-        // 确保摄像头已初始化（通过全局 Holder，不依赖 MainActivity）
-        com.kooo.evcam.camera.CameraManagerHolder.getInstance().getOrInit(this);
+            // 确保摄像头已初始化（通过全局 Holder，不依赖 MainActivity）
+            com.kooo.evcam.camera.CameraManagerHolder.getInstance().getOrInit(this);
 
-        // --- 3. 立即打开相机（不等待服务就绪，进一步减少延迟） ---
-        {
-            MultiCameraManager cm = com.kooo.evcam.camera.CameraManagerHolder.getInstance().getCameraManager();
-            if (cm != null) {
-                SingleCamera cam = cm.getCamera(cameraPos);
-                if (cam != null && !cam.isCameraOpened()) {
-                    // 直接打开相机，不等待服务就绪回调，减少延迟
-                    cam.openCameraDeferred();
-                    AppLog.d(TAG, "📷 立即打开相机: " + cameraPos);
-                } else if (cam != null && cam.isCameraOpened()) {
-                    AppLog.d(TAG, "📷 相机已打开: " + cameraPos);
+            // --- 3. 立即打开相机（不等待服务就绪，进一步减少延迟） ---
+            {
+                MultiCameraManager cm = com.kooo.evcam.camera.CameraManagerHolder.getInstance().getCameraManager();
+                if (cm != null) {
+                    SingleCamera cam = cm.getCamera(cameraPos);
+                    if (cam != null && !cam.isCameraOpened()) {
+                        // 直接打开相机，不等待服务就绪回调，减少延迟
+                        cam.openCameraDeferred();
+                        AppLog.d(TAG, "📷 立即打开相机: " + cameraPos);
+                    } else if (cam != null && cam.isCameraOpened()) {
+                        AppLog.d(TAG, "📷 相机已打开: " + cameraPos);
+                    }
                 }
             }
         }
@@ -852,7 +967,8 @@ public class BlindSpotService extends Service {
         // --- 4. 需要 CameraManager 的操作 ---
         // dedicatedBlindSpotWindow.setCamera() 需要 CameraManager 获取 previewSize
         // show() 之后 Surface 已就绪，可以立即绑定相机
-        if (!isAvmAvoidanceActive && !reuseMain && dedicatedBlindSpotWindow != null) {
+        if (!appConfig.isEvsModeEnabled()
+                && !isAvmAvoidanceActive && !reuseMain && dedicatedBlindSpotWindow != null) {
             mainHandler.post(() -> {
                 if (dedicatedBlindSpotWindow != null) {
                     dedicatedBlindSpotWindow.setCamera(cameraPos);
@@ -871,7 +987,12 @@ public class BlindSpotService extends Service {
 
         // --- 副屏摄像头预览 ---
         if (appConfig.isSecondaryDisplayEnabled()) {
-            startSecondaryCameraPreviewDirectly(cameraPos);
+            if (appConfig.isEvsModeEnabled()) {
+                if (secondaryTextureView != null) secondaryTextureView.setVisibility(View.GONE);
+                if (secondaryEvsImage != null) secondaryEvsImage.setVisibility(View.VISIBLE);
+            } else {
+                startSecondaryCameraPreviewDirectly(cameraPos);
+            }
         }
     }
     
@@ -966,6 +1087,7 @@ public class BlindSpotService extends Service {
         AppLog.i(TAG, "🎯 停止长视模式");
         isLongViewModeActive = false;
         currentSignalCamera = null;
+        if (appConfig.isEvsModeEnabled()) EvsRecordingService.setExtraPreviewMask(0);
         
         if (longViewLeftWindow != null) {
             longViewLeftWindow.dismiss();
@@ -1175,6 +1297,7 @@ public class BlindSpotService extends Service {
             }
             
             currentSignalCamera = null;
+            if (appConfig.isEvsModeEnabled()) EvsRecordingService.setExtraPreviewMask(0);
             AppLog.i(TAG, "🚦 清除 currentSignalCamera，车门联动恢复可用");
             
             // 恢复主屏悬浮窗状态
@@ -1266,6 +1389,7 @@ public class BlindSpotService extends Service {
                 mainFloatingWindowView.setDesiredCamera(side, true);
                 mainFloatingWindowView.show();
                 mainFloatingWindowView.updateStatusLabel(side);
+                mainFloatingWindowView.setEvsMode(appConfig.isEvsModeEnabled());
                 isMainTempShown = true;
                 AppLog.i(TAG, "🚪 ✅ 主屏车门临时补盲悬浮窗已显示");
             } else {
@@ -1289,6 +1413,7 @@ public class BlindSpotService extends Service {
             dedicatedBlindSpotWindow.setCameraPos(side);
             dedicatedBlindSpotWindow.show();
             dedicatedBlindSpotWindow.updateStatusLabel(side);
+            dedicatedBlindSpotWindow.setEvsMode(appConfig.isEvsModeEnabled());
             // setCamera 需要 CameraManager，延后到初始化之后调用
         }
         
@@ -1300,33 +1425,40 @@ public class BlindSpotService extends Service {
             }
         }
         
-        // --- 2. 异步启动前台服务和初始化相机（与 UI 布局并行） ---
-        AppLog.d(TAG, "🚪 启动前台服务");
-        CameraForegroundService.start(this, "补盲运行中", "正在显示补盲画面");
-        AppLog.d(TAG, "🚪 初始化摄像头管理器");
-        com.kooo.evcam.camera.CameraManagerHolder.getInstance().getOrInit(this);
-        
-        // --- 3. 提前打开相机（与 Surface 创建并行） ---
-        {
-            MultiCameraManager cm = com.kooo.evcam.camera.CameraManagerHolder.getInstance().getCameraManager();
-            if (cm != null) {
-                SingleCamera cam = cm.getCamera(side);
-                if (cam != null && !cam.isCameraOpened()) {
-                    CameraForegroundService.whenReady(this, cam::openCameraDeferred);
+        if (!appConfig.isEvsModeEnabled()) {
+            // --- 2. 异步启动前台服务和初始化相机（与 UI 布局并行） ---
+            AppLog.d(TAG, "🚪 启动前台服务");
+            CameraForegroundService.start(this, "补盲运行中", "正在显示补盲画面");
+            AppLog.d(TAG, "🚪 初始化摄像头管理器");
+            com.kooo.evcam.camera.CameraManagerHolder.getInstance().getOrInit(this);
+
+            // --- 3. 提前打开相机（与 Surface 创建并行） ---
+            {
+                MultiCameraManager cm = com.kooo.evcam.camera.CameraManagerHolder.getInstance().getCameraManager();
+                if (cm != null) {
+                    SingleCamera cam = cm.getCamera(side);
+                    if (cam != null && !cam.isCameraOpened()) {
+                        CameraForegroundService.whenReady(this, cam::openCameraDeferred);
+                    }
                 }
             }
+
+            // --- 4. 需要 CameraManager 的操作 ---
+            if (!reuseMain && dedicatedBlindSpotWindow != null) {
+                dedicatedBlindSpotWindow.setCamera(side);
+                AppLog.i(TAG, "🚪 ✅ 独立补盲窗已显示");
+            }
         }
-        
-        // --- 4. 需要 CameraManager 的操作 ---
-        if (!reuseMain && dedicatedBlindSpotWindow != null) {
-            dedicatedBlindSpotWindow.setCamera(side);
-            AppLog.i(TAG, "🚪 ✅ 独立补盲窗已显示");
-        }
-        
+
         // 副屏摄像头预览（复用转向联动的配置）
         if (appConfig.isSecondaryDisplayEnabled()) {
-            AppLog.d(TAG, "🚪 启动副屏摄像头预览: " + side);
-            startSecondaryCameraPreviewDirectly(side);
+            if (appConfig.isEvsModeEnabled()) {
+                if (secondaryTextureView != null) secondaryTextureView.setVisibility(View.GONE);
+                if (secondaryEvsImage != null) secondaryEvsImage.setVisibility(View.VISIBLE);
+            } else {
+                AppLog.d(TAG, "🚪 启动副屏摄像头预览: " + side);
+                startSecondaryCameraPreviewDirectly(side);
+            }
         }
         
         AppLog.i(TAG, "🚪 ========== showDoorCamera 执行完成 ==========");
@@ -1421,6 +1553,8 @@ public class BlindSpotService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        // 设置页刚打开补盲时，服务可能已经启动；这里保证 EVS 订阅还在。
+        initEvsPreviewSource();
         if (intent != null) {
             String mockSignal = intent.getStringExtra("mock_turn_signal");
             if (mockSignal != null) {
@@ -1437,12 +1571,16 @@ public class BlindSpotService extends Service {
                 String cameraPos = intent.getStringExtra("camera_pos");
                 if (cameraPos == null) cameraPos = "right";
                 previewCameraPos = cameraPos;
+                if (appConfig.isEvsModeEnabled()) {
+                    EvsRecordingService.setExtraPreviewMask(evsMask(cameraPos));
+                }
                 showPreviewWindow(cameraPos);
                 updateWindows();
                 return START_STICKY;
             }
             if ("stop_preview_blind_spot".equals(action)) {
                 previewCameraPos = null;
+                if (appConfig.isEvsModeEnabled()) EvsRecordingService.setExtraPreviewMask(0);
                 if (previewBlindSpotWindow != null) {
                     previewBlindSpotWindow.dismiss();
                     previewBlindSpotWindow = null;
@@ -1638,6 +1776,7 @@ public class BlindSpotService extends Service {
             }
             removeMockControlWindow();
             currentSignalCamera = null;
+            if (appConfig.isEvsModeEnabled()) EvsRecordingService.setExtraPreviewMask(0);
             isMainTempShown = false;
             // 定制键唤醒独立于补盲全局开关，仅当它也关闭时才停止服务
             if (!appConfig.isCustomKeyWakeupEnabled()) {
@@ -1839,6 +1978,7 @@ public class BlindSpotService extends Service {
         // 加载布局
         secondaryFloatingView = LayoutInflater.from(displayContext).inflate(R.layout.presentation_secondary_display, null);
         secondaryTextureView = secondaryFloatingView.findViewById(R.id.secondary_texture_view);
+        secondaryEvsImage = secondaryFloatingView.findViewById(R.id.secondary_evs_image);
         secondaryBorderView = secondaryFloatingView.findViewById(R.id.secondary_border);
 
         // 设置边框
@@ -2354,6 +2494,11 @@ public class BlindSpotService extends Service {
 
     @Override
     public void onDestroy() {
+        if (evsPreviewListener != null) {
+            EvsRecordingService.removePreviewListener(evsPreviewListener);
+            EvsRecordingService.setExtraPreviewMask(0);
+            evsPreviewListener = null;
+        }
         stopSignalObservers();
         stopAvmAvoidance();
         if (hideRunnable != null) {

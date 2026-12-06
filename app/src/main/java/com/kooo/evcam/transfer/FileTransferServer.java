@@ -1001,6 +1001,7 @@ public class FileTransferServer extends NanoHTTPD {
         html.append(".tab.active{background:#007aff;color:#fff;font-weight:600;}\n");
         html.append(".content{padding:12px;}\n");
         html.append(".date-head{font-size:15px;font-weight:600;color:#333;margin:14px 4px 8px;}\n");
+        html.append(".hour-head{font-size:13px;font-weight:600;color:#666;margin:10px 4px 6px 16px;}\n");
         html.append(".item{display:flex;align-items:center;background:#fff;border-radius:10px;padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 2px rgba(0,0,0,.04);}\n");
         html.append(".item .icon{width:40px;height:40px;border-radius:8px;background:#e8f1ff;color:#007aff;display:flex;align-items:center;justify-content:center;font-size:20px;margin-right:10px;flex-shrink:0;}\n");
         html.append(".item .icon.photo{background:#fff3e0;color:#ef6c00;}\n");
@@ -1056,10 +1057,12 @@ public class FileTransferServer extends NanoHTTPD {
         html.append("function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}\n");
         html.append("function renderList(items,kind){\n");
         html.append("  if(!items.length)return \"<div class='empty'>没有找到\"+(kind==='video'?'视频':'照片')+'文件</div>';\n");
-        html.append("  var html='';var curDate='';\n");
+        html.append("  var html='';var curDate='';var curHour='';\n");
         html.append("  for(var i=0;i<items.length;i++){\n");
         html.append("    var it=items[i];\n");
-        html.append("    if(it.date!==curDate){curDate=it.date;html+=\"<div class='date-head'>\"+curDate+'</div>';}\n");
+        html.append("    if(it.date!==curDate){curDate=it.date;curHour='';html+=\"<div class='date-head'>\"+curDate+'</div>';}\n");
+        html.append("    var hh=(it.time&&it.time.length>=2)?it.time.substring(0,2):'--';\n");
+        html.append("    if(hh!==curHour){curHour=hh;html+=\"<div class='hour-head'>\"+hh+':00 - '+hh+':59</div>';}\n");
         html.append("    var url='/download/'+encodeURIComponent(it.path);\n");
         html.append("    if(kind==='video'){\n");
         html.append("      html+=\"<div class='item'><div class='icon'>&#127909;</div><div class='info'><div class='line1'>\"+it.time+(it.pos?\" · \"+it.pos:\"\")+\"</div><div class='line2'>\"+esc(it.name)+\" · \"+it.size+\"</div></div>\";\n");

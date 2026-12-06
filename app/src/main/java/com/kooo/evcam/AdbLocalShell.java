@@ -31,6 +31,7 @@ public class AdbLocalShell {
     private static final String TAG = "AdbLocalShell";
     private static final int ADB_PORT = 5555;
     private static final Object LOCK = new Object();
+    private static volatile long sLastAdbdKickAt;
 
     public static File keyDir(Context context) {
         File dir = new File(context.getFilesDir(), "adb");
@@ -74,13 +75,44 @@ public class AdbLocalShell {
     }
 
     /**
+     * 尝试自己打开车机本地 ADB 端口。平台版 sharedUserId=shell 才能改这些属性；
+     * 普通版失败时保持原样，不影响已有的 5555 连接。
+     */
+    private static void kickAdbd() {
+        if (android.os.Process.myUid() != 2000) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - sLastAdbdKickAt < 60_000) return;
+        sLastAdbdKickAt = now;
+        try {
+            Process p = new ProcessBuilder("sh", "-c",
+                    "setprop service.adb.tcp.port 5555; "
+                            + "setprop ctl.start adbd 2>/dev/null; "
+                            + "setprop ctl.restart adbd 2>/dev/null")
+                    .redirectErrorStream(true).start();
+            p.waitFor(3, TimeUnit.SECONDS);
+            AppLog.i(TAG, "kick adbd on 5555 for local root bridge");
+        } catch (Throwable t) {
+            AppLog.w(TAG, "kick adbd failed: " + t.getMessage());
+        }
+    }
+
+    /**
      * 执行一个 root shell 命令。adbd 本身是 root 时直接用 shell:，
      * 否则用 su 0 sh -c。
      */
     public static String runRoot(Context context, String command) throws Exception {
         synchronized (LOCK) {
             AdbCrypto crypto = ensureCrypto(context);
-            Socket socket = new Socket("127.0.0.1", ADB_PORT);
+            Socket socket;
+            try {
+                socket = new Socket("127.0.0.1", ADB_PORT);
+            } catch (Exception first) {
+                // 车机重启后 5555 可能被关掉。平台版 uid=2000 可以自己
+                // 打开端口并重启 adbd，不需要用户再去找银河小助手。
+                kickAdbd();
+                Thread.sleep(1500);
+                socket = new Socket("127.0.0.1", ADB_PORT);
+            }
             socket.setSoTimeout(20000);
             AdbConnection connection = null;
             AdbStream stream = null;

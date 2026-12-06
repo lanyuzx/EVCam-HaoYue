@@ -22,7 +22,9 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.widget.ImageView;
 
 import com.kooo.evcam.camera.CameraManagerHolder;
 import com.kooo.evcam.camera.MultiCameraManager;
@@ -40,6 +42,8 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
     public WindowManager.LayoutParams params; // 改为public以便Service访问
     private AppConfig appConfig;
     private TextureView textureView;
+    private ImageView evsImage;
+    private boolean evsMode;
     private Surface cachedSurface;
     private SingleCamera currentCamera;
     private String cameraPos = "right"; // 默认用右摄像头测试
@@ -93,6 +97,7 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
                 : R.layout.view_blind_spot_floating;
         LayoutInflater.from(getContext()).inflate(layoutRes, this);
         textureView = findViewById(R.id.blind_spot_texture_view);
+        evsImage = findViewById(R.id.blind_spot_evs_image);
         View saveLayout = findViewById(R.id.layout_save_config);
         View saveButton = findViewById(R.id.btn_save_blind_spot_config);
         View rotateButton = findViewById(R.id.btn_rotate_blind_spot);
@@ -818,6 +823,32 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
         applyTransformNow();
     }
 
+    public String getCameraPos() {
+        return cameraPos;
+    }
+
+    /** EVS 模式下隐藏 Camera2 TextureView，改用 ImageView 显示 Bitmap 帧。 */
+    public void setEvsMode(boolean enabled) {
+        evsMode = enabled;
+        if (textureView != null) {
+            textureView.setVisibility(enabled ? View.GONE : View.VISIBLE);
+        }
+        if (evsImage != null) {
+            if (!enabled) evsImage.setVisibility(View.GONE);
+        }
+    }
+
+    /** 补盲 EVS 帧；ImageView 自己持有引用，调用方无需保留 Bitmap。 */
+    public void setEvsFrame(Bitmap bitmap) {
+        if (bitmap == null) return;
+        if (!evsMode) setEvsMode(true);
+        if (evsImage == null) return;
+        evsImage.setImageBitmap(bitmap);
+        if (evsImage.getVisibility() != View.VISIBLE) {
+            evsImage.setVisibility(View.VISIBLE);
+        }
+    }
+
     /**
      * 根据cameraPos重新加载对应的配置
      * 用于在setCameraPos后更新窗口位置和大小
@@ -899,6 +930,12 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
     }
 
     private void startCameraPreview(Surface surface, boolean urgent) {
+        // EVS 模式下没有 Camera2 可开，画面由 BlindSpotService 的 EVS 帧提供。
+        if (appConfig.isEvsModeEnabled()) {
+            setEvsMode(true);
+            return;
+        }
+        setEvsMode(false);
         MultiCameraManager cameraManager = CameraManagerHolder.getInstance().getCameraManager();
         if (cameraManager == null) {
             cameraManager = CameraManagerHolder.getInstance().getOrInit(getContext());

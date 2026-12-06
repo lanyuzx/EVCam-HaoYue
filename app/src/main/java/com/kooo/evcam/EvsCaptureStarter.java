@@ -149,7 +149,9 @@ public class EvsCaptureStarter {
         StringBuilder errors = new StringBuilder();
         for (String su : candidates) {
             try {
-                Process p = new ProcessBuilder(su, "0", "id")
+                // 平台版 App 运行在 zygote 域，直接 exec su 可能被 SELinux 拒绝；
+                // 通过 /system/bin/sh 再执行 su 可以正常拿到 root（实车验证）。
+                Process p = new ProcessBuilder("sh", "-c", su + " 0 id")
                         .redirectErrorStream(true).start();
                 String out = readProcess(p, 3000);
                 if (out.contains("uid=0")) {
@@ -447,10 +449,22 @@ public class EvsCaptureStarter {
             if (canExecuteSu()) {
                 return runDirectSu(command, 8000);
             }
+            // 平台版 zygote 进程的 CapBnd=0，su 会报 setgid failed；
+            // 因此 hook/stock 控制仍走本地 ADB（或者后续的特权 helper）。
             return AdbLocalShell.runRoot(context, "su 0 sh -c '" + command + "'");
         } catch (Throwable t) {
             return "(failed: " + t + ")";
         }
+    }
+
+    private static boolean canRunShellDirectly() {
+        return android.os.Process.myUid() == 2000;
+    }
+
+    private static String runDirectShell(String command, long timeoutMs) throws Exception {
+        Process p = new ProcessBuilder("sh", "-c", command)
+                .redirectErrorStream(true).start();
+        return readProcess(p, timeoutMs);
     }
 
     private static boolean canRunDaemonDirectly() {

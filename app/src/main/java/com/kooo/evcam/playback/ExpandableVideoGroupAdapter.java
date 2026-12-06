@@ -17,9 +17,11 @@ import com.bumptech.glide.signature.ObjectKey;
 import com.kooo.evcam.R;
 
 import java.io.File;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -30,12 +32,29 @@ public class ExpandableVideoGroupAdapter extends RecyclerView.Adapter<RecyclerVi
 
     private static final int VIEW_TYPE_DATE_HEADER = 0;
     private static final int VIEW_TYPE_VIDEO_GROUP = 1;
+    private static final int VIEW_TYPE_HOUR_HEADER = 2;
 
     private final Context context;
     private final List<DateSection<VideoGroup>> dateSections;
     
     /** 扁平化后的列表项（用于 RecyclerView 显示） */
     private final List<Object> flattenedItems = new ArrayList<>();
+
+    /** 已收起的小时分组 key（yyyy-MM-dd HH）。 */
+    private final Set<String> collapsedHours = new HashSet<>();
+
+    /** 小时分组头：日期下的整点分组。 */
+    public static final class HourHeader {
+        public final String key;
+        public final String label;
+        public final int count;
+
+        HourHeader(String key, String label, int count) {
+            this.key = key;
+            this.label = label;
+            this.count = count;
+        }
+    }
     
     /** 多选模式下选中的 VideoGroup 位置（在原始列表中的位置） */
     private Set<VideoGroup> selectedGroups = new HashSet<>();
@@ -76,10 +95,27 @@ public class ExpandableVideoGroupAdapter extends RecyclerView.Adapter<RecyclerVi
      */
     public void buildFlattenedList() {
         flattenedItems.clear();
+        SimpleDateFormat hourFormat = new SimpleDateFormat("yyyy-MM-dd HH", Locale.getDefault());
         for (DateSection<VideoGroup> section : dateSections) {
             flattenedItems.add(section);
-            if (section.isExpanded()) {
-                flattenedItems.addAll(section.getItems());
+            if (!section.isExpanded()) continue;
+
+            String lastHour = null;
+            for (VideoGroup group : section.getItems()) {
+                String hourKey = hourFormat.format(group.getRecordTime());
+                if (!hourKey.equals(lastHour)) {
+                    lastHour = hourKey;
+                    int count = 0;
+                    for (VideoGroup g : section.getItems()) {
+                        if (hourKey.equals(hourFormat.format(g.getRecordTime()))) count++;
+                    }
+                    String hh = hourKey.substring(11, 13);
+                    String label = hh + ":00 - " + hh + ":59";
+                    flattenedItems.add(new HourHeader(hourKey, label, count));
+                }
+                if (!collapsedHours.contains(hourKey)) {
+                    flattenedItems.add(group);
+                }
             }
         }
     }
@@ -153,6 +189,8 @@ public class ExpandableVideoGroupAdapter extends RecyclerView.Adapter<RecyclerVi
         Object item = flattenedItems.get(position);
         if (item instanceof DateSection) {
             return VIEW_TYPE_DATE_HEADER;
+        } else if (item instanceof HourHeader) {
+            return VIEW_TYPE_HOUR_HEADER;
         } else {
             return VIEW_TYPE_VIDEO_GROUP;
         }
@@ -164,6 +202,9 @@ public class ExpandableVideoGroupAdapter extends RecyclerView.Adapter<RecyclerVi
         if (viewType == VIEW_TYPE_DATE_HEADER) {
             View view = LayoutInflater.from(context).inflate(R.layout.item_date_header, parent, false);
             return new DateHeaderViewHolder(view);
+        } else if (viewType == VIEW_TYPE_HOUR_HEADER) {
+            View view = LayoutInflater.from(context).inflate(R.layout.item_hour_header, parent, false);
+            return new HourHeaderViewHolder(view);
         } else {
             View view = LayoutInflater.from(context).inflate(R.layout.item_video_group, parent, false);
             return new VideoGroupViewHolder(view);
@@ -178,6 +219,8 @@ public class ExpandableVideoGroupAdapter extends RecyclerView.Adapter<RecyclerVi
             @SuppressWarnings("unchecked")
             DateSection<VideoGroup> section = (DateSection<VideoGroup>) item;
             bindDateHeader((DateHeaderViewHolder) holder, section, position);
+        } else if (holder instanceof HourHeaderViewHolder) {
+            bindHourHeader((HourHeaderViewHolder) holder, (HourHeader) item);
         } else if (holder instanceof VideoGroupViewHolder) {
             VideoGroup group = (VideoGroup) item;
             bindVideoGroup((VideoGroupViewHolder) holder, group, position);
@@ -204,6 +247,23 @@ public class ExpandableVideoGroupAdapter extends RecyclerView.Adapter<RecyclerVi
             if (dateHeaderClickListener != null) {
                 dateHeaderClickListener.onDateHeaderClick(section, position);
             }
+        });
+    }
+
+    private void bindHourHeader(HourHeaderViewHolder holder, HourHeader header) {
+        holder.hourText.setText(header.label);
+        holder.itemCount.setText(header.count + "组");
+        boolean collapsed = collapsedHours.contains(header.key);
+        holder.expandIcon.setImageResource(collapsed
+                ? R.drawable.ic_expand_more : R.drawable.ic_expand_less);
+        holder.itemView.setOnClickListener(v -> {
+            if (collapsedHours.contains(header.key)) {
+                collapsedHours.remove(header.key);
+            } else {
+                collapsedHours.add(header.key);
+            }
+            buildFlattenedList();
+            notifyDataSetChanged();
         });
     }
 
@@ -325,6 +385,20 @@ public class ExpandableVideoGroupAdapter extends RecyclerView.Adapter<RecyclerVi
             super(itemView);
             expandIcon = itemView.findViewById(R.id.expand_icon);
             dateText = itemView.findViewById(R.id.date_text);
+            itemCount = itemView.findViewById(R.id.item_count);
+        }
+    }
+
+    /** 小时分组头 ViewHolder。 */
+    static class HourHeaderViewHolder extends RecyclerView.ViewHolder {
+        ImageView expandIcon;
+        TextView hourText;
+        TextView itemCount;
+
+        HourHeaderViewHolder(@NonNull View itemView) {
+            super(itemView);
+            expandIcon = itemView.findViewById(R.id.expand_icon);
+            hourText = itemView.findViewById(R.id.hour_text);
             itemCount = itemView.findViewById(R.id.item_count);
         }
     }

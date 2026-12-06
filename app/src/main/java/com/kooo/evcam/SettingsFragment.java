@@ -1110,8 +1110,11 @@ public class SettingsFragment extends Fragment {
                     return;
                 }
                 appConfig.setHookPreviewMask(m);
+                EvsRecordingService.updateHookPreviewMask(m);
+                MainActivity main = MainActivity.getInstance();
+                if (main != null) main.refreshEvsPreviewLayout();
                 if (getContext() != null) {
-                    Toast.makeText(getContext(), "预览机位已更新，下次进入 360 生效",
+                    Toast.makeText(getContext(), "预览机位已更新",
                             Toast.LENGTH_SHORT).show();
                 }
             };

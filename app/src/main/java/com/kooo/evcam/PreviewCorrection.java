@@ -1,6 +1,7 @@
 package com.kooo.evcam;
 
 import android.graphics.Matrix;
+import android.view.View;
 
 /**
  * 预览画面矫正工具类
@@ -41,6 +42,36 @@ public final class PreviewCorrection {
 
         matrix.postScale(scaleX, scaleY, centerX, centerY);
         matrix.postTranslate(translateX * viewWidth, translateY * viewHeight);
+    }
+
+    /**
+     * 把同样的缩放/平移应用到普通 View（EVS 预览的 ImageView 覆盖层）。
+     * 与 TextureView 的 Matrix 路径使用同一套 AppConfig 参数。
+     */
+    public static void applyToView(View view, AppConfig appConfig, String cameraPos) {
+        if (view == null || appConfig == null || cameraPos == null) return;
+        if (!appConfig.isPreviewCorrectionEnabled()) {
+            view.setScaleX(1f);
+            view.setScaleY(1f);
+            view.setTranslationX(0f);
+            view.setTranslationY(0f);
+            return;
+        }
+        int width = view.getWidth();
+        int height = view.getHeight();
+        if (width <= 0 || height <= 0) return;
+
+        float scaleX = clamp(appConfig.getPreviewCorrectionScaleX(cameraPos), MIN_SCALE, MAX_SCALE);
+        float scaleY = clamp(appConfig.getPreviewCorrectionScaleY(cameraPos), MIN_SCALE, MAX_SCALE);
+        float translateX = clamp(appConfig.getPreviewCorrectionTranslateX(cameraPos), MIN_TRANSLATE, MAX_TRANSLATE);
+        float translateY = clamp(appConfig.getPreviewCorrectionTranslateY(cameraPos), MIN_TRANSLATE, MAX_TRANSLATE);
+
+        view.setPivotX(width / 2f);
+        view.setPivotY(height / 2f);
+        view.setScaleX(scaleX);
+        view.setScaleY(scaleY);
+        view.setTranslationX(translateX * width);
+        view.setTranslationY(translateY * height);
     }
 
     private static float clamp(float v, float min, float max) {

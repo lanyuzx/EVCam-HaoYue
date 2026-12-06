@@ -1,6 +1,7 @@
 package com.kooo.evcam;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.PixelFormat;
 import android.os.Build;
 import android.os.Handler;
@@ -14,6 +15,7 @@ import android.view.TextureView;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 
 import com.kooo.evcam.camera.CameraManagerHolder;
 import com.kooo.evcam.camera.MultiCameraManager;
@@ -31,6 +33,8 @@ public class MainFloatingWindowView extends FrameLayout {
     private WindowManager.LayoutParams params;
     private AppConfig appConfig;
     private TextureView textureView;
+    private ImageView evsImage;
+    private boolean evsMode;
     private Surface cachedSurface;
     private SingleCamera currentCamera;
     private String desiredCameraPos;
@@ -89,6 +93,7 @@ public class MainFloatingWindowView extends FrameLayout {
                 : R.layout.presentation_secondary_display;
         LayoutInflater.from(getContext()).inflate(layoutRes, this);
         textureView = findViewById(R.id.secondary_texture_view);
+        evsImage = findViewById(R.id.secondary_evs_image);
 
         statusBar = findViewById(R.id.blind_spot_status_bar);
         turnSignalArrowView = findViewById(R.id.turn_signal_arrow_view);
@@ -336,6 +341,12 @@ public class MainFloatingWindowView extends FrameLayout {
     }
 
     private void startCameraPreview(Surface surface, boolean urgent) {
+        // EVS 模式下没有 Camera2 可开，画面由 BlindSpotService 的 EVS 帧提供。
+        if (appConfig.isEvsModeEnabled()) {
+            setEvsMode(true);
+            return;
+        }
+        setEvsMode(false);
         if (surface == null || !surface.isValid()) {
             scheduleRetryBind();
             return;
@@ -540,6 +551,27 @@ public class MainFloatingWindowView extends FrameLayout {
     public void setDesiredCamera(String cameraPos, boolean urgent) {
         desiredCameraPos = cameraPos;
         if (urgent) urgentPending = true;
+    }
+
+    /** EVS 模式下隐藏 Camera2 TextureView，改用 ImageView 显示 Bitmap 帧。 */
+    public void setEvsMode(boolean enabled) {
+        evsMode = enabled;
+        if (textureView != null) {
+            textureView.setVisibility(enabled ? View.GONE : View.VISIBLE);
+        }
+        if (evsImage != null && !enabled) {
+            evsImage.setVisibility(View.GONE);
+        }
+    }
+
+    public void setEvsFrame(Bitmap bitmap) {
+        if (bitmap == null) return;
+        if (!evsMode) setEvsMode(true);
+        if (evsImage == null) return;
+        evsImage.setImageBitmap(bitmap);
+        if (evsImage.getVisibility() != View.VISIBLE) {
+            evsImage.setVisibility(View.VISIBLE);
+        }
     }
 
     /**

@@ -101,6 +101,8 @@ public class MainActivity extends AppCompatActivity {
 
     /** 原始四路 EVS 实时预览（叠加在现有四路格子之上）。 */
     private boolean evsPreviewSubscribed = false;
+    private EvsRawClient.Listener evsPreviewListener;
+    private static final String[] EVS_POSITIONS = {"back", "right", "left", "front"};
     /** 每路只保留最新预览帧，避免 UI 线程排队。 */
     private java.util.concurrent.atomic.AtomicReference<Bitmap>[] evsPendingBitmaps;
     private java.util.concurrent.atomic.AtomicBoolean[] evsPreviewScheduled;
@@ -1112,7 +1114,7 @@ public class MainActivity extends AppCompatActivity {
 
         initEvsPreviewLayoutViews();
 
-        EvsRawClient.Listener listener = new EvsRawClient.Listener() {
+        evsPreviewListener = new EvsRawClient.Listener() {
             @Override public void onFrame(int cameraId, Bitmap bitmap) {
                 // 收到 EVS 帧后记住本车走 EVS，下次启动不再打开 Camera2。
                 if (!evsModePersisted) {
@@ -1135,6 +1137,10 @@ public class MainActivity extends AppCompatActivity {
                     evsPreviewScheduled[cam].set(false);
                     Bitmap latest = evsPendingBitmaps[cam].getAndSet(null);
                     if (latest == null) return;
+                    if (appConfig != null && appConfig.isFisheyeCorrectionEnabled()) {
+                        latest = EvsPreviewWarp.apply(latest, appConfig,
+                                EVS_POSITIONS[cam], cam);
+                    }
                     view.setImageBitmap(latest);
                     view.invalidate();
                     if (view.getVisibility() != View.VISIBLE) {
@@ -1159,7 +1165,7 @@ public class MainActivity extends AppCompatActivity {
         };
 
         // 方案 C：不再新建第二路 EVS 客户端，直接订阅录制 Service 的唯一客户端。
-        EvsRecordingService.setPreviewListener(listener);
+        EvsRecordingService.addPreviewListener(evsPreviewListener);
         evsPreviewSubscribed = true;
         EvsRecordingService.start(this);
         isRecording = true;
@@ -1536,6 +1542,26 @@ public class MainActivity extends AppCompatActivity {
         } else {
             showEvsPreviewFull(mask);
         }
+        applyEvsPreviewCorrection();
+    }
+
+    /** 设置页修改预览机位/画面矫正后立即刷新，不必等下一次状态轮询。 */
+    public void refreshEvsPreviewLayout() {
+        evsLastPreviewMask = -1;
+        applyEvsPreviewLayout(EvsRecordingService.isHookRecording(),
+                EvsRecordingService.getActivePreviewMask());
+        applyEvsPreviewCorrection();
+    }
+
+    /** EVS 覆盖层是 ImageView，Camera2 的 Matrix 路径不会作用到它。 */
+    private void applyEvsPreviewCorrection() {
+        for (int cam = 0; cam < 4; cam++) {
+            ImageView view = evsOverlays[cam];
+            if (view == null) continue;
+            final int index = cam;
+            view.post(() -> PreviewCorrection.applyToView(
+                    evsOverlays[index], appConfig, EVS_POSITIONS[index]));
+        }
     }
 
     private void updateEvsStatus() {
@@ -1622,7 +1648,8 @@ public class MainActivity extends AppCompatActivity {
             if (parent != null) parent.removeView(evsErrorView);
             evsErrorView = null;
         }
-        EvsRecordingService.setPreviewListener(null);
+        EvsRecordingService.removePreviewListener(evsPreviewListener);
+        evsPreviewListener = null;
         evsPreviewSubscribed = false;
         for (ImageView overlay : evsOverlays) {
             if (overlay != null) overlay.setVisibility(View.GONE);
