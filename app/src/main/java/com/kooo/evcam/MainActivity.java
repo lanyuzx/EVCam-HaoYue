@@ -1480,8 +1480,6 @@ public class MainActivity extends AppCompatActivity {
         restoreEvsPreviewGrid();
         ensureEvsPreviewOverlay();
         if (evsPreviewFullOverlay == null) return;
-        View main = findViewById(R.id.main);
-        if (main != null) main.setVisibility(View.GONE);
         evsPreviewFullOverlay.removeAllViews();
         evsPreviewFullOverlay.setVisibility(View.VISIBLE);
 
@@ -1530,15 +1528,14 @@ public class MainActivity extends AppCompatActivity {
 
     private void applyEvsPreviewLayout(boolean hook, int mask) {
         if (!evsPreviewLayoutInit) return;
-        if (!hook) mask = 0xF;
         if (mask == 0) mask = 0x6;
         if (evsLastPreviewHook == hook && evsLastPreviewMask == mask) return;
         evsLastPreviewHook = hook;
         evsLastPreviewMask = mask;
         int count = Integer.bitCount(mask);
-        if (!hook || count >= 3) {
+        if (count >= 3) {
             restoreEvsPreviewGrid();
-            applyGridPreviewMask(hook ? mask : 0xF);
+            applyGridPreviewMask(mask);
         } else {
             showEvsPreviewFull(mask);
         }
@@ -1651,6 +1648,7 @@ public class MainActivity extends AppCompatActivity {
         EvsRecordingService.removePreviewListener(evsPreviewListener);
         evsPreviewListener = null;
         evsPreviewSubscribed = false;
+        restoreEvsPreviewGrid();
         for (ImageView overlay : evsOverlays) {
             if (overlay != null) overlay.setVisibility(View.GONE);
         }

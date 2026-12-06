@@ -370,7 +370,7 @@
                     android:layout_marginStart="16dp" />
             </LinearLayout>
 
-            <!-- 360 期间预览机位（实验，仅平台版，可多选） -->
+            <!-- 预览机位（普通预览和 360 共用，可多选） -->
             <LinearLayout
                 android:id="@+id/layout_hook_preview_lanes"
                 android:layout_width="match_parent"
@@ -384,7 +384,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="360 期间预览机位"
+                    android:text="预览机位"
                     android:textColor="@color/text_primary"
                     android:textSize="20sp"
                     android:textStyle="bold" />
@@ -392,7 +392,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="可多选，默认左/右；未勾选的机位只录制不预览"
+                    android:text="可多选，默认左/右；普通预览和 360 都按此显示，未勾选只录制"
                     android:textColor="@color/text_secondary"
                     android:textSize="14sp"
                     android:layout_marginTop="4dp" />

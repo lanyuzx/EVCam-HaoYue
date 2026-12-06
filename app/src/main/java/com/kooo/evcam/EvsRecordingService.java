@@ -165,9 +165,10 @@ public class EvsRecordingService extends Service {
         return service != null && service.hookRecording;
     }
 
-    /** 当前 hook 预览机位位图；非 hook 时返回四路全开。 */
+    /** 当前预览机位位图；普通预览和 360 hook 预览都按用户选择显示。 */
     public static int getActivePreviewMask() {
-        return isHookRecording() ? sHookPreviewMask : 0xF;
+        int mask = isHookRecording() ? sHookPreviewMask : sConfiguredPreviewMask;
+        return mask == 0 ? 0x6 : (mask & 0xF);
     }
 
     // 看门狗参数
@@ -243,6 +244,9 @@ public class EvsRecordingService extends Service {
         super.onCreate();
         sInstance = this;
         destroyed = false;
+        // 普通预览也要用用户选择的机位，不能等 360 的 hook 启动才读。
+        sConfiguredPreviewMask = new AppConfig(this).getHookPreviewMask();
+        sHookPreviewMask = sConfiguredPreviewMask;
         notificationManager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         createChannel();
     }
