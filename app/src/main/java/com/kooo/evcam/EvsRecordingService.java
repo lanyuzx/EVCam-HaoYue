@@ -180,7 +180,7 @@ public class EvsRecordingService extends Service {
     /** 授权/试用检查间隔：没必要每 6 秒读一次试用记录（4 个位置的文件 IO）。 */
     private static final long TRIAL_CHECK_INTERVAL_MS = 60_000;
     /** hook 旁路模式下，超过这个时间没有新帧就判定失败并恢复 stock。 */
-    private static final long HOOK_STALL_MS = 6000;
+    private static final long HOOK_STALL_MS = 10_000;
 
     private final Object lifecycleLock = new Object();
     private volatile EvsRawClient client;
@@ -213,6 +213,9 @@ public class EvsRecordingService extends Service {
     private volatile boolean hookRecording = false;
     private volatile boolean hookShareEnabled = false;
     private volatile boolean hookShareFailed = false;
+    private volatile long lastHookStartAttemptAt = 0;
+    private volatile int hookRecordingRetry = 0;
+    private static final long HOOK_RETRY_MS = 30_000;
 
     public static void start(Context context) {
         // 未激活但试用期内允许录制；试用到期后拒绝启动。
@@ -509,6 +512,8 @@ public class EvsRecordingService extends Service {
             hookShare.stop();
             hookShare = null;
         }
+        // 本次 360 失败不代表下一次也失败；退出后允许重新探测。
+        hookShareFailed = false;
         AppLog.i(TAG, "AVM left, wait stable then resume EVS: "
                 + AvmForegroundMonitor.describe(this));
         updateNotification(NOTIF_RESUME);
@@ -584,19 +589,34 @@ public class EvsRecordingService extends Service {
 
     /** 启动旁路链路；失败则本次服务退回原有暂停/恢复逻辑。 */
     private void maybeStartHookShare() {
-        if (!hookShareEnabled || hookShareFailed) return;
+        if (!hookShareEnabled) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - lastHookStartAttemptAt < 5000) return;
+        lastHookStartAttemptAt = now;
         try {
             if (hookShare == null) hookShare = new EvsHookShareController(this);
             if (hookShare.start()) {
+                hookShareFailed = false;
                 AppLog.i(TAG, "hook share ready");
             } else if (!AvmForegroundMonitor.isAvmActive(this)) {
                 hookShareFailed = true;
-                AppLog.w(TAG, "hook share unavailable, fallback to pause mode");
+                AppLog.w(TAG, "hook share unavailable, retry in "
+                        + (HOOK_RETRY_MS / 1000) + "s");
             }
         } catch (Throwable t) {
             hookShareFailed = true;
             AppLog.e(TAG, "hook share start failed", t);
         }
+    }
+
+    /** 360 退出/暂停失败后给 hook 一次重新探测的机会，避免一次失败永久放弃。 */
+    private void retryHookShareIfNeeded() {
+        if (!hookShareEnabled || avmPaused || hookRecording) return;
+        if (hookShare != null && hookShare.isRunning()) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - lastHookStartAttemptAt < HOOK_RETRY_MS) return;
+        hookShareFailed = false;
+        maybeStartHookShareAsync();
     }
 
     private void maybeStartHookShareAsync() {
@@ -636,6 +656,7 @@ public class EvsRecordingService extends Service {
         hookClient = hc;
         m.start(hc);
         hookRecording = true;
+        hookRecordingRetry = 0;
         updateNotification(NOTIF_HOOK);
         AppLog.i(TAG, "hook recording armed");
     }
@@ -656,8 +677,30 @@ public class EvsRecordingService extends Service {
 
     /** hook 断流：停止 hook 录制，但先保留 hooked 引擎，避免中途把原车 360 停掉。 */
     private void onHookFailed() {
-        AppLog.w(TAG, "hook recording failed, keep engine until AVM exits");
         stopHookRecording();
+        // 连接刚建立时偶尔会漏掉首帧；360 仍在前台且引擎健康时先重试两次，
+        // 不要一次 10 秒没有帧就永久退回“暂停”。
+        boolean avm = false;
+        try {
+            avm = AvmForegroundMonitor.isAvmActive(this);
+        } catch (Throwable ignored) {
+        }
+        EvsHookShareController hs = hookShare;
+        if (avm && hookRecordingRetry < 2 && hs != null && hs.isRunning()) {
+            hookRecordingRetry++;
+            AppLog.w(TAG, "hook recording stalled, retry " + hookRecordingRetry + "/2");
+            new Thread(() -> {
+                try {
+                    Thread.sleep(1800);
+                } catch (InterruptedException ignored) {
+                }
+                if (AvmForegroundMonitor.isAvmActive(EvsRecordingService.this)) {
+                    startHookRecording();
+                }
+            }, "EvsHookRetry").start();
+            return;
+        }
+        AppLog.w(TAG, "hook recording failed, keep engine until AVM exits");
         hookShareFailed = true;
         avmPaused = true;
         sAvmPaused = true;
@@ -692,6 +735,9 @@ public class EvsRecordingService extends Service {
                 }
                 return;
             }
+
+            // hook 启动可能因为本地 ADB 暂时不可用而失败；静默期内定时重试。
+            if (!avmPaused && !avmResuming) retryHookShareIfNeeded();
 
             // 首轮 ensure() 可能还在执行（本地 ADB 最坏 20 多秒），先别抢着重启。
             if (!initialStartDone || avmPaused || avmResuming) return;

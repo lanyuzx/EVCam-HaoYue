@@ -648,10 +648,15 @@ public class AppConfig {
 
     /**
      * 实验：360/倒车时接管原厂渲染进程，旁路四路原始帧继续录像。
-     * 默认关闭；标准版永远返回 false。
+     * 平台版默认开启；标准版永远返回 false。
      */
     public boolean isHookShareEnabled() {
-        return isHookShareSupported() && prefs.getBoolean(KEY_EVS_HOOK_SHARE, false);
+        if (!isHookShareSupported()) return false;
+        // 老版本装过但没点过这个开关的，迁移为默认开启；用户明确关过的仍尊重 false。
+        if (!prefs.contains(KEY_EVS_HOOK_SHARE)) {
+            prefs.edit().putBoolean(KEY_EVS_HOOK_SHARE, true).apply();
+        }
+        return prefs.getBoolean(KEY_EVS_HOOK_SHARE, true);
     }
 
     public void setHookShareEnabled(boolean enabled) {
