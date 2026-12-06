@@ -297,7 +297,9 @@ public class EvsVideoRecorder {
             } catch (Throwable ignored) {
             }
             try {
-                format.setInteger(MediaFormat.KEY_OPERATING_RATE, 30);
+                // 10fps 源不需要按 30fps 的 operating rate 驱动编码器，
+                // 降低该 hint 可以减少编码器时钟/调度开销。
+                format.setInteger(MediaFormat.KEY_OPERATING_RATE, Math.max(1, frameRate));
             } catch (Throwable ignored) {
             }
             applyHighProfileIfSupported(encoder, format);

@@ -72,6 +72,7 @@ final class GpuYuyvEncoder {
     private int uOverlayRect;
     private int uHasOverlay;
     private int yuyvTexture;
+    private boolean yuyvTextureAllocated;
     private int overlayTexture;
     private FloatBuffer vertexBuffer;
     private FloatBuffer texBuffer;
@@ -178,9 +179,17 @@ final class GpuYuyvEncoder {
         upload.position(0);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, yuyvTexture);
         GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1);
-        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA,
-                width / 2, height, 0, GLES20.GL_RGBA,
-                GLES20.GL_UNSIGNED_BYTE, upload);
+        if (!yuyvTextureAllocated) {
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA,
+                    width / 2, height, 0, GLES20.GL_RGBA,
+                    GLES20.GL_UNSIGNED_BYTE, upload);
+            yuyvTextureAllocated = true;
+        } else {
+            // 尺寸固定，后续用 subImage 更新，避免每帧重新分配纹理存储。
+            GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0,
+                    width / 2, height, GLES20.GL_RGBA,
+                    GLES20.GL_UNSIGNED_BYTE, upload);
+        }
         int errUpload = GLES20.glGetError();
         if (frameCount < 3) {
             AppLog.i(TAG, "gpu upload err=0x" + Integer.toHexString(errUpload));
