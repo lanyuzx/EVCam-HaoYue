@@ -1127,6 +1127,15 @@ public class MainActivity extends AppCompatActivity {
                 ImageView view = evsOverlays[cameraId];
                 if (view == null) return;
 
+                // 未勾选的机位仍然录制，但不能因为后续帧到达又把预览覆盖层显示出来。
+                if ((EvsRecordingService.getActivePreviewMask() & (1 << cameraId)) == 0) {
+                    evsPendingBitmaps[cameraId].set(null);
+                    if (view.getVisibility() == View.VISIBLE) {
+                        view.post(() -> view.setVisibility(View.GONE));
+                    }
+                    return;
+                }
+
                 // 只保留最新一帧：UI 忙的时候丢掉旧帧，不再排队。
                 evsPendingBitmaps[cameraId].set(bitmap);
                 if (!evsPreviewScheduled[cameraId].compareAndSet(false, true)) {
@@ -1457,22 +1466,46 @@ public class MainActivity extends AppCompatActivity {
             pane.setBackgroundColor(Color.TRANSPARENT);
             View label = evsPreviewLabels[cam];
             if (label != null) label.setVisibility(View.VISIBLE);
+            if (appConfig != null && appConfig.isEvsModeEnabled()) {
+                View texture = evsTextureFor(cam);
+                if (texture != null) texture.setVisibility(View.VISIBLE);
+            }
         }
         if (main != null) main.setVisibility(View.VISIBLE);
     }
 
     private void applyGridPreviewMask(int mask) {
+        int unselectedBg = ContextCompat.getColor(this, R.color.dark_gray_surface);
         for (int cam = 0; cam < 4; cam++) {
             boolean selected = (mask & (1 << cam)) != 0;
             View pane = evsPreviewPanes[cam];
             if (pane != null) {
-                pane.setBackgroundColor(selected ? Color.TRANSPARENT : Color.BLACK);
+                // 未勾选的格子保留与视频格相同大小，只显示灰色占位背景。
+                pane.setBackgroundColor(selected ? Color.TRANSPARENT : unselectedBg);
             }
             View label = evsPreviewLabels[cam];
             if (label != null) label.setVisibility(selected ? View.VISIBLE : View.GONE);
             if (!selected && evsOverlays[cam] != null) {
                 evsOverlays[cam].setVisibility(View.GONE);
+                evsOverlays[cam].setImageDrawable(null);
             }
+            if (appConfig != null && appConfig.isEvsModeEnabled()) {
+                View texture = evsTextureFor(cam);
+                if (texture != null) {
+                    texture.setVisibility(selected ? View.VISIBLE : View.INVISIBLE);
+                }
+            }
+        }
+    }
+
+    /** EVS cameraId 对应的原始预览 TextureView。 */
+    private View evsTextureFor(int cam) {
+        switch (cam) {
+            case 0: return textureBack;
+            case 1: return textureRight;
+            case 2: return textureLeft;
+            case 3: return textureFront;
+            default: return null;
         }
     }
 

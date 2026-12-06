@@ -134,8 +134,9 @@ public class EvsRecordingService extends Service {
         if (mask == 0) mask = 0x6;
         sHookPreviewMask = mask;
         EvsRecordingService service = sInstance;
-        if (service != null && service.hookClient != null) {
-            service.hookClient.setPreviewMask(mask);
+        if (service != null) {
+            if (service.hookClient != null) service.hookClient.setPreviewMask(mask);
+            if (service.client != null) service.client.setPreviewMask(mask);
         }
     }
 
@@ -165,10 +166,13 @@ public class EvsRecordingService extends Service {
         return service != null && service.hookRecording;
     }
 
-    /** 当前预览机位位图；普通预览和 360 hook 预览都按用户选择显示。 */
+    /**
+     * 主界面显示用的机位位图：始终以用户勾选为准。
+     * 补盲临时加的机位只用于转换/补盲窗口，不应改变主界面布局。
+     */
     public static int getActivePreviewMask() {
-        int mask = isHookRecording() ? sHookPreviewMask : sConfiguredPreviewMask;
-        return mask == 0 ? 0x6 : (mask & 0xF);
+        int mask = sConfiguredPreviewMask & 0xF;
+        return mask == 0 ? 0x6 : mask;
     }
 
     // 看门狗参数
@@ -368,6 +372,8 @@ public class EvsRecordingService extends Service {
                 }
             }, true);
             newClient.setPreviewListener(sPreviewDispatcher);
+            int initialPreviewMask = (sConfiguredPreviewMask | sExtraPreviewMask) & 0xF;
+            newClient.setPreviewMask(initialPreviewMask == 0 ? 0x6 : initialPreviewMask);
             EvsRecordingManager newManager = new EvsRecordingManager(this);
 
             // 与 onDestroy 串行化，避免“服务已销毁又开始录”的幽灵录制。
