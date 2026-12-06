@@ -68,6 +68,19 @@ public class FileTransferManager {
     private static final long STARTUP_CLEANUP_DELAY_MS = 60 * 1000;  // 启动后清理延迟：1分钟
     private static final long TEMP_FILE_EXPIRE_MS = 60 * 60 * 1000;  // 临时文件过期时间：1小时
     private static final long MIN_VALID_FILE_SIZE = 500 * 1024;  // 最小有效文件大小：500KB（增加到500KB）
+
+    // 借鉴 24/25 款 EvsUsbRelay 的 U 盘保护策略（数值按 23 款现有缓存策略调整）
+    /** 目标盘至少保留的空间，低于该值时暂停传输，避免写满导致录制中断或 U 盘异常。 */
+    public static final long TARGET_FREE_RESERVE_BYTES = 64L * 1024 * 1024;
+    /** 目标文件先写这个后缀，写完校验通过再改名，避免播放器看到半截文件。 */
+    public static final String PART_SUFFIX = ".evs-relay.part";
+    /** 内部缓存暂存上限：超过时按时间淘汰最旧的分段，避免缓存无限增长。 */
+    public static final long MAX_PENDING_BYTES = 2L * 1024 * 1024 * 1024;
+    /** 内部存储最低保留空间，低于该值也暂停传输。 */
+    public static final long MIN_INTERNAL_FREE_BYTES = 512L * 1024 * 1024;
+
+    /** 当前因空间不足暂停的原因；null 表示未暂停。 */
+    private volatile String pausedReason;
     
     // 统计
     private long totalTransferred = 0;      // 已传输文件数
@@ -147,6 +160,8 @@ public class FileTransferManager {
      * @param callback 回调（可为null）
      */
     public void addTransferTask(File sourceFile, File targetFile, TransferCallback callback) {
+        // 新的分段完成时顺便检查内部暂存上限，避免缓存无限增长。
+        trimPendingCache();
         if (sourceFile == null || !sourceFile.exists()) {
             AppLog.w(TAG, "Source file does not exist: " + sourceFile);
             if (callback != null) {
@@ -371,24 +386,48 @@ public class FileTransferManager {
             return;
         }
 
-        // 删除已存在的目标文件（如果存在）
-        if (task.targetFile.exists()) {
-            AppLog.d(TAG, "Deleting existing target file: " + task.targetFile.getName());
-            if (!task.targetFile.delete()) {
-                AppLog.w(TAG, "Failed to delete existing target file: " + task.targetFile.getName());
-            }
+        // 空间保护：目标盘或内部存储空间不足时暂停，保留任务等空间恢复后继续。
+        if (!hasSpaceForTask(task.targetFile, sourceSize)) {
+            return;
+        }
+
+        File targetDirForPart = task.targetFile.getParentFile();
+        File partFile = new File(targetDirForPart,
+                task.targetFile.getName() + PART_SUFFIX);
+        if (partFile.exists()) {
+            partFile.delete();
         }
 
         // 尝试复制文件（直接复制，不尝试移动，因为U盘可能是不同的文件系统）
         AppLog.d(TAG, "Copying file: " + task.sourceFile.getName() + " (" + formatSize(sourceSize) + ") to " + task.targetFile.getAbsolutePath());
 
-        boolean copied = copyFile(task.sourceFile, task.targetFile);
+        long freeBefore = StorageHelper.getAvailableSpace(targetDirForPart);
+        boolean copied = copyFile(task.sourceFile, partFile);
+
+        if (copied && partFile.length() != sourceSize) {
+            AppLog.w(TAG, "Part file size mismatch: expect=" + sourceSize + ", actual=" + partFile.length());
+            copied = false;
+        }
+        if (copied) {
+            // 写完整后才改名，播放器不会看到半截文件；旧文件在改名时替换。
+            if (task.targetFile.exists() && !task.targetFile.delete()) {
+                AppLog.w(TAG, "Failed to delete existing target before rename: " + task.targetFile.getName());
+                copied = false;
+            } else if (!partFile.renameTo(task.targetFile)) {
+                AppLog.w(TAG, "Rename failed: " + partFile.getName() + " -> " + task.targetFile.getName());
+                copied = false;
+            }
+        }
+        if (!copied && partFile.exists()) {
+            partFile.delete();
+        }
+        long usedBytes = copied ? sourceSize
+                : Math.max(0, freeBefore - StorageHelper.getAvailableSpace(targetDirForPart));
 
         if (copied) {
             // 复制成功，删除源文件
             long targetSize = task.targetFile.length();
 
-            // 验证目标文件大小
             if (targetSize != sourceSize) {
                 AppLog.w(TAG, "File size mismatch: source=" + sourceSize + ", target=" + targetSize);
                 task.targetFile.delete();
@@ -410,13 +449,100 @@ public class FileTransferManager {
                 task.callback.onTransferComplete(task.sourceFile, task.targetFile);
             }
         } else {
-            // 复制失败
-            // 清理可能不完整的目标文件
-            if (task.targetFile.exists()) {
-                task.targetFile.delete();
+            // 复制失败：半成品已删除；如果失败原因是空间不足，则不消耗重试次数，等空间恢复。
+            if (isSpaceError(targetDirForPart, sourceSize)) {
+                requeueLater(task, 5000);
+                return;
             }
             handleTransferFailure(task, "Copy failed");
         }
+    }
+
+    /** 复制前检查空间：目标盘和内部缓存都要留出余量。 */
+    private boolean hasSpaceForTask(File target, long size) {
+        File targetDir = target != null ? target.getParentFile() : null;
+        long targetFree = targetDir != null ? StorageHelper.getAvailableSpace(targetDir) : 0;
+        if (targetDir != null && targetDir.exists()
+                && targetFree < size + TARGET_FREE_RESERVE_BYTES) {
+            pause("目标存储空间不足（剩余 " + formatSize(targetFree) + "），暂停写入");
+            return false;
+        }
+        long cacheFree = StorageHelper.getAvailableSpace(context.getCacheDir());
+        if (cacheFree < MIN_INTERNAL_FREE_BYTES / 4) {
+            pause("内部缓存空间不足，暂停写入");
+            return false;
+        }
+        resume();
+        return true;
+    }
+
+    private boolean isSpaceError(File targetDir, long size) {
+        if (targetDir == null) return false;
+        long free = StorageHelper.getAvailableSpace(targetDir);
+        return free < size + TARGET_FREE_RESERVE_BYTES;
+    }
+
+    private void pause(String reason) {
+        if (!reason.equals(pausedReason)) {
+            AppLog.w(TAG, reason);
+        }
+        pausedReason = reason;
+    }
+
+    private void resume() {
+        if (pausedReason != null) {
+            AppLog.i(TAG, "空间恢复，继续传输队列");
+            pausedReason = null;
+        }
+    }
+
+    /** 传输暂时不可用时的延后重排，不消耗有限的重试次数。 */
+    private void requeueLater(TransferTask task, long delayMs) {
+        if (transferHandler != null) {
+            transferHandler.postDelayed(() -> {
+                if (isRunning.get()) {
+                    transferQueue.offer(task);
+                    processQueue();
+                }
+            }, delayMs);
+        }
+    }
+
+    /** 当前是否因空间不足暂停（供界面提示）。 */
+    public String getPausedReason() {
+        return pausedReason;
+    }
+
+    /**
+     * 内部缓存暂存上限检查：缓存目录超过上限时，按修改时间淘汰最旧的已封装分段，
+     * 优先保留最新录像。正在写入的 .mp4.tmp 不会删除。
+     *
+     * @return 被删除的文件数
+     */
+    public int trimPendingCache() {
+        File tempDir = getTempVideoDir();
+        if (tempDir == null) return 0;
+        File[] files = tempDir.listFiles(File::isFile);
+        if (files == null || files.length == 0) return 0;
+        long total = 0;
+        for (File f : files) total += f.length();
+        if (total <= MAX_PENDING_BYTES) return 0;
+        java.util.Arrays.sort(files, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+        int deleted = 0;
+        for (File f : files) {
+            if (total <= MAX_PENDING_BYTES * 4 / 5) break;
+            if (f.getName().endsWith(".tmp")) continue;  // 正在写入的分段不删
+            long len = f.length();
+            if (f.delete()) {
+                total -= len;
+                deleted++;
+            }
+        }
+        if (deleted > 0) {
+            AppLog.w(TAG, "缓存超过 " + formatSize(MAX_PENDING_BYTES)
+                    + "，已淘汰最旧片段 " + deleted + " 个，剩余 " + formatSize(total));
+        }
+        return deleted;
     }
     
     /**

@@ -77,6 +77,8 @@ public class EvsVideoRecorder {
     private byte[] nv12;
     private EvsTimestampWatermark timestampWatermark;
     private boolean timestampWatermarkEnabled;
+    /** 本分段是否写在中转缓存目录（回到 U 盘需要交给 FileTransferManager）。 */
+    private volatile boolean relayMode;
     private final MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
     private volatile long droppedFrames;
     private volatile long lastDropLogAt;
@@ -203,7 +205,10 @@ public class EvsVideoRecorder {
                 timestampWatermark = new EvsTimestampWatermark(width, height);
             }
 
-            File dir = StorageHelper.getFinalVideoDir(context);
+            // 中转写入开启时先写内部缓存，分段结束后再由 FileTransferManager
+            // 搬到 U 盘（带空间保护、原子改名），避免U盘慢速导致丢帧。
+            relayMode = relayEnabled();
+            File dir = relayMode ? relayDir() : StorageHelper.getFinalVideoDir(context);
             if (dir == null || (!dir.exists() && !dir.mkdirs())) {
                 AppLog.e(TAG, "no video dir");
                 return;
@@ -526,23 +531,71 @@ public class EvsVideoRecorder {
             trackIndex = -1;
         }
 
-        if (currentFile != null) {
-            if (currentFile.length() < MIN_VALID_FILE_SIZE) {
-                currentFile.delete();
-                AppLog.w(TAG, "drop empty segment " + currentFile.getName());
-            } else {
-                File dest = new File(currentFile.getParentFile(),
-                        currentFile.getName().replace(".mp4.tmp", ".mp4"));
-                if (dest.exists()) dest.delete();
-                if (currentFile.renameTo(dest)) {
-                    AppLog.i(TAG, "segment close " + dest.getAbsolutePath()
+        if (currentFile != null && currentFile.length() >= MIN_VALID_FILE_SIZE) {
+            // 先去掉 .tmp 后缀（仍留在当前目录），再决定是留在U盘还是交给中转。
+            File dest = new File(currentFile.getParentFile(),
+                    currentFile.getName().replace(".mp4.tmp", ".mp4"));
+            if (dest.exists()) dest.delete();
+            if (!currentFile.renameTo(dest)) {
+                AppLog.w(TAG, "segment rename failed " + currentFile.getName());
+                dest = null;
+            }
+            if (dest != null && relayMode) {
+                // 中转：源文件留在内部缓存，后台搬到U盘（空间不足会暂停并保留）。
+                File target = new File(StorageHelper.getFinalVideoDir(context), dest.getName());
+                try {
+                    FileTransferManager.getInstance(context).addTransferTask(dest, target,
+                            new FileTransferManager.TransferCallback() {
+                                @Override public void onTransferComplete(File source, File t) {
+                                    AppLog.i(TAG, "relay done " + t.getName());
+                                }
+
+                                @Override public void onTransferFailed(File source, File t,
+                                                                       String error) {
+                                    AppLog.w(TAG, "relay failed " + source.getName() + ": " + error);
+                                }
+                            });
+                    AppLog.i(TAG, "segment queued for relay " + dest.getAbsolutePath()
                             + " size=" + dest.length());
-                } else {
-                    AppLog.w(TAG, "segment rename failed " + currentFile.getName());
+                } catch (Throwable t) {
+                    AppLog.e(TAG, "relay enqueue failed", t);
+                }
+            } else if (dest != null) {
+                AppLog.i(TAG, "segment close " + dest.getAbsolutePath()
+                        + " size=" + dest.length());
+            }
+        } else if (currentFile != null) {
+            currentFile.delete();
+            AppLog.w(TAG, "drop empty segment " + currentFile.getName());
+        }
+        if (relayMode) {
+            // 中转失败重试时不应把半截文件给 U 盘：只清理本次的临时残留。
+            File dir = relayDir();
+            File[] leftovers = dir.listFiles((d, name) ->
+                    name.endsWith(FileTransferManager.PART_SUFFIX));
+            if (leftovers != null) {
+                for (File f : leftovers) {
+                    if (f.lastModified() < System.currentTimeMillis() - 10 * 60_000L) {
+                        f.delete();
+                    }
                 }
             }
         }
         currentFile = null;
+    }
+
+    /** 当前是否走中转写入（只在U盘存储且开关开启时）。 */
+    private boolean relayEnabled() {
+        try {
+            return new AppConfig(context).shouldUseRelayWrite();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 中转写入时的缓存目录，与 StorageHelper.getRecordingDir 保持一致。 */
+    private File relayDir() {
+        return new File(context.getCacheDir(), FileTransferManager.TEMP_VIDEO_DIR);
     }
 
     /** 清掉上次崩溃/断电留下的半成品 .mp4.tmp（超过 10 分钟）。 */

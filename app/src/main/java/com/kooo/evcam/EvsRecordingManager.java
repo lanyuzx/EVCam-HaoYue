@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 
+import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -150,6 +151,12 @@ public class EvsRecordingManager {
             storageCleanup.cleanupNow(currentTimestamp);
         } catch (Throwable t) {
             AppLog.w(TAG, "cleanupNow failed: " + t.getMessage());
+        }
+        // 中转写入时，内部缓存也不能无限增长：超过上限按时间淘汰最旧的分段。
+        try {
+            FileTransferManager.getInstance(context).trimPendingCache();
+        } catch (Throwable t) {
+            AppLog.w(TAG, "trimPendingCache failed: " + t.getMessage());
         }
 
         long duration = appConfig.getSegmentDurationMs();

@@ -1739,8 +1739,17 @@ public class SettingsFragment extends Fragment {
             return;
         }
 
+        String paused = null;
+        try {
+            paused = FileTransferManager.getInstance(requireContext()).getPausedReason();
+        } catch (Throwable ignored) {
+        }
         if (enabled) {
-            relayWriteDescText.setText("已开启：视频先写入内部存储再传输到U盘，避免录制卡顿");
+            String base = "已开启：视频先写入内部存储再传输到U盘，避免录制卡顿";
+            if (paused != null) {
+                base = base + "\n⚠ " + paused + "，空间恢复后自动继续";
+            }
+            relayWriteDescText.setText(base);
             relayWriteDescText.setTextColor(ContextCompat.getColor(getContext(), R.color.button_accent));
         } else {
             relayWriteDescText.setText("已关闭：视频直接写入U盘，可能因U盘速度慢导致录制卡顿");
