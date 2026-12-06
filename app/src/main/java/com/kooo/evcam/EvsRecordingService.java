@@ -128,13 +128,18 @@ public class EvsRecordingService extends Service {
     }
 
     /**
-     * 设置页改动后立即切换 360 预览机位，不重连、不中断录像。
+     * 设置页改动后立即切换预览机位，不重连、不中断录像。
+     * 勾选同时决定录像：取消勾选的路停止编码并封片，节省 CPU/存储。
      */
     public static void updateHookPreviewMask(int mask) {
         mask &= 0xF;
         if (mask == 0) mask = 0x6;
         sConfiguredPreviewMask = mask;
         applyHookPreviewMask();
+        EvsRecordingService service = sInstance;
+        if (service != null && service.manager != null) {
+            service.manager.setRecordMask(mask);
+        }
     }
 
     /** 补盲等临时页面需要的机位；传 0 取消。 */

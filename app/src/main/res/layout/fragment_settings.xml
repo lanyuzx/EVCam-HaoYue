@@ -433,7 +433,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="可多选，默认左/右；普通预览和 360 都按此显示，未勾选只录制"
+                    android:text="可多选，默认四路全开；勾选的机位预览并录像，取消勾选只留灰色占位、不预览也不录像（省性能）"
                     android:textColor="@color/text_secondary"
                     android:textSize="14sp"
                     android:layout_marginTop="4dp" />

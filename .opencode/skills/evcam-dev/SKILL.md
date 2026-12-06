@@ -32,6 +32,7 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 已落地：
 
 - 四路 EVS 预览/录像/回看；3 分钟分段；10GB 上限。
+- 预览机位可多选，并且**预览机位 = 录像机位**：1 路全屏、2 路左右满屏、3 路以上 2×2；未勾选显示灰色占位，不预览、不录像（不建编码器，省 CPU/存储）；默认四路全开；运行中改勾选立即生效。
 - 时间水印默认开启（`TimeWatermark`，左上角「机位 + 时间」；CPU/GPU 两条路径）。
 - GPS/速度水印（`GpsWatermarkProvider`，设置页开关，需要定位权限）。
 - 停录只停录像，保留 EVS daemon/预览；`isRecording()` 与 `isRunning()` 分离。
@@ -156,6 +157,7 @@ adb shell 'su 0 ls -lt /storage/emulated/0/DCIM/EVCam_Video | head'
 - 画质：标准 2Mbps / 清晰 4Mbps（当前分支默认）/ 证据 6Mbps；GOP 2/2/1s；HEVC 硬禁用（`HEVC_ENABLED=false`，驱动 P/B 帧发紫），AVC High Profile + CBR 优先。
 - 2026 分支另有：右上角 `EvsTimestampOverlay`、清晰 3Mbps、默认开启；不要和当前分支的 `TimeWatermark` 混为一谈。
 - 分段默认 3 分钟；存储上限 10GB；文件 `yyyyMMdd_HHmmss_{front|back|left|right}.mp4`，录制中 `.mp4.tmp`。
+- 预览/录像共用一份机位 mask（`AppConfig.getHookPreviewMask()`，默认 `0xF`）：勾选才建编码器；运行中改勾选走 `EvsRecordingManager.setRecordMask()`，先封片再停，恢复勾选用新时间戳补录。
 - 看门狗：6s 巡检，15s 无帧，连续 2 次，30s 冷却。
 - 360：100ms 轮询；原厂优先；hook 失败 fail-open 恢复 stock。
 - 试用/授权：1 天试用，4 处落盘 + `last_seen` 高水位；9 位 HMAC 注册码；无万能码；连错 5 次锁 30s、10 次锁 5 分钟。

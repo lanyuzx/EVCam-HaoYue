@@ -681,11 +681,12 @@ public class AppConfig {
     }
 
     /**
-     * 360 期间预览机位位图：bit0=后、bit1=右、bit2=左、bit3=前。
-     * 默认左+右（0x6）。
+     * 预览/录像机位位图：bit0=后、bit1=右、bit2=左、bit3=前。
+     * 默认四路全开（0xF）。勾选决定预览，也决定是否录制该路；
+     * 取消勾选 = 该路不预览、不录像（灰色占位），用于省 CPU/存储。
      */
     public int getHookPreviewMask() {
-        int mask = prefs.getInt(KEY_EVS_HOOK_PREVIEW_MASK, 0x6) & 0xF;
+        int mask = prefs.getInt(KEY_EVS_HOOK_PREVIEW_MASK, 0xF) & 0xF;
         return mask == 0 ? 0x6 : mask;
     }
 

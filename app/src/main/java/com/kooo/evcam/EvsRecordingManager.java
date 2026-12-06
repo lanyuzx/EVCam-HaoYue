@@ -39,6 +39,8 @@ public class EvsRecordingManager {
     private volatile boolean running = false;
     private volatile boolean recordersStarted = false;
     private volatile boolean startingRecorders = false;
+    /** 需要录制的机位位图（bit0=后、bit1=右、bit2=左、bit3=前）。 */
+    private volatile int recordMask = 0xF;
     private volatile long lastInitAttemptAt = 0;
     private long segmentStartAt = 0;
     private String currentTimestamp;
@@ -67,6 +69,8 @@ public class EvsRecordingManager {
         startReason = reason;
         recordersStarted = false;
         startingRecorders = false;
+        // 勾选机位 = 预览机位 = 录像机位；未勾选的路不建编码器，直接省性能。
+        recordMask = normalizeMask(appConfig.getHookPreviewMask());
         if (client != null) {
             client.setRawListener(this::onRawFrame);
         }
@@ -118,6 +122,8 @@ public class EvsRecordingManager {
             if (!running) return;
             // 防御：任何残留 recorder 先停掉并封片，避免新段开始后旧 .tmp 变成孤儿。
             stopRecorders();
+            // 以最新勾选为准：未勾选的路不建编码器，省 CPU/存储。
+            recordMask = normalizeMask(appConfig.getHookPreviewMask());
             long previousSegmentMs = segmentStartAt > 0
                     ? System.currentTimeMillis() - segmentStartAt : 0;
             currentTimestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
@@ -126,6 +132,10 @@ public class EvsRecordingManager {
                 if (!running) {
                     stopRecorders();
                     return;
+                }
+                if ((recordMask & (1 << cam)) == 0) {
+                    // 未勾选：不启动该路编码器，RawListener 来的帧直接丢弃。
+                    continue;
                 }
                 EvsVideoRecorder recorder = new EvsVideoRecorder(
                         context, POSITIONS[cam], CAM_WIDTH, CAM_HEIGHT);
@@ -144,6 +154,7 @@ public class EvsRecordingManager {
             AppLog.i(TAG, "EVS recorders started, segment=" + currentTimestamp
                     + " reason=" + startReason
                     + " durationMs=" + duration
+                    + " recordMask=0x" + Integer.toHexString(recordMask)
                     + " previousSegmentMs=" + previousSegmentMs);
         } catch (Throwable t) {
             AppLog.e(TAG, "startRecorders failed", t);
@@ -178,6 +189,74 @@ public class EvsRecordingManager {
         long duration = appConfig.getSegmentDurationMs();
         handler.removeCallbacks(rotateRunnable);
         handler.postDelayed(rotateRunnable, duration);
+    }
+
+    /**
+     * 运行中切换录像机位：新勾选的路立即开始录，取消勾选的路先封片再停。
+     * 设置页在主线程调用，停录/封片可能等 1.5s，统一放到后台线程，避免卡 UI。
+     */
+    public void setRecordMask(int mask) {
+        int m = normalizeMask(mask);
+        if (m == recordMask) return;
+        recordMask = m;
+        if (!running) return;
+        new Thread(() -> applyRecordMask(), "EvsRecMask").start();
+    }
+
+    /** 反复读取 recordMask，直到追上最新一次用户勾选。 */
+    private synchronized void applyRecordMask() {
+        while (running && recordersStarted) {
+            int target = recordMask;
+            if (!applyRecordMaskOnce(target)) return;
+            if (recordMask == target) return;
+        }
+    }
+
+    /** @return false 表示运行态已变化，交给 stop/startRecorders 处理。 */
+    private boolean applyRecordMaskOnce(int mask) {
+        if (!running || !recordersStarted || currentTimestamp == null) return false;
+        for (int cam = 0; cam < 4; cam++) {
+            boolean want = (mask & (1 << cam)) != 0;
+            EvsVideoRecorder recorder = recorders[cam];
+            if (want && recorder == null) {
+                try {
+                    String ts = freshTimestampForEnable();
+                    EvsVideoRecorder newRecorder = new EvsVideoRecorder(
+                            context, POSITIONS[cam], CAM_WIDTH, CAM_HEIGHT);
+                    newRecorder.start(ts);
+                    recorders[cam] = newRecorder;
+                    AppLog.i(TAG, "record lane enabled cam=" + cam + " ts=" + ts);
+                } catch (Throwable t) {
+                    AppLog.e(TAG, "enable record lane failed cam=" + cam, t);
+                }
+            } else if (!want && recorder != null) {
+                // 先摘掉引用，后续帧不再入队；再同步封片。
+                recorders[cam] = null;
+                recorder.stop();
+                AppLog.i(TAG, "record lane disabled cam=" + cam);
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 中途勾选恢复某路时用当前时间开新文件；若与当前分段同一秒，顺延 1 秒，
+     * 避免和刚封片的同名文件冲突。
+     */
+    private String freshTimestampForEnable() {
+        SimpleDateFormat fmt = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US);
+        long now = System.currentTimeMillis();
+        String ts = fmt.format(new Date(now));
+        if (ts.equals(currentTimestamp)) {
+            ts = fmt.format(new Date(now + 1000));
+        }
+        return ts;
+    }
+
+    private static int normalizeMask(int mask) {
+        mask &= 0xF;
+        // 至少保留一路，和设置页“至少保留一个”一致。
+        return mask == 0 ? 0x6 : mask;
     }
 
     private void stopRecorders() {

@@ -1131,7 +1131,7 @@ public class MainActivity extends AppCompatActivity {
                 ImageView view = evsOverlays[cameraId];
                 if (view == null) return;
 
-                // 未勾选的机位仍然录制，但不能因为后续帧到达又把预览覆盖层显示出来。
+                // 未勾选的机位既不预览也不录像，后续帧到达时保持灰色占位。
                 if ((EvsRecordingService.getActivePreviewMask() & (1 << cameraId)) == 0) {
                     evsPendingBitmaps[cameraId].set(null);
                     if (view.getVisibility() == View.VISIBLE) {
