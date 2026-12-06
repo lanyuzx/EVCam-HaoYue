@@ -219,6 +219,7 @@ public class EvsRecordingService extends Service {
     private volatile boolean hookShareEnabled = false;
     private volatile boolean hookShareFailed = false;
     private volatile long lastHookStartAttemptAt = 0;
+    private volatile long lastResumeAttemptAt = 0;
     private volatile int hookRecordingRetry = 0;
     private static final long HOOK_RETRY_MS = 30_000;
 
@@ -521,6 +522,9 @@ public class EvsRecordingService extends Service {
 
     private void resumeAfterAvm() {
         if (avmResuming) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - lastResumeAttemptAt < 5000) return;
+        lastResumeAttemptAt = now;
         // 注意：这里先不要清 avmPaused，只有 daemon 真正起来且 360 仍不在前台时才清。
         avmResuming = true;
         stopHookRecording();
@@ -554,18 +558,32 @@ public class EvsRecordingService extends Service {
                 }
                 if (destroyed) return;
 
-                EvsCaptureStarter.Result r = EvsCaptureStarter.restartDaemon(this);
-                AppLog.i(TAG, "AVM resume daemon ok=" + r.ok + " msg=" + r.message);
-                if (!r.ok) {
-                    if ("AVM active".equals(r.message)) {
+                EvsCaptureStarter.Result r = null;
+                for (int attempt = 1; attempt <= 3 && !destroyed; attempt++) {
+                    r = EvsCaptureStarter.restartDaemon(this);
+                    AppLog.i(TAG, "AVM resume daemon attempt=" + attempt
+                            + " ok=" + r.ok + " msg=" + r.message);
+                    if (r.ok) break;
+                    if ("AVM active".equals(r.message)) break;
+                    try {
+                        Thread.sleep(1200);
+                    } catch (InterruptedException ignored) {
+                        return;
+                    }
+                }
+                if (r == null || !r.ok) {
+                    if (r != null && "AVM active".equals(r.message)) {
                         avmPaused = true;
                         sAvmPaused = true;
                         updateNotification(NOTIF_AVM);
                         AppLog.w(TAG, "AVM became active while resuming, keep paused");
                     } else {
-                        avmPaused = false;
-                        sAvmPaused = false;
+                        // fail-open：保持暂停状态，5 秒后由 checkAvm 继续重试，
+                        // 不能假装已经恢复录制。
+                        avmPaused = true;
+                        sAvmPaused = true;
                         updateNotification(NOTIF_RESTART);
+                        AppLog.w(TAG, "AVM resume failed, will retry");
                     }
                     return;
                 }
@@ -596,8 +614,9 @@ public class EvsRecordingService extends Service {
                 if (!destroyed && !avmPaused) maybeStartHookShareAsync();
             } catch (Throwable t) {
                 AppLog.e(TAG, "resumeAfterAvm failed", t);
-                avmPaused = false;
-                sAvmPaused = false;
+                avmPaused = true;
+                sAvmPaused = true;
+                updateNotification(NOTIF_RESTART);
             } finally {
                 avmResuming = false;
             }
@@ -717,7 +736,17 @@ public class EvsRecordingService extends Service {
             }, "EvsHookRetry").start();
             return;
         }
-        AppLog.w(TAG, "hook recording failed, keep engine until AVM exits");
+        AppLog.w(TAG, "hook recording failed, fail-open restore stock");
+        // hook 断流时不要继续占着原厂渲染引擎；恢复 stock，让原车 360 优先。
+        EvsHookShareController failedHs = hookShare;
+        if (failedHs != null) {
+            try {
+                failedHs.stop();
+            } catch (Throwable t) {
+                AppLog.w(TAG, "fail-open restore stock failed: " + t.getMessage());
+            }
+            hookShare = null;
+        }
         hookShareFailed = true;
         avmPaused = true;
         sAvmPaused = true;
