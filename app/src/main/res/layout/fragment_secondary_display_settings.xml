@@ -632,6 +632,16 @@
                         android:orientation="vertical">
 
                         <RadioButton
+                            android:id="@+id/rb_preset_haoyue_l"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="40dp"
+                            android:text="豪越 L（自动探测 CarSignalManager / VHAL / Logcat）"
+                            android:textColor="@color/text_primary"
+                            android:textSize="14sp"
+                            android:buttonTint="@color/colorPrimary" />
+
+                        <RadioButton
                             android:id="@+id/rb_preset_car_api"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -795,6 +805,7 @@
                 </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/ll_secondary_display_section"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"

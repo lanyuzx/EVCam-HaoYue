@@ -70,6 +70,12 @@ public class EvsRecordingManager {
         if (client != null) {
             client.setRawListener(this::onRawFrame);
         }
+        // GPS/速度水印：只在开关开启时拉定位；失败静默，退回单行水印。
+        if (appConfig.isGpsWatermarkEnabled()) {
+            GpsWatermarkProvider.start(context);
+        } else {
+            GpsWatermarkProvider.stop();
+        }
         AppLog.i(TAG, "EVS recording armed, reason=" + reason + ", waiting for frames");
     }
 
@@ -81,6 +87,7 @@ public class EvsRecordingManager {
         }
         handler.removeCallbacks(rotateRunnable);
         stopRecorders();
+        GpsWatermarkProvider.stop();
         AppLog.i(TAG, "EVS recording stopped");
     }
 

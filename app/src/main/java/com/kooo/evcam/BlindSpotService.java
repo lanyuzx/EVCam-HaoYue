@@ -353,7 +353,12 @@ public class BlindSpotService extends Service {
         stopSignalObservers();
 
         String mode = appConfig.getTurnSignalTriggerMode();
-        if (appConfig.isCarSignalManagerTriggerMode()) {
+        if (appConfig.isAutoTriggerMode()) {
+            // 豪越 L：三种信号源都挂上，哪个有信号用哪个。
+            initCarSignalManagerObserver();
+            initVhalSignalObserver();
+            initLogcatSignalObserver();
+        } else if (appConfig.isCarSignalManagerTriggerMode()) {
             initCarSignalManagerObserver();
         } else if (appConfig.isVhalGrpcTriggerMode()) {
             initVhalSignalObserver();
@@ -378,7 +383,16 @@ public class BlindSpotService extends Service {
                 && !appConfig.isCustomKeyWakeupEnabled()) return;
 
         boolean needReinit = false;
-        if (appConfig.isCarSignalManagerTriggerMode()) {
+        if (appConfig.isAutoTriggerMode()) {
+            // 三种信号源只要有一个活着就不重拉，避免不可用的源造成无限重连。
+            boolean anyAlive = (carSignalManagerObserver != null && carSignalManagerObserver.isAlive())
+                    || (vhalSignalObserver != null && vhalSignalObserver.isAlive())
+                    || (logcatSignalObserver != null && logcatSignalObserver.isAlive());
+            if (!anyAlive) {
+                AppLog.w(TAG, "all auto signal observers dead, reinitializing");
+                needReinit = true;
+            }
+        } else if (appConfig.isCarSignalManagerTriggerMode()) {
             if (carSignalManagerObserver == null || !carSignalManagerObserver.isAlive()) {
                 AppLog.w(TAG, "CarSignalManager observer dead, reinitializing");
                 needReinit = true;
@@ -467,7 +481,11 @@ public class BlindSpotService extends Service {
         AppLog.i(TAG, "🚪 车门消失延迟: " + appConfig.getTurnSignalTimeout() + "秒 (复用转向联动配置)");
         AppLog.i(TAG, "🚪 触发模式: " + appConfig.getTurnSignalTriggerMode());
 
-        if (appConfig.isVhalGrpcTriggerMode()) {
+        if (appConfig.isAutoTriggerMode()) {
+            // 豪越 L：VHAL 与 CarSignalManager 车门信号都挂上，哪个有信号用哪个。
+            initVhalDoorSignalObserver();
+            initCarSignalManagerDoorObserver();
+        } else if (appConfig.isVhalGrpcTriggerMode()) {
             // E5/星舰7: 通过车辆API 监听车门状态
             initVhalDoorSignalObserver();
         } else if (appConfig.isCarSignalManagerTriggerMode()) {
@@ -1846,7 +1864,22 @@ public class BlindSpotService extends Service {
         }, 3000);
     }
 
+    /** 本车只有 display 0；没有副屏时副屏补盲直接跳过。 */
+    private boolean hasSecondaryDisplay() {
+        try {
+            android.hardware.display.DisplayManager dm =
+                    (android.hardware.display.DisplayManager) getSystemService(DISPLAY_SERVICE);
+            return dm != null && dm.getDisplays().length > 1;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private void updateSecondaryDisplay() {
+        if (!hasSecondaryDisplay()) {
+            if (secondaryFloatingView != null) removeSecondaryView();
+            return;
+        }
         boolean shouldShow = isSecondaryAdjustMode || (appConfig.isSecondaryDisplayEnabled() && (currentSignalCamera != null || previewCameraPos != null));
 
         if (!shouldShow) {

@@ -64,6 +64,8 @@ public class BlindSpotSettingsFragment extends Fragment {
     private SwitchMaterial secondaryBlindSpotSwitch;
     private Button adjustSecondaryBlindSpotWindowButton;
     private Button adjustMjpegStreamButton;
+    private android.widget.LinearLayout secondaryDisplaySection;
+    private android.widget.RadioButton haoyuePresetRadio;
     private SwitchMaterial mockFloatingSwitch;
     private SwitchMaterial floatingWindowAnimationSwitch;
     private RadioGroup statusBarStyleGroup;
@@ -120,6 +122,20 @@ public class BlindSpotSettingsFragment extends Fragment {
         secondaryBlindSpotSwitch = view.findViewById(R.id.switch_secondary_blind_spot_display);
         adjustSecondaryBlindSpotWindowButton = view.findViewById(R.id.btn_adjust_secondary_blind_spot_window);
         adjustMjpegStreamButton = view.findViewById(R.id.btn_adjust_mjpeg_stream);
+        secondaryDisplaySection = view.findViewById(R.id.ll_secondary_display_section);
+        haoyuePresetRadio = view.findViewById(R.id.rb_preset_haoyue_l);
+
+        // 本版本固定豪越 L：隐藏其他车型的补盲触发预设，只保留“豪越 L（自动）”和“自定义 Logcat”。
+        int[] otherCarPresets = {
+                R.id.rb_preset_car_api,
+                R.id.rb_preset_xinghan7,
+                R.id.rb_preset_l6l7,
+                R.id.rb_preset_boyue_l
+        };
+        for (int id : otherCarPresets) {
+            View preset = view.findViewById(id);
+            if (preset != null) preset.setVisibility(View.GONE);
+        }
         
         // 车门联动UI初始化
         doorLinkageSectionLayout = view.findViewById(R.id.ll_door_linkage_section);
@@ -177,6 +193,14 @@ public class BlindSpotSettingsFragment extends Fragment {
         blindSpotGlobalSwitch.setChecked(globalEnabled);
         updateSubFeaturesVisibility(globalEnabled);
 
+        // 老版本可能保存了 L6/L7、博越L、E5/星舰7 等预设；本版本固定豪越 L，统一迁移到自动。
+        // 自定义 Logcat 保留，方便高级用户自己填关键字。
+        if (!appConfig.isAutoTriggerMode()
+                && !"custom".equals(appConfig.getTurnSignalPresetSelection())) {
+            appConfig.setTurnSignalTriggerMode(AppConfig.TRIGGER_MODE_AUTO);
+            appConfig.setTurnSignalPresetSelection("haoyue_l");
+        }
+
         // 转向灯联动
         turnSignalLinkageSwitch.setChecked(appConfig.isTurnSignalLinkageEnabled());
         int timeout = appConfig.getTurnSignalTimeout();
@@ -195,7 +219,13 @@ public class BlindSpotSettingsFragment extends Fragment {
         }
 
         // 根据触发模式和当前关键词匹配预设
-        if (appConfig.isCarSignalManagerTriggerMode()) {
+        if (appConfig.isAutoTriggerMode()) {
+            // 豪越 L：默认自动探测
+            turnSignalPresetGroup.check(R.id.rb_preset_haoyue_l);
+            customKeywordsLayout.setVisibility(View.GONE);
+            carApiStatusText.setVisibility(View.VISIBLE);
+            carApiStatusText.setText("豪越 L 自动探测：CarSignalManager / VHAL / Logcat");
+        } else if (appConfig.isCarSignalManagerTriggerMode()) {
             // CarSignalManager 模式：根据保存的预设选择恢复 RadioButton
             String presetSelection = appConfig.getTurnSignalPresetSelection();
             if ("boyue_l".equals(presetSelection)) {
@@ -226,7 +256,20 @@ public class BlindSpotSettingsFragment extends Fragment {
             carApiStatusText.setVisibility(View.GONE);
         }
 
-        secondaryBlindSpotSwitch.setChecked(appConfig.isSecondaryDisplayEnabled());
+        // 本车只有一块 1920x1080 内置屏：没有副屏时隐藏副屏补盲入口，并关闭残留配置。
+        boolean hasSecondaryDisplay = hasSecondaryDisplay();
+        if (secondaryDisplaySection != null) {
+            secondaryDisplaySection.setVisibility(hasSecondaryDisplay ? View.VISIBLE : View.GONE);
+        }
+        if (adjustSecondaryBlindSpotWindowButton != null) {
+            adjustSecondaryBlindSpotWindowButton.setVisibility(hasSecondaryDisplay ? View.VISIBLE : View.GONE);
+        }
+        if (!hasSecondaryDisplay) {
+            if (secondaryBlindSpotSwitch != null) secondaryBlindSpotSwitch.setChecked(false);
+            appConfig.setSecondaryDisplayEnabled(false);
+        } else {
+            secondaryBlindSpotSwitch.setChecked(appConfig.isSecondaryDisplayEnabled());
+        }
 
         mockFloatingSwitch.setChecked(appConfig.isMockTurnSignalFloatingEnabled());
         floatingWindowAnimationSwitch.setChecked(appConfig.isFloatingWindowAnimationEnabled());
@@ -266,6 +309,18 @@ public class BlindSpotSettingsFragment extends Fragment {
 
     }
 
+    /** 本车只有 display 0；有副屏/外接屏时才显示副屏补盲入口。 */
+    private boolean hasSecondaryDisplay() {
+        try {
+            android.hardware.display.DisplayManager dm =
+                    (android.hardware.display.DisplayManager) requireContext()
+                            .getSystemService(android.content.Context.DISPLAY_SERVICE);
+            return dm != null && dm.getDisplays().length > 1;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private void updateSubFeaturesVisibility(boolean globalEnabled) {
         // 全局开关关闭时，隐藏所有子功能区域
         subFeaturesContainer.setVisibility(globalEnabled ? View.VISIBLE : View.GONE);
@@ -278,7 +333,8 @@ public class BlindSpotSettingsFragment extends Fragment {
     private void updateDoorLinkageVisibility() {
         // 检查车型选择
         String turnSignalPreset = appConfig.getTurnSignalPresetSelection();
-        boolean supportsDoorLinkage = "l6l7".equals(turnSignalPreset)
+        boolean supportsDoorLinkage = "haoyue_l".equals(turnSignalPreset)
+                || "l6l7".equals(turnSignalPreset)
                 || "boyue_l".equals(turnSignalPreset)
                 || "car_api".equals(turnSignalPreset);
 
@@ -363,7 +419,16 @@ public class BlindSpotSettingsFragment extends Fragment {
 
         // 预设方案选择
         turnSignalPresetGroup.setOnCheckedChangeListener((group, checkedId) -> {
-            if (checkedId == R.id.rb_preset_l6l7 || checkedId == R.id.rb_preset_boyue_l) {
+            if (checkedId == R.id.rb_preset_haoyue_l) {
+                // 豪越 L：自动探测三种信号源，哪个有信号用哪个。
+                customKeywordsLayout.setVisibility(View.GONE);
+                carApiStatusText.setVisibility(View.VISIBLE);
+                carApiStatusText.setText("豪越 L 自动探测：CarSignalManager / VHAL / Logcat");
+                appConfig.setTurnSignalTriggerMode(AppConfig.TRIGGER_MODE_AUTO);
+                appConfig.setTurnSignalPresetSelection("haoyue_l");
+                updateDoorLinkageVisibility();
+                BlindSpotService.update(requireContext());
+            } else if (checkedId == R.id.rb_preset_l6l7 || checkedId == R.id.rb_preset_boyue_l) {
                 // CarSignalManager API 模式
                 customKeywordsLayout.setVisibility(View.GONE);
                 carApiStatusText.setVisibility(View.VISIBLE);

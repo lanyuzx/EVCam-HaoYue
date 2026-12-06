@@ -159,8 +159,10 @@ public class AppConfig {
 
     // 转向灯触发模式常量
     public static final String TRIGGER_MODE_LOGCAT = "logcat";            // Logcat 日志触发
-    public static final String TRIGGER_MODE_VHAL_GRPC = "vhal_grpc";      // 车辆API 触发（银河E5/26款星舰7，默认）
+    public static final String TRIGGER_MODE_VHAL_GRPC = "vhal_grpc";      // 车辆API 触发（银河E5/26款星舰7）
     public static final String TRIGGER_MODE_CAR_SIGNAL_MANAGER = "car_signal_manager"; // CarSignalManager API 触发（银河L6/L7）
+    /** 豪越 L：同时探测 CarSignalManager / VHAL / Logcat，哪个有信号用哪个。 */
+    public static final String TRIGGER_MODE_AUTO = "auto";
     
     // 兼容性别名（保持向后兼容）
     public static final String TRIGGER_MODE_CAR_API = TRIGGER_MODE_VHAL_GRPC;
@@ -212,6 +214,7 @@ public class AppConfig {
 
     // 时间角标配置
     private static final String KEY_TIMESTAMP_WATERMARK_ENABLED = "timestamp_watermark_enabled";  // 时间角标开关
+    private static final String KEY_GPS_WATERMARK_ENABLED = "gps_watermark_enabled";  // GPS/速度水印开关
 
     // 视频编码器配置
     private static final String KEY_FORCE_H264_ENCODING = "force_h264_encoding";  // 强制使用 H.264 编码器（关闭默认使用 H.265/HEVC）
@@ -2544,7 +2547,12 @@ public class AppConfig {
      * 获取转向灯触发模式
      */
     public String getTurnSignalTriggerMode() {
-        return prefs.getString(KEY_TURN_SIGNAL_TRIGGER_MODE, TRIGGER_MODE_VHAL_GRPC);
+        // 豪越 L 默认自动探测：CarSignalManager / VHAL / Logcat 哪个有信号用哪个
+        return prefs.getString(KEY_TURN_SIGNAL_TRIGGER_MODE, TRIGGER_MODE_AUTO);
+    }
+
+    public boolean isAutoTriggerMode() {
+        return TRIGGER_MODE_AUTO.equals(getTurnSignalTriggerMode());
     }
 
     /**
@@ -2583,7 +2591,7 @@ public class AppConfig {
      * @return 预设名称，如 "l6l7" 或 "boyue_l"
      */
     public String getTurnSignalPresetSelection() {
-        return prefs.getString(KEY_TURN_SIGNAL_PRESET_SELECTION, "l6l7"); // 默认返回 l6l7
+        return prefs.getString(KEY_TURN_SIGNAL_PRESET_SELECTION, "haoyue_l"); // 豪越 L 默认自动
     }
 
     // ==================== 车门联动配置 ====================
@@ -2776,8 +2784,18 @@ public class AppConfig {
      * @return true 表示启用时间角标
      */
     public boolean isTimestampWatermarkEnabled() {
-        // 默认关闭时间角标
-        return prefs.getBoolean(KEY_TIMESTAMP_WATERMARK_ENABLED, false);
+        // 默认开启时间角标：取证场景需要，重装/清数据后不应丢失
+        return prefs.getBoolean(KEY_TIMESTAMP_WATERMARK_ENABLED, true);
+    }
+
+    public void setGpsWatermarkEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_GPS_WATERMARK_ENABLED, enabled).apply();
+        AppLog.d(TAG, "GPS/速度水印设置: " + (enabled ? "启用" : "禁用"));
+    }
+
+    /** GPS/速度水印默认关闭，避免默认暴露坐标。 */
+    public boolean isGpsWatermarkEnabled() {
+        return prefs.getBoolean(KEY_GPS_WATERMARK_ENABLED, false);
     }
 
     // ==================== 视频编码器配置相关方法 ====================

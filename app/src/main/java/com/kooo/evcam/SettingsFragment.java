@@ -57,6 +57,8 @@ public class SettingsFragment extends Fragment {
     // private SwitchMaterial preventSleepSwitch;
     private SwitchMaterial recordingStatsSwitch;
     private SwitchMaterial timestampWatermarkSwitch;
+    private SwitchMaterial gpsWatermarkSwitch;
+    private static final int REQ_GPS_WATERMARK = 0x4750;
     private SwitchMaterial forceH264Switch;
     
     // 预览画面矫正相关
@@ -321,6 +323,34 @@ public class SettingsFragment extends Fragment {
                 AppLog.d("SettingsFragment", message);
             }
         });
+
+        // 初始化 GPS/速度水印开关
+        gpsWatermarkSwitch = view.findViewById(R.id.switch_gps_watermark);
+        if (gpsWatermarkSwitch != null && appConfig != null) {
+            gpsWatermarkSwitch.setChecked(appConfig.isGpsWatermarkEnabled());
+            gpsWatermarkSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (isChecked && !hasLocationPermission()) {
+                    gpsWatermarkSwitch.setChecked(false);
+                    requestPermissions(new String[]{
+                            android.Manifest.permission.ACCESS_FINE_LOCATION,
+                            android.Manifest.permission.ACCESS_COARSE_LOCATION
+                    }, REQ_GPS_WATERMARK);
+                    Toast.makeText(getContext(), "需要定位权限才能显示 GPS/速度水印",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                appConfig.setGpsWatermarkEnabled(isChecked);
+                if (isChecked) {
+                    GpsWatermarkProvider.start(requireContext());
+                    Toast.makeText(getContext(), "GPS/速度水印已开启，下一段生效",
+                            Toast.LENGTH_SHORT).show();
+                } else {
+                    GpsWatermarkProvider.stop();
+                    Toast.makeText(getContext(), "GPS/速度水印已关闭",
+                            Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
 
         // 初始化强制 H.264 编码开关
         forceH264Switch = view.findViewById(R.id.switch_force_h264);
@@ -2308,5 +2338,37 @@ public class SettingsFragment extends Fragment {
                 }
             }
         });
+    }
+
+    private boolean hasLocationPermission() {
+        if (getContext() == null) return false;
+        return getContext().checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED
+                || getContext().checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_GPS_WATERMARK) return;
+        boolean granted = false;
+        for (int result : grantResults) {
+            if (result == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                granted = true;
+                break;
+            }
+        }
+        if (granted) {
+            if (appConfig != null) appConfig.setGpsWatermarkEnabled(true);
+            if (gpsWatermarkSwitch != null) gpsWatermarkSwitch.setChecked(true);
+            GpsWatermarkProvider.start(requireContext());
+            Toast.makeText(getContext(), "定位权限已授予，GPS/速度水印已开启",
+                    Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(getContext(), "未授予定位权限，GPS/速度水印保持关闭",
+                    Toast.LENGTH_LONG).show();
+        }
     }
 }

@@ -155,12 +155,21 @@ final class TimeWatermark {
                 ? dateFormat.format(new Date(wallMs))
                 : laneLabel + " " + dateFormat.format(new Date(wallMs));
 
-        float textW = textPaint.measureText(text);
+        // 第二行：GPS/速度（开关开启且已有定位点时才有）。
+        String line2 = GpsWatermarkProvider.getLine();
+        boolean hasLine2 = line2 != null && !line2.isEmpty();
+
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         float textH = fm.descent - fm.ascent;
+        float textW = textPaint.measureText(text);
+        if (hasLine2) {
+            textW = Math.max(textW, textPaint.measureText(line2));
+        }
+        float lineGap = textSize * 0.12f;
+        int lines = hasLine2 ? 2 : 1;
 
         int w = (int) Math.ceil(textW + pad * 2);
-        int h = (int) Math.ceil(textH + pad * 2);
+        int h = (int) Math.ceil(textH * lines + lineGap * (lines - 1) + pad * 2);
         if (w <= 0 || h <= 0) return;
 
         Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
@@ -170,6 +179,11 @@ final class TimeWatermark {
             float baseline = pad - fm.ascent;
             canvas.drawText(text, pad, baseline, strokePaint);
             canvas.drawText(text, pad, baseline, textPaint);
+            if (hasLine2) {
+                float baseline2 = baseline + textH + lineGap;
+                canvas.drawText(line2, pad, baseline2, strokePaint);
+                canvas.drawText(line2, pad, baseline2, textPaint);
+            }
             pixels = new int[w * h];
             bmp.getPixels(pixels, 0, w, 0, 0, w, h);
         } finally {
