@@ -29,6 +29,8 @@ public final class EvsHookShareController {
     private final Object lock = new Object();
 
     private volatile boolean running;
+    /** 非 360 期间降频/跳过 ADB 健康检查，避免每 5 秒拉一次 su/adb。 */
+    private volatile boolean quiet;
     private volatile boolean failed;
     /** 是否已经停掉 stock 服务、需要恢复。 */
     private volatile boolean needsRestore;
@@ -48,6 +50,14 @@ public final class EvsHookShareController {
 
     public boolean isRunning() {
         return running;
+    }
+
+    /**
+     * 非 360 期间设为 true：watchdog 降到 30 秒且跳过 ADB 健康检查。
+     * 进入 360 / hook 录制时设回 false，恢复正常监控。
+     */
+    public void setQuiet(boolean value) {
+        quiet = value;
     }
 
     /**
@@ -144,6 +154,7 @@ public final class EvsHookShareController {
     public void stop() {
         synchronized (lock) {
             running = false;
+            quiet = true;
             stopWatchdogLocked();
             if (needsRestore) restoreStockLocked();
         }
@@ -177,12 +188,16 @@ public final class EvsHookShareController {
         if (watchdog != null) return;
         Thread t = new Thread(() -> {
             while (running) {
+                long interval = quiet ? 30_000L : WATCHDOG_INTERVAL_MS;
                 try {
-                    Thread.sleep(WATCHDOG_INTERVAL_MS);
+                    Thread.sleep(interval);
                 } catch (InterruptedException e) {
                     return;
                 }
                 if (!running) return;
+                // 非 360 期间不做 ADB 健康检查：避免每 5 秒拉 su/adb、
+                // 产生 SELinux 日志和额外 IO；下次 360 会重新 start() 检查。
+                if (quiet) continue;
                 if (isHealthyLocked()) continue;
                 AppLog.w(TAG, "hook engine unhealthy, restoring stock");
                 synchronized (lock) {

@@ -206,7 +206,15 @@ public class EvsRawClient {
         closeSocket();
         Thread t = thread;
         thread = null;
-        if (t != null) t.interrupt();
+        if (t != null) {
+            t.interrupt();
+            try {
+                // 等读线程退出，避免 hook 会话切换时累积 EvsRawClient/Bitmap。
+                t.join(500);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
+        }
         for (int i = 0; i < 4; i++) {
             synchronized (frameLocks[i]) {
                 if (pendingFrames[i] != null) {
@@ -229,6 +237,20 @@ public class EvsRawClient {
                 local = new LocalSocket();
                 local.connect(new LocalSocketAddress(socketName,
                         LocalSocketAddress.Namespace.ABSTRACT));
+                // stop() 可能刚好发生在 connect 返回之后；这里必须再检查一次，
+                // 否则会把新 socket 赋给字段后一直阻塞在 readFully，线程/内存泄漏。
+                if (!running) {
+                    try {
+                        local.close();
+                    } catch (IOException ignored) {
+                    }
+                    break;
+                }
+                // 给读线程一个超时兜底，保证 stop() 后即使 close 没打断也能退出。
+                try {
+                    local.setSoTimeout(2000);
+                } catch (Throwable ignored) {
+                }
                 socket = local;
                 setConnected(true);
                 AppLog.i(TAG, "connected to @" + socketName);

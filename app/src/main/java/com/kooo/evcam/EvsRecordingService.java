@@ -767,6 +767,8 @@ public class EvsRecordingService extends Service {
             if (hookShare == null) hookShare = new EvsHookShareController(this);
             if (hookShare.start()) {
                 hookShareFailed = false;
+                // 非 360 期间让 hook watchdog 静默，避免每 5 秒拉一次 ADB。
+                hookShare.setQuiet(!hookRecording && !avmPaused);
                 AppLog.i(TAG, "hook share ready");
             } else if (!AvmForegroundMonitor.isAvmActive(this)) {
                 hookShareFailed = true;
@@ -808,6 +810,8 @@ public class EvsRecordingService extends Service {
         EvsHookShareController hs = hookShare;
         EvsRecordingManager m = manager;
         if (hs == null || !hs.isRunning() || m == null) return;
+        // 360 期间恢复正常 watchdog（5 秒健康检查）。
+        hs.setQuiet(false);
         sConfiguredPreviewMask = new AppConfig(this).getHookPreviewMask();
         int previewMask = (sConfiguredPreviewMask | sExtraPreviewMask) & 0xF;
         if (previewMask == 0) previewMask = 0x6;
@@ -842,6 +846,9 @@ public class EvsRecordingService extends Service {
         EvsRawClient hc = hookClient;
         hookClient = null;
         if (hc != null) hc.stop();
+        // 退出 360 后重新静默，避免 watchdog 继续每 5 秒拉 ADB。
+        EvsHookShareController hs = hookShare;
+        if (hs != null) hs.setQuiet(true);
         sHookPreviewMask = 0xF;
         EvsRawClient daemonClient = client;
         if (daemonClient != null) daemonClient.setPreviewListener(sPreviewDispatcher);
