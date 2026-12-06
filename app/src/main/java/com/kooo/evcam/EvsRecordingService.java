@@ -463,10 +463,17 @@ public class EvsRecordingService extends Service {
     private void checkAvm() {
         if (destroyed) return;
         boolean active;
+        boolean confirmed;
         try {
             active = AvmForegroundMonitor.isAvmActive(this);
+            confirmed = AvmForegroundMonitor.isAvmConfirmed(this);
         } catch (Throwable t) {
             return;
+        }
+        // 360 已经退出、但还在退出静默期：先把“暂停”改成“正在恢复”，
+        // 避免用户看到几秒钟的“360占用/已暂停”以为录制停了。
+        if (!confirmed && avmPaused && !avmResuming) {
+            updateNotification(NOTIF_RESUME);
         }
         if (active && !avmPaused && !avmResuming) {
             pauseForAvm();

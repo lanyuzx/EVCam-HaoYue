@@ -40,7 +40,7 @@ public final class AvmForegroundMonitor {
     /** 顶层 Activity 检查间隔（缩短，尽快释放摄像头） */
     private static final long TOP_CHECK_INTERVAL_MS = 200;
     /** 360 退出后的静默期：期间不重启 daemon */
-    private static final long RESUME_SETTLE_MS = 7000;
+    private static final long RESUME_SETTLE_MS = 2500;
     /** 无障碍识别到 AVM 后的保持时间（避免频繁窗口事件导致误恢复） */
     private static final long ACCESSIBILITY_HOLD_MS = 15_000;
 
