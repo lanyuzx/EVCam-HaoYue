@@ -126,6 +126,10 @@ public class MainActivity extends AppCompatActivity {
     private android.widget.TextView evsStatusView;
     /** EVS 未出流时显示在画面中央的大提示，点一下打开诊断弹窗。 */
     private android.widget.TextView evsErrorView;
+    /** 360 退出恢复期的轻量“暂停/恢复中”角标。 */
+    private android.widget.TextView evsPausedBadge;
+    private long evsResumeStartedAt = 0;
+    private static final long EVS_RESUME_TIMEOUT_MS = 8000;
     /** 右上角 CPU 温度 / 内存浮层。 */
     private SystemMonitorOverlay systemMonitor;
     private final android.os.Handler evsKeepAliveHandler =
@@ -1165,9 +1169,15 @@ public class MainActivity extends AppCompatActivity {
                     evsStatusView.post(() -> updateEvsStatus());
                 }
                 if (!connected) {
-                    for (ImageView overlay : evsOverlays) {
-                        if (overlay != null) overlay.post(
-                                () -> overlay.setVisibility(View.GONE));
+                    // 360/恢复期保留最后一帧，避免 360 一关就黑屏/切错误页；
+                    // 真正断流仍会隐藏并显示诊断入口。
+                    boolean keepLastFrame = EvsRecordingService.isAvmPaused()
+                            || EvsRecordingService.isHookRecording();
+                    if (!keepLastFrame) {
+                        for (ImageView overlay : evsOverlays) {
+                            if (overlay != null) overlay.post(
+                                    () -> overlay.setVisibility(View.GONE));
+                        }
                     }
                 }
             }
@@ -1383,6 +1393,26 @@ public class MainActivity extends AppCompatActivity {
                         android.view.Gravity.CENTER);
         parent.addView(evsErrorView, elp);
 
+        // 360 退出恢复期：保留最后一帧，只显示轻量角标，不切大错误页。
+        evsPausedBadge = new android.widget.TextView(this);
+        evsPausedBadge.setTextSize(16);
+        evsPausedBadge.setTextColor(0xFFFFFFFF);
+        evsPausedBadge.setGravity(android.view.Gravity.CENTER);
+        evsPausedBadge.setPadding((int) (20 * d), (int) (12 * d),
+                (int) (20 * d), (int) (12 * d));
+        evsPausedBadge.setBackgroundColor(0xAA000000);
+        evsPausedBadge.setVisibility(View.GONE);
+        evsPausedBadge.setOnClickListener(v -> {
+            evsSetupDialogShown = false;
+            showEvsSetupDialog(evsLastError);
+        });
+        android.widget.FrameLayout.LayoutParams blp =
+                new android.widget.FrameLayout.LayoutParams(
+                        android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                        android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                        android.view.Gravity.CENTER);
+        parent.addView(evsPausedBadge, blp);
+
         // 打开设置/回放时 recordingLayout 会 GONE，立即隐藏 EVS 浮层，
         // 避免诊断提示盖住设置项。
         recordingLayout.addOnLayoutChangeListener((v, left, top, right, bottom,
@@ -1390,6 +1420,7 @@ public class MainActivity extends AppCompatActivity {
             if (recordingLayout.getVisibility() != View.VISIBLE) {
                 evsStatusView.setVisibility(View.GONE);
                 if (evsErrorView != null) evsErrorView.setVisibility(View.GONE);
+                if (evsPausedBadge != null) evsPausedBadge.setVisibility(View.GONE);
             } else if (evsPreviewSubscribed) {
                 updateEvsStatus();
             }
@@ -1613,13 +1644,27 @@ public class MainActivity extends AppCompatActivity {
             avmConfirmed = AvmForegroundMonitor.isAvmConfirmed(this);
         } catch (Throwable ignored) {
         }
-        boolean avmResuming = EvsRecordingService.isAvmPaused() && !avmConfirmed;
+        boolean avmPaused = EvsRecordingService.isAvmPaused();
+        boolean avmResuming = avmPaused && !avmConfirmed;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (avmResuming) {
+            if (evsResumeStartedAt == 0) evsResumeStartedAt = now;
+        } else {
+            evsResumeStartedAt = 0;
+        }
+        long resumeElapsed = evsResumeStartedAt == 0 ? 0 : now - evsResumeStartedAt;
+        boolean resumeTimeout = avmResuming && resumeElapsed > EVS_RESUME_TIMEOUT_MS;
+
         if (EvsRecordingService.isHookRecording()) {
             status = "360 全景录制中（原厂画面）";
-        } else if (EvsRecordingService.isAvmPaused()) {
-            status = avmConfirmed
-                    ? "360 占用摄像头，EVS 录制已暂停"
-                    : "360 已退出，正在恢复 EVS 录制…";
+        } else if (avmPaused) {
+            if (avmConfirmed) {
+                status = "360 全景影像使用中，录像暂停（退出后自动恢复）";
+            } else if (resumeTimeout) {
+                status = "录像恢复时间较长，点这里查看原因";
+            } else {
+                status = "360 已退出，正在恢复录像…";
+            }
         } else if (!EvsRecordingService.isEvsConnected()) {
             if (evsLastError != null && !evsLastError.isEmpty()) {
                 status = "EVS 启动失败：" + shortError(evsLastError);
@@ -1634,10 +1679,27 @@ public class MainActivity extends AppCompatActivity {
             status = "EVS 出流中  帧=" + EvsRecordingService.getEvsFrameCountSummary();
         }
         evsStatusView.setText(status);
+
+        // 360/恢复期不切大错误页：保留最后一帧，只显示轻量角标。
+        if (evsPausedBadge != null) {
+            if (avmPaused) {
+                if (avmConfirmed) {
+                    evsPausedBadge.setText("360 全景影像使用中\n录像已暂停，退出后自动恢复");
+                } else if (resumeTimeout) {
+                    evsPausedBadge.setText("恢复时间较长\n点这里查看原因");
+                } else {
+                    evsPausedBadge.setText("画面已暂停\n360 已退出，正在恢复录像…");
+                }
+                evsPausedBadge.setVisibility(View.VISIBLE);
+            } else {
+                evsPausedBadge.setVisibility(View.GONE);
+            }
+        }
+
         if (evsErrorView != null) {
             boolean streaming = status.startsWith("EVS 出流中")
                     || EvsRecordingService.isHookRecording()
-                    || avmResuming;
+                    || avmPaused;
             boolean showError = !streaming
                     && (recordingLayout == null
                     || recordingLayout.getVisibility() == View.VISIBLE);
@@ -1686,6 +1748,12 @@ public class MainActivity extends AppCompatActivity {
                     (android.view.ViewGroup) evsErrorView.getParent();
             if (parent != null) parent.removeView(evsErrorView);
             evsErrorView = null;
+        }
+        if (evsPausedBadge != null) {
+            android.view.ViewGroup parent =
+                    (android.view.ViewGroup) evsPausedBadge.getParent();
+            if (parent != null) parent.removeView(evsPausedBadge);
+            evsPausedBadge = null;
         }
         EvsRecordingService.removePreviewListener(evsPreviewListener);
         evsPreviewListener = null;
