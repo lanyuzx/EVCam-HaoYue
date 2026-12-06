@@ -1,6 +1,6 @@
 # 编码规范
 
-> 来源：`AGENTS.md`、`CLAUDE.md`、`.cursor/rules/*.mdc`，并对照 163 个源文件的实际写法。
+> 来源：`AGENTS.md`、`CLAUDE.md`、`.cursor/rules/*.mdc`，并对照 171 个源文件（2026-12-06）的实际写法。
 
 ## 1. 分层职责
 
@@ -33,14 +33,14 @@ remoteCommandDispatcher.handleRecordingComplete(commandId, timestamp, callback);
 文件：`app/build.gradle.kts`
 
 ```kotlin
-versionCode = 152                       // 仅正式发布时递增
-versionName = "1.7.3-test-11290030"     // 每次改代码后只换时间戳
+versionCode = 161                       // 仅正式发布时递增
+versionName = "1.7.3-test-12062106"     // 每次改代码后只换时间戳
 ```
 
 - 格式：`"<基础版本号>-test-MMddHHmm"`。
 - 已有 `-test-` 后缀就替换为新时间；没有就追加。
-- 基础版本号 1.7.3 与 `versionCode` 平时不动；正式发布时 `versionCode` 由作者 +1（当前 152）。
-- 例：11 月 25 日 14:30 → `"1.7.3-test-11251430"`；11 月 28 日 23:56 → `"1.7.3-test-11282356"`；11 月 29 日 00:30 → `"1.7.3-test-11290030"`（当前值）。
+- 基础版本号 1.7.3 与 `versionCode` 平时不动；正式发布时 `versionCode` 由作者 +1（当前 161）。
+- 例：12 月 6 日 21:06 → `"1.7.3-test-12062106"`（当前值）。
 
 ## 3. 新增配置项的三步
 

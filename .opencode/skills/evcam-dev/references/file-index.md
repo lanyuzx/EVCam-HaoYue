@@ -2,43 +2,43 @@
 
 > 自动生成，请勿手改：`bash .opencode/skills/evcam-dev/scripts/gen-file-index.sh`（Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File .opencode/skills/evcam-dev/scripts/gen-file-index.ps1`）
 >
-> 生成时间 2026-11-29 13:01 ｜ 共 **164** 个类 / **78652** 行
+> 生成时间 2026-12-06 21:47 ｜ 共 **171** 个类 / **82047** 行
 
 ## (root)
 
 | 类 | 行数 | 职责 |
 |---|---:|---|
-| `MainActivity` | 5990 | — |
-| `AppConfig` | 3969 | 应用配置管理类 |
-| `BlindSpotService` | 2402 | 补盲选项服务 |
+| `MainActivity` | 6330 | — |
+| `AppConfig` | 4054 | 应用配置管理类 |
+| `BlindSpotService` | 2581 | 补盲选项服务 |
+| `SettingsFragment` | 2374 | 软件设置界面 Fragment |
 | `CustomLayoutManager` | 2320 | 自定义车型布局管理器 |
-| `SettingsFragment` | 2271 | 软件设置界面 Fragment |
-| `BlindSpotFloatingWindowView` | 1303 | 独立补盲悬浮窗视图 |
+| `BlindSpotFloatingWindowView` | 1340 | 独立补盲悬浮窗视图 |
 | `AdbPermissionHelper` | 1210 | ADB 权限授予助手 |
+| `EvsRecordingService` | 1167 | 四路 EVS 循环录制服务。 |
 | `CameraDiagnostics` | 1138 | 摄像头诊断工具。 |
 | `ResolutionSettingsFragment` | 956 | 画质设置界面 Fragment（分辨率、码率） |
-| `BlindSpotSettingsFragment` | 791 | 补盲选项设置界面 |
+| `EvsVideoRecorder` | 932 | 把 EVS 的一路 YUYV 原始帧编码成 MP4。 |
+| `BlindSpotSettingsFragment` | 856 | 补盲选项设置界面 |
 | `PermissionSettingsFragment` | 779 | 权限设置界面 Fragment |
+| `MainFloatingWindowView` | 746 | 主屏悬浮窗视图 |
+| `EvsCaptureStarter` | 738 | App 自己启动 EVS 采集链路。 |
 | `ImageAdjustFloatingWindow` | 737 | 亮度/降噪调节悬浮窗 |
-| `MainFloatingWindowView` | 714 | 主屏悬浮窗视图 |
-| `StorageHelper` | 693 | 存储帮助类 |
-| `EvsRecordingService` | 680 | 四路 EVS 循环录制服务。 |
-| `EvsVideoRecorder` | 680 | 把 EVS 的一路 YUYV 原始帧编码成 MP4。 |
+| `StorageHelper` | 737 | 存储帮助类 |
+| `EvsRawClient` | 694 | 原始四路 EVS 帧客户端（复用组件）。 |
 | `RemoteServiceManager` | 677 | 远程服务管理器（单例） |
 | `CustomCameraConfigFragment` | 651 | 自定义摄像头配置界面 Fragment |
 | `FullscreenPreviewDialog` | 626 | — |
-| `EvsCaptureStarter` | 620 | App 自己启动 EVS 采集链路。 |
 | `AppLog` | 556 | — |
 | `VhalSignalObserver` | 540 | 通过车辆API 监听车辆信号（转向灯 + 车门状态）。 |
 | `FileTransferManager` | 536 | 文件传输管理器 |
 | `CameraForegroundService` | 525 | 前台服务，用于在后台使用摄像头 |
-| `EvsRawClient` | 521 | 原始四路 EVS 帧客户端（复用组件）。 |
 | `MjpegStreamAdjustFragment` | 511 | MJPEG 视频流配置 UI。 |
 | `VendorVisionTestActivity` | 456 | 原始四路 EVS 测试：连接 root hook（libevs_hook.so）在 evsrenderengine 里 |
+| `StorageCleanupManager` | 448 | 存储清理管理器 |
 | `DoorSignalObserver` | 445 | 车门信号观察者（基于吉利L6/L7 CarSignalManager API） |
-| `VersionUpdateManager` | 444 | 版本更新管理器 |
-| `StorageCleanupManager` | 442 | 存储清理管理器 |
 | `WakeUpHelper` | 434 | 唤醒工具类 |
+| `LicenseManager` | 395 | 离线授权（Install ID）。 |
 | `KeepAliveReceiver` | 388 | 保活广播接收器（增强版） |
 | `FisheyeCorrectionFloatingWindow` | 379 | 鱼眼矫正参数调节悬浮窗 |
 | `CarSignalManagerObserver` | 363 | CarSignalManager 转向灯观察者（基于吉利L6/L7真实API） |
@@ -47,48 +47,55 @@
 | `AvmStreamTestActivity` | 343 | 直接测试车机私有 evs.render.engine 服务： |
 | `BlindSpotCorrectionFragment` | 324 | — |
 | `PreviewCorrectionFloatingWindow` | 321 | 预览画面矫正悬浮窗 |
+| `GpuYuyvEncoder` | 320 | Single-lane GPU YUYV->RGB renderer feeding a MediaCodec input Surface. */ |
 | `AvmForegroundMonitor` | 315 | 判断原生 360 / 倒车影像是否在前台。 |
-| `LicenseManager` | 305 | 离线授权（Install ID）。 |
 | `TrialManager` | 287 | 1 天试用期（离线，尽量防止卸载重装续期）。 |
+| `EvsHookShareController` | 282 | 实验：接管原厂 360 渲染进程，把四路原始帧旁路到 @evcam_evs_hook。 |
 | `KeepAliveAccessibilityService` | 280 | 增强版保活无障碍服务 |
 | `RemoteViewFragment` | 280 | — |
 | `VideoPlayerActivity` | 276 | 内置视频播放器 |
+| `EvsUsbRelay` | 259 | EVS 成片本身就是待转存队列，重启后无需恢复内存任务。 */ |
+| `VersionUpdateManager` | 259 | Checks a signed manifest on GitHub Releases and prepares a matching APK for Android's installer. */ |
 | `PhotoPlaybackFragment` | 253 | 图片回看Fragment |
 | `SystemMonitorOverlay` | 253 | 右上角系统状态浮层：CPU 温度 + 内存占用。 |
+| `LicenseActivity` | 251 | 离线授权激活页。 |
 | `PlaybackFragment` | 250 | 视频回看Fragment |
-| `LicenseActivity` | 219 | 离线授权激活页。 |
+| `CameraDiagnosticsActivity` | 228 | 车机端摄像头诊断页面。 |
 | `TurnSignalArrowView` | 218 | 转向灯箭头视图 |
-| `CameraDiagnosticsActivity` | 215 | 车机端摄像头诊断页面。 |
 | `VideoAdapter` | 211 | 视频列表适配器 |
 | `PhotoViewerActivity` | 210 | 内置图片查看器 |
 | `PhotoAdapter` | 208 | 照片列表适配器 |
 | `ColorPickerView` | 206 | 扁平化 HSV 色盘选色器。上方色相条 + 下方饱和度/明度面板 + 底部预览条。 |
 | `LogcatSignalObserver` | 206 | Logcat 信号观察者 |
+| `TimeWatermark` | 199 | 录像时间水印：按“秒”缓存 ARGB 贴图，供 {@link EvsVideoRecorder} 在编码前 |
+| `EvsRecordingManager` | 194 | 四路 EVS 录制总控。 |
 | `TelegramFragment` | 192 | Telegram Bot 配置界面 |
 | `FeishuFragment` | 189 | 飞书 Bot 配置界面 |
 | `BlindSpotCorrection` | 184 | — |
 | `BlindSpotDisclaimerDialogFragment` | 179 | — |
-| `EvsRecordingManager` | 171 | 四路 EVS 录制总控。 |
 | `LogcatViewerActivity` | 151 | Logcat 实时日志查看工具 |
 | `SystemWhitelistHelper` | 149 | 银河E5（E245）系统白名单配置助手 |
+| `AdbLocalShell` | 148 | 本地 ADB 客户端：通过 127.0.0.1:5555 连接车机自己的 adbd。 |
 | `BlindSpotLabFragment` | 147 | — |
-| `RiskDisclaimerDialogFragment` | 143 | 风险与免责声明弹框 |
 | `BootReceiver` | 135 | 开机启动广播接收器 |
 | `AutoFitTextureView` | 130 | 自动适配宽高比的 TextureView |
+| `RiskDisclaimerDialogFragment` | 129 | 风险与免责声明弹框 |
 | `KeepAliveProvider` | 126 | 高优先级 ContentProvider |
-| `AdbLocalShell` | 115 | 本地 ADB 客户端：通过 127.0.0.1:5555 连接车机自己的 adbd。 |
+| `EvsYuvNative` | 119 | 原生 YUYV -> NV12 / I420 转换。 |
+| `GpsWatermarkProvider` | 113 | GPS/速度水印数据源。 |
+| `EvsPreviewWarp` | 112 | EVS 预览的鱼眼矫正（CPU 版）。 |
 | `TransparentBootActivity` | 107 | 透明启动 Activity |
 | `EvsSetupHelper` | 99 | 车机端一次性授权辅助。 |
+| `LicenseRecoveryStore` | 99 | Small, device-bound authorization record in local storage that can survive uninstall. */ |
 | `EvccDashcastDisplayResolver` | 95 | 把 EVCC 仪表投屏的"-100"占位符解析成真实 Display ID。 |
+| `PreviewCorrection` | 95 | 预览画面矫正工具类 |
 | `AspectRatioFrameLayout` | 82 | 自定义FrameLayout，保持16:10的宽高比 |
 | `VhalNative` | 78 | JNI bridge to native vehicle signal decoder library. |
-| `EvsYuvNative` | 71 | 原生 YUYV -> NV12 / I420 转换。 |
 | `AspectRatio16x9Container` | 66 | 自定义FrameLayout，保持16:9的宽高比 |
 | `KeepAliveManager` | 65 | 保活管理器 |
 | `AccessibilityHelper` | 57 | 无障碍服务辅助类 |
 | `EvsFramePool` | 55 | 固定上限的 EVS 帧池。 |
 | `EvsFrame` | 54 | EVS 原始帧缓冲（读线程、录制、预览共享）。 |
-| `PreviewCorrection` | 51 | 预览画面矫正工具类 |
 | `KeepAliveWorker` | 41 | 定时保活任务 |
 | `AspectRatioImageView` | 34 | 自定义ImageView，保持16:10的宽高比 |
 | `RemoteFeatures` | 16 | 远程查看功能总开关。 |
@@ -168,10 +175,10 @@
 
 | 类 | 行数 | 职责 |
 |---|---:|---|
-| `PlaybackFragmentNew` | 1064 | 视频回看Fragment（新版） |
+| `PlaybackFragmentNew` | 1065 | 视频回看Fragment（新版） |
 | `PhotoPlaybackFragmentNew` | 856 | 图片回看Fragment（新版） |
 | `MultiVideoPlayerManager` | 679 | 多路视频同步播放管理器 |
-| `ExpandableVideoGroupAdapter` | 353 | 可展开的视频分组适配器 |
+| `ExpandableVideoGroupAdapter` | 427 | 可展开的视频分组适配器 |
 | `ExpandablePhotoGroupAdapter` | 351 | 可展开的图片分组适配器 |
 | `VideoGroup` | 257 | 视频分组模型 |
 | `VideoGroupAdapter` | 201 | 视频分组列表适配器 |
@@ -252,9 +259,9 @@
 
 | 类 | 行数 | 职责 |
 |---|---:|---|
-| `FileTransferServer` | 1823 | 文件传输 HTTP 服务器 - 使用 NanoHTTPD |
+| `FileTransferServer` | 1859 | 文件传输 HTTP 服务器 - 使用 NanoHTTPD |
 | `QrTransferDialog` | 597 | 扫码互传对话框 V2 |
-| `QrLinkDialog` | 254 | 扫码链接对话框：用于「扫码看日志」「扫码看回放」等只展示一个入口 URL 的场景。 |
+| `QrLinkDialog` | 149 | 扫码链接对话框：用于「扫码看日志」「扫码看回放」等只展示一个入口 URL 的场景。 |
 | `QrCodeGenerator` | 78 | 二维码生成器 |
 
 ## view

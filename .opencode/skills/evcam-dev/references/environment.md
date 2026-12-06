@@ -1,11 +1,11 @@
 # 环境、构建、发布
 
 > 双机环境：**macOS 主力机（本机）** + Windows 备用机。两仓同源，构建互不影响。
-> 本机实测：2026-11-28。换机器时按本文件逐项对照，可避免重复踩坑。
+> 本机实测：2026-12-06（v161）。换机器时按本文件逐项对照，可避免重复踩坑。
 
 ## 0. 本机仓库位置（macOS 主力）
 
-- 仓库根：`/Users/lanlan/Desktop/吉利汽车/EVCam/EVCam/EVCam`（master，远端 origin 同步）。
+- 仓库根：`/Users/lanlan/Desktop/GREEY/EVCam/EVCam/EVCam`（当前分支 `feature/avm-hook-share`）。
 - **注意**：`/Users/lanlan/Desktop/GREEY_HAOYUE/EVCam` 是同名空壳目录（只有 `.idea`，无源码），**不是本项目**，勿混淆。
 
 ## 1. 工具链版本
@@ -92,7 +92,7 @@ $env:JAVA_HOME="D:\GREEY\Android Studio\jbr"
 # macOS
 JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew assembleDebug   # debug，会同时产出两个 flavor
 JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :app:assembleStandardRelease   # 普通签名 release
-JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :app:assemblePlatformRelease    # 平台签名 release（需 keystore/platform.jks）
+JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :app:assemblePlatformRelease    # 平台签名 release（需 ~/.evcam-private/platform.jks）
 
 # Windows
 gradlew.bat assembleDebug
@@ -104,9 +104,9 @@ gradlew.bat :app:assemblePlatformRelease
 |---|---|---|
 | debug | `app/build/outputs/apk/{standard,platform}/debug/app-*-debug.apk` | 调试签名 |
 | standard | `app/build/outputs/apk/standard/release/app-standard-release.apk` | `keystore/release.jks`（alias `apkeasytool`） |
-| platform | `app/build/outputs/apk/platform/release/app-platform-release.apk` | `keystore/platform.jks`（alias `platform`） |
+| platform | `app/build/outputs/apk/platform/release/app-platform-release.apk` | `~/.evcam-private/platform.jks`（alias `platform`） |
 
-- `platform` flavor **只有在 `keystore/platform.jks` 存在时才注册**（`build.gradle.kts` 里 `hasPlatformKey` 判断）。两个 `jks` 都已随仓库在 `keystore/` 目录确认存在。
+- `platform` flavor **只有在 `~/.evcam-private/platform.jks` 存在时才注册**（`build.gradle.kts` 里 `hasPlatformKey` 判断）。该目录默认不在仓库内，可通过 `EVCAM_PRIVATE_DIR` 覆盖。
 - 两个 flavor 签名与 uid 不同，**不能互相覆盖安装**，切换必须先卸载。
 - platform 版 Manifest 追加 `android:sharedUserId="android.uid.shell"`，因此 uid=2000、可直接 `su`。
 - 平台签名生成：`tools/make_platform_keystore.sh <AOSP keys 目录>`（需要 `platform.pk8` + `platform.x509.pem`）。
@@ -127,7 +127,7 @@ gradlew.bat :app:assemblePlatformRelease
 在脚本修好之前，用「手动发布清单」（任一台机器执行）：
 
 ```bash
-# 0. 确认版本：versionName 换新时间戳；正式发布时 versionCode +1（当前 152）
+# 0. 确认版本：versionName 换新时间戳；正式发布时 versionCode +1（当前 161）
 # 1. 构建两个 release
 [macOS] ./gradlew :app:assembleStandardRelease :app:assemblePlatformRelease
 # 2. 按既有命名规范改名（README 中的实际文件名）
@@ -155,7 +155,7 @@ git push origin "v<versionName>"
 |---|---|
 | `local.properties` | SDK 路径（每台机器各自维护，不互相拷贝） |
 | `keystore/release.jks` | standard 签名（密码写在 `build.gradle.kts`） |
-| `keystore/platform.jks` | platform 签名，缺失则不构建 platform 变体 |
+| `~/.evcam-private/platform.jks` | platform 签名，缺失则不构建 platform 变体 |
 | `app/src/platform/AndroidManifest.xml` | platform 覆盖（sharedUserId，随 git 管理） |
 | `app/build/`、`.gradle/` | 构建产物与缓存，已忽略 |
 

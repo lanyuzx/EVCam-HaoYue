@@ -1,6 +1,6 @@
 # 测试策略
 
-> 事实更新（2026-11-28，v152）：`app/src/androidTest` 已有 **5 个测试类、13 个用例**；
+> 事实更新（2026-12-06，v161）：`app/src/androidTest` 已有 **5 个测试类、13 个用例**；
 > `app/src/test` 仍仅一个占位 `ExampleUnitTest`，无实质 JVM 单测。
 > 已有依赖：JUnit 4.13.2、androidx.test.ext:junit 1.3.0、espresso 3.7.0（`build.gradle.kts`）。
 
