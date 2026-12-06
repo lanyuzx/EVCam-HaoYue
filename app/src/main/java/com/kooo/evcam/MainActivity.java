@@ -1696,7 +1696,11 @@ public class MainActivity extends AppCompatActivity {
 
         // 360/恢复期不切大错误页：保留最后一帧，只显示轻量角标。
         if (evsPausedBadge != null) {
-            if (avmPaused) {
+            if (EvsRecordingService.isHookRecording()) {
+                // 360 期间已经用原厂帧继续录，不能再说“录像已暂停”。
+                evsPausedBadge.setText("360 全景影像使用中\n原厂画面录制中");
+                evsPausedBadge.setVisibility(View.VISIBLE);
+            } else if (avmPaused) {
                 if (avmConfirmed) {
                     evsPausedBadge.setText("360 全景影像使用中\n录像已暂停，退出后自动恢复");
                 } else if (resumeTimeout) {
