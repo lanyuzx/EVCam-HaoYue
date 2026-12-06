@@ -349,9 +349,44 @@ public class EvsRawClient {
         MappedByteBuffer map = shmMap;
         if (map == null) return;
         int base = SHM_CONTROL_BYTES + slot * BANNER_BYTES;
+        EvsFrame[] frames = new EvsFrame[4];
+        byte[][] lanes = new byte[4][];
+        int got = 0;
         for (int cam = 0; cam < 4; cam++) {
             EvsFrame frame = framePool.obtain(CAM_BYTES);
             if (frame == null) break;
+            frames[cam] = frame;
+            lanes[cam] = frame.data;
+            got++;
+        }
+        if (got == 4) {
+            int rc = -1;
+            if (EvsYuvNative.isAvailable()) {
+                rc = EvsYuvNative.splitBannerDirect(map, base, lanes,
+                        CAM_BYTES, BANNER_W * 2, CAM_W * 2, CAM_H);
+            }
+            if (rc == 0) {
+                for (int cam = 0; cam < 4; cam++) {
+                    EvsFrame frame = frames[cam];
+                    frame.size = CAM_BYTES;
+                    frame.width = CAM_W;
+                    frame.height = CAM_H;
+                    frame.format = 0x56595559; // YUYV
+                    frame.stride = CAM_W * 2;
+                    frame.timestampNs = timestampNs;
+                    handleFrame(cam, frame);
+                }
+                return;
+            }
+        }
+        // 原生拆分不可用时回退 Java 逐行拆分。
+        for (int cam = 0; cam < 4; cam++) {
+            EvsFrame frame = frames[cam];
+            if (frame == null) {
+                frame = framePool.obtain(CAM_BYTES);
+                if (frame == null) break;
+                frames[cam] = frame;
+            }
             for (int row = 0; row < CAM_H; row++) {
                 map.position(base + (row * BANNER_W + cam * CAM_W) * 2);
                 map.get(frame.data, row * CAM_W * 2, CAM_W * 2);
@@ -363,6 +398,10 @@ public class EvsRawClient {
             frame.stride = CAM_W * 2;
             frame.timestampNs = timestampNs;
             handleFrame(cam, frame);
+            frames[cam] = null;
+        }
+        for (int cam = 0; cam < 4; cam++) {
+            if (frames[cam] != null) frames[cam].release();
         }
     }
 

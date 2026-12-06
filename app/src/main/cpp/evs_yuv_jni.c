@@ -415,3 +415,76 @@ Java_com_kooo_evcam_EvsYuvNative_blendArgbToYDirect(JNIEnv *env, jclass clazz,
     (*env)->ReleasePrimitiveArrayCritical(env, argb_arr, src, JNI_ABORT);
     return written;
 }
+
+/*
+ * 把 5120x800 的 YUYV 横幅按四路拆到四个 1280x800 目标数组。
+ * Java 端逐行 MappedByteBuffer.get 会产生 3200 次/frame 的边界检查与调用；
+ * 这里一次性 memcpy，减少 hook 路径的 CPU 和 JNI/GC 压力。
+ */
+JNIEXPORT jint JNICALL
+Java_com_kooo_evcam_EvsYuvNative_splitBannerDirect(JNIEnv *env, jclass clazz,
+                                                   jobject banner_buf,
+                                                   jint banner_offset,
+                                                   jobjectArray lanes,
+                                                   jint lane_bytes,
+                                                   jint banner_stride,
+                                                   jint lane_row_bytes,
+                                                   jint height) {
+    (void) clazz;
+    if (banner_buf == NULL || lanes == NULL) return -1;
+    if (banner_offset < 0 || lane_bytes <= 0 || banner_stride <= 0
+            || lane_row_bytes <= 0 || height <= 0) return -1;
+
+    uint8_t *banner = (uint8_t *) (*env)->GetDirectBufferAddress(env, banner_buf);
+    jlong cap = (*env)->GetDirectBufferCapacity(env, banner_buf);
+    if (banner == NULL || cap < (jlong) banner_offset
+            + (jlong) banner_stride * height) return -1;
+
+    jsize count = (*env)->GetArrayLength(env, lanes);
+    if (count < 4) return -1;
+
+    jbyte *dst[4] = {NULL, NULL, NULL, NULL};
+    jobject lane_refs[4] = {NULL, NULL, NULL, NULL};
+    for (int cam = 0; cam < 4; cam++) {
+        lane_refs[cam] = (*env)->GetObjectArrayElement(env, lanes, cam);
+        if (lane_refs[cam] == NULL) {
+            for (int j = 0; j < cam; j++) {
+                (*env)->ReleasePrimitiveArrayCritical(env, lane_refs[j], dst[j], 0);
+                (*env)->DeleteLocalRef(env, lane_refs[j]);
+            }
+            return -1;
+        }
+        if ((*env)->GetArrayLength(env, (jbyteArray) lane_refs[cam]) < lane_bytes) {
+            for (int j = 0; j <= cam; j++) {
+                if (j < cam) (*env)->ReleasePrimitiveArrayCritical(env, lane_refs[j], dst[j], 0);
+                (*env)->DeleteLocalRef(env, lane_refs[j]);
+            }
+            return -1;
+        }
+        dst[cam] = (jbyte *) (*env)->GetPrimitiveArrayCritical(
+                env, lane_refs[cam], NULL);
+        if (dst[cam] == NULL) {
+            for (int j = 0; j < cam; j++) {
+                (*env)->ReleasePrimitiveArrayCritical(env, lane_refs[j], dst[j], 0);
+                (*env)->DeleteLocalRef(env, lane_refs[j]);
+            }
+            (*env)->DeleteLocalRef(env, lane_refs[cam]);
+            return -1;
+        }
+    }
+
+    const uint8_t *base = banner + banner_offset;
+    for (int y = 0; y < height; y++) {
+        const uint8_t *src = base + (size_t) y * banner_stride;
+        for (int cam = 0; cam < 4; cam++) {
+            memcpy(dst[cam] + (size_t) y * lane_row_bytes,
+                   src + (size_t) cam * lane_row_bytes, lane_row_bytes);
+        }
+    }
+
+    for (int cam = 0; cam < 4; cam++) {
+        (*env)->ReleasePrimitiveArrayCritical(env, lane_refs[cam], dst[cam], 0);
+        (*env)->DeleteLocalRef(env, lane_refs[cam]);
+    }
+    return 0;
+}

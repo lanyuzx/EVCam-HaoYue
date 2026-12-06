@@ -78,6 +78,23 @@ public final class EvsYuvNative {
                                           int step);
 
     /**
+     * 原生拆分 hook SHM 的 5120×800 YUYV 横幅到四路 1280×800 数组。
+     *
+     * @param banner     直接 ByteBuffer（MappedByteBuffer）
+     * @param offset     横幅起始偏移（control + slot）
+     * @param lanes      四个目标 byte[]，每个至少 laneBytes
+     * @param laneBytes  每路字节数（1280×800×2）
+     * @param stride     横幅每行字节数（5120×2）
+     * @param laneRowBytes 每路每行字节数（1280×2）
+     * @param height     高度（800）
+     * @return 0 成功，-1 失败
+     */
+    public static native int splitBannerDirect(ByteBuffer banner, int offset,
+                                               byte[][] lanes, int laneBytes,
+                                               int stride, int laneRowBytes,
+                                               int height);
+
+    /**
      * 把 ARGB 贴图按 alpha 混合到 NV12/I420 的 Y 平面（左下角/左上角时间水印用）。
      * U/V 平面不动（黑白文字为中性色，不影响色度）。
      *
