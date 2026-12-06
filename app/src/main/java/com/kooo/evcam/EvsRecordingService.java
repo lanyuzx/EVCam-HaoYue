@@ -30,8 +30,15 @@ public class EvsRecordingService extends Service {
     private static final String CHANNEL_ID = "evs_recording_channel";
     private static final int NOTIFICATION_ID = 0x3603;
     private static final String ACTION_STOP = "com.kooo.evcam.action.STOP_EVS_RECORDING";
+    /** 只停止录像，保留服务/EVS daemon/预览。 */
+    private static final String ACTION_STOP_RECORDING = "com.kooo.evcam.action.STOP_EVS_RECORDING_ONLY";
+    /** 服务已存活时，只重新开始录像。 */
+    private static final String ACTION_START_RECORDING = "com.kooo.evcam.action.START_EVS_RECORDING";
+    /** 只为预览启动服务，不自动录像。 */
+    private static final String ACTION_PREVIEW_ONLY = "com.kooo.evcam.action.PREVIEW_ONLY";
 
     private static final String NOTIF_OK = "四路录制中，存储满后自动覆盖";
+    private static final String NOTIF_PREVIEW = "EVS 预览中（未录像）";
     private static final String NOTIF_STALL = "EVS 断流，正在重启采集…";
     private static final String NOTIF_RESTART = "EVS 采集进程已退出，正在重启…";
     private static final String NOTIF_AVM = "360 占用摄像头，EVS 录制已暂停";
@@ -39,8 +46,10 @@ public class EvsRecordingService extends Service {
     private static final String NOTIF_RESUME = "360 已退出，正在恢复 EVS 录制…";
     private static final String NOTIF_FORCE = "EVS 已强制启动，原生 360 暂停（重启车机恢复）";
 
-    /** 供 Activity 判断 EVS 是否正在录制。 */
+    /** 服务是否存活（预览也算）。 */
     private static volatile boolean sRunning = false;
+    /** 是否真的在录像（区别于仅预览）。 */
+    private static volatile boolean sRecording = false;
     private static volatile boolean sAvmPaused = false;
     private static volatile int sHookPreviewMask = 0xF;
     /** 用户在设置页选的 360 预览机位。 */
@@ -77,6 +86,11 @@ public class EvsRecordingService extends Service {
 
     public static boolean isRunning() {
         return sRunning;
+    }
+
+    /** 是否正在录像。仅预览时为 false。 */
+    public static boolean isRecording() {
+        return sRecording;
     }
 
     /** 当前活动帧源：360 期间是 hook 客户端，否则是 daemon 客户端。 */
@@ -195,6 +209,8 @@ public class EvsRecordingService extends Service {
     private EvsUsbRelay usbRelay;
 
     private volatile boolean running = false;
+    /** 用户是否希望录像；false 时保留服务/预览但不挂录像。 */
+    private volatile boolean recordingEnabled = true;
     private volatile boolean destroyed = false;
     private volatile boolean initialStartDone = false;
     private volatile long serviceStartedAt = 0;
@@ -230,6 +246,7 @@ public class EvsRecordingService extends Service {
             return;
         }
         Intent intent = new Intent(context, EvsRecordingService.class);
+        intent.setAction(ACTION_START_RECORDING);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.startForegroundService(intent);
         } else {
@@ -237,7 +254,50 @@ public class EvsRecordingService extends Service {
         }
     }
 
+    /**
+     * 只为预览启动服务：服务没起时才起，已起则保持当前录像状态。
+     * 主界面预览、补盲悬浮窗走这里，避免“只是打开预览”把用户手动停掉的录像又拉起来。
+     */
+    public static void startPreview(Context context) {
+        if (!LicenseManager.isActivated(context) && !TrialManager.isActive(context)) {
+            return;
+        }
+        if (isRunning()) return;
+        Intent intent = new Intent(context, EvsRecordingService.class);
+        intent.setAction(ACTION_PREVIEW_ONLY);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent);
+            } else {
+                context.startService(intent);
+            }
+        } catch (Throwable t) {
+            AppLog.w(TAG, "startPreview intent failed: " + t.getMessage());
+        }
+    }
+
+    /**
+     * 只停止录像，保留服务、EVS daemon 和预览。
+     * 这样用户点“停止录像”后画面还在，不会出现“EVS 相机未连接”。
+     */
+    public static void stopRecording(Context context) {
+        if (!isRunning()) return;
+        Intent intent = new Intent(context, EvsRecordingService.class);
+        intent.setAction(ACTION_STOP_RECORDING);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent);
+            } else {
+                context.startService(intent);
+            }
+        } catch (Throwable t) {
+            AppLog.w(TAG, "stopRecording intent failed: " + t.getMessage());
+        }
+    }
+
+    /** 彻底停止服务（退出应用/通知栏停止）。 */
     public static void stop(Context context) {
+        sRecording = false;
         try {
             context.stopService(new Intent(context, EvsRecordingService.class));
         } catch (Throwable ignored) {
@@ -273,11 +333,34 @@ public class EvsRecordingService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        boolean previewOnly = intent != null
+                && ACTION_PREVIEW_ONLY.equals(intent.getAction());
+        if (previewOnly) {
+            recordingEnabled = false;
+            if (running) {
+                updateNotification(NOTIF_PREVIEW);
+                return START_STICKY;
+            }
+        }
+        if (intent != null && ACTION_STOP_RECORDING.equals(intent.getAction())) {
+            recordingEnabled = false;
+            stopRecordingOnly("user-stop");
+            updateNotification(NOTIF_PREVIEW);
+            return START_STICKY;
+        }
+        if (intent != null && ACTION_START_RECORDING.equals(intent.getAction())) {
+            recordingEnabled = true;
+            if (running) {
+                rearmRecording("user-start");
+                return START_STICKY;
+            }
+        }
         if (running) {
             return START_STICKY;
         }
         running = true;
         sRunning = true;
+        recordingEnabled = !previewOnly;
         serviceStartedAt = SystemClock.uptimeMillis();
         lastRestartAt = serviceStartedAt;
         acquireWakeLock();
@@ -286,6 +369,39 @@ public class EvsRecordingService extends Service {
         startWatchdog();
         startAvmWatch();
         return START_STICKY;
+    }
+
+    /** 只停录像，保留 daemon/client/预览。 */
+    private void stopRecordingOnly(String reason) {
+        sRecording = false;
+        EvsRecordingManager m = manager;
+        if (m != null) {
+            try {
+                m.stop();
+            } catch (Throwable t) {
+                AppLog.w(TAG, "stop recording only failed: " + t.getMessage());
+            }
+        }
+        AppLog.i(TAG, "recording stopped only (" + reason + "), preview kept");
+    }
+
+    /** 服务还活着时，只重新挂录像。 */
+    private void rearmRecording(String reason) {
+        EvsRecordingManager m = manager;
+        EvsRawClient c = (hookRecording && hookClient != null) ? hookClient : client;
+        if (m == null || c == null) {
+            AppLog.w(TAG, "re-arm skipped, manager/client null (" + reason + ")");
+            return;
+        }
+        try {
+            m.start(c, reason);
+            sRecording = true;
+            updateNotification(NOTIF_OK);
+            AppLog.i(TAG, "recording re-armed (" + reason + ")");
+        } catch (Throwable t) {
+            sRecording = false;
+            AppLog.e(TAG, "re-arm failed (" + reason + ")", t);
+        }
     }
 
     private void startRecording() {
@@ -352,6 +468,13 @@ public class EvsRecordingService extends Service {
                 }
             }
 
+            // 上次进程被杀留下的 .tmp 无法再封片，启动时移到 Recovered/。
+            try {
+                EvsVideoRecorder.cleanupOrphanedTemps(this, 30_000L);
+            } catch (Throwable t) {
+                AppLog.w(TAG, "cleanup orphan temp failed: " + t.getMessage());
+            }
+
             EvsRawClient newClient = new EvsRawClient(new EvsRawClient.Listener() {
                 @Override public void onFrame(int cameraId, Bitmap bitmap) {
                     // 预览帧通过 setPreviewListener 动态分发。
@@ -362,8 +485,9 @@ public class EvsRecordingService extends Service {
                     if (connected) {
                         lastHealthy = true;
                         if (!avmPaused) {
-                            updateNotification(EvsCaptureStarter.wasForceUsed()
-                                    ? NOTIF_FORCE : NOTIF_OK);
+                            updateNotification(!recordingEnabled ? NOTIF_PREVIEW
+                                    : (EvsCaptureStarter.wasForceUsed()
+                                    ? NOTIF_FORCE : NOTIF_OK));
                         }
                     } else if (avmPaused) {
                         updateNotification(NOTIF_AVM);
@@ -384,18 +508,22 @@ public class EvsRecordingService extends Service {
                 manager = newManager;
                 // 360 活跃时先只建客户端（预览/重连），不挂录制监听；
                 // 360 退出后由 resumeAfterAvm() 调用 manager.start() 真正开录。
-                if (!avmPaused) {
-                    newManager.start(newClient);
+                if (!recordingEnabled) {
+                    // 预览模式：只建客户端/daemon，不挂录像。
+                } else if (!avmPaused) {
+                    newManager.start(newClient, "service-start");
+                    sRecording = true;
                 } else {
                     // 服务启动时 360 已在前台：若旁路链路已经就绪，直接录 hook 帧。
                     startHookRecording();
                 }
                 newClient.start();
             }
-            updateNotification(hookRecording
+            updateNotification(!recordingEnabled ? NOTIF_PREVIEW
+                    : (hookRecording
                     ? NOTIF_HOOK
                     : (avmPaused ? NOTIF_AVM
-                    : (EvsCaptureStarter.wasForceUsed() ? NOTIF_FORCE : NOTIF_OK)));
+                    : (EvsCaptureStarter.wasForceUsed() ? NOTIF_FORCE : NOTIF_OK))));
             AppLog.i(TAG, "EVS recording service started, force="
                     + EvsCaptureStarter.wasForceUsed());
         } catch (Throwable t) {
@@ -515,9 +643,11 @@ public class EvsRecordingService extends Service {
                 AppLog.w(TAG, "manager stop failed: " + t.getMessage());
             }
         }
+        sRecording = false;
         // 例外：旁路链路已就绪时，用原厂渲染帧继续录，而不是暂停。
         startHookRecording();
-        updateNotification(hookRecording ? NOTIF_HOOK : NOTIF_AVM);
+        updateNotification(hookRecording ? NOTIF_HOOK
+                : (recordingEnabled ? NOTIF_AVM : NOTIF_PREVIEW));
     }
 
     private void resumeAfterAvm() {
@@ -605,13 +735,17 @@ public class EvsRecordingService extends Service {
                 EvsRecordingManager m = manager;
                 EvsRawClient c = client;
                 if (!destroyed && m != null && c != null) {
-                    m.start(c);
+                    if (recordingEnabled) {
+                        m.start(c, "avm-resume");
+                        sRecording = true;
+                    }
                     avmPaused = false;
                     sAvmPaused = false;
                 }
                 lastRestartAt = SystemClock.uptimeMillis();
-                updateNotification(m != null && m.isRunning() ? NOTIF_OK : NOTIF_RESUME);
-                if (!destroyed && !avmPaused) maybeStartHookShareAsync();
+                updateNotification(!recordingEnabled ? NOTIF_PREVIEW
+                        : (m != null && m.isRunning() ? NOTIF_OK : NOTIF_RESUME));
+                if (!destroyed && !avmPaused && recordingEnabled) maybeStartHookShareAsync();
             } catch (Throwable t) {
                 AppLog.e(TAG, "resumeAfterAvm failed", t);
                 avmPaused = true;
@@ -669,6 +803,7 @@ public class EvsRecordingService extends Service {
 
     /** 360 期间把录制管理器挂到 @evcam_evs_hook。 */
     private synchronized void startHookRecording() {
+        if (!recordingEnabled) return;
         if (!hookShareEnabled || hookShareFailed || hookRecording) return;
         EvsHookShareController hs = hookShare;
         EvsRecordingManager m = manager;
@@ -690,9 +825,10 @@ public class EvsRecordingService extends Service {
         hc.setPreviewListener(sPreviewDispatcher);
         hc.start();
         hookClient = hc;
-        m.start(hc);
+        m.start(hc, "hook");
         hookRecording = true;
         hookRecordingRetry = 0;
+        sRecording = true;
         updateNotification(NOTIF_HOOK);
         AppLog.i(TAG, "hook recording armed");
     }
@@ -700,6 +836,7 @@ public class EvsRecordingService extends Service {
     private synchronized void stopHookRecording() {
         if (!hookRecording && hookClient == null) return;
         hookRecording = false;
+        sRecording = false;
         EvsRecordingManager m = manager;
         if (m != null) m.stop();
         EvsRawClient hc = hookClient;
@@ -783,18 +920,20 @@ public class EvsRecordingService extends Service {
             }
 
             // hook 启动可能因为本地 ADB 暂时不可用而失败；静默期内定时重试。
-            if (!avmPaused && !avmResuming) retryHookShareIfNeeded();
+            if (recordingEnabled && !avmPaused && !avmResuming) retryHookShareIfNeeded();
 
             // 首轮 ensure() 可能还在执行（本地 ADB 最坏 20 多秒），先别抢着重启。
             if (!initialStartDone || avmPaused || avmResuming) return;
 
             // 兜底：360 恢复失败、daemon 重启成功等路径都可能让 manager 一直停着，
             // 表现为“daemon 在、socket 也连着，就是不录制”。这里重新挂上录制。
+            // 用户主动“只停录像”时 recordingEnabled=false，不能在这里偷偷恢复。
             EvsRecordingManager m0 = manager;
             EvsRawClient c0 = client;
-            if (m0 != null && c0 != null && !m0.isRunning()) {
+            if (recordingEnabled && m0 != null && c0 != null && !m0.isRunning()) {
                 AppLog.w(TAG, "recording manager stopped, re-arm");
-                m0.start(c0);
+                m0.start(c0, "watchdog-rearm");
+                sRecording = true;
             }
 
             EvsRawClient c = client;
@@ -811,7 +950,8 @@ public class EvsRecordingService extends Service {
                 staleChecks = 0;
                 if (!lastHealthy) {
                     lastHealthy = true;
-                    updateNotification(NOTIF_OK);
+                    updateNotification(!recordingEnabled ? NOTIF_PREVIEW
+                            : (EvsCaptureStarter.wasForceUsed() ? NOTIF_FORCE : NOTIF_OK));
                 }
                 return;
             }
@@ -938,6 +1078,8 @@ public class EvsRecordingService extends Service {
         destroyed = true;
         running = false;
         sRunning = false;
+        sRecording = false;
+        recordingEnabled = false;
         avmPaused = false;
         sAvmPaused = false;
         avmResuming = false;

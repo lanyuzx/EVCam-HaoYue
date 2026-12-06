@@ -42,6 +42,7 @@ public class EvsRecordingManager {
     private volatile long lastInitAttemptAt = 0;
     private long segmentStartAt = 0;
     private String currentTimestamp;
+    private String startReason = "initial";
 
     private final Runnable rotateRunnable = this::rotateSegment;
 
@@ -56,15 +57,20 @@ public class EvsRecordingManager {
     }
 
     public synchronized void start(EvsRawClient rawClient) {
+        start(rawClient, "unspecified");
+    }
+
+    public synchronized void start(EvsRawClient rawClient, String reason) {
         if (running) return;
         client = rawClient;
         running = true;
+        startReason = reason;
         recordersStarted = false;
         startingRecorders = false;
         if (client != null) {
             client.setRawListener(this::onRawFrame);
         }
-        AppLog.i(TAG, "EVS recording armed, waiting for frames");
+        AppLog.i(TAG, "EVS recording armed, reason=" + reason + ", waiting for frames");
     }
 
     public synchronized void stop() {
@@ -103,6 +109,10 @@ public class EvsRecordingManager {
     private synchronized void startRecorders() {
         try {
             if (!running) return;
+            // 防御：任何残留 recorder 先停掉并封片，避免新段开始后旧 .tmp 变成孤儿。
+            stopRecorders();
+            long previousSegmentMs = segmentStartAt > 0
+                    ? System.currentTimeMillis() - segmentStartAt : 0;
             currentTimestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
                     .format(new Date());
             for (int cam = 0; cam < 4; cam++) {
@@ -125,7 +135,9 @@ public class EvsRecordingManager {
             handler.removeCallbacks(rotateRunnable);
             handler.postDelayed(rotateRunnable, duration);
             AppLog.i(TAG, "EVS recorders started, segment=" + currentTimestamp
-                    + " durationMs=" + duration);
+                    + " reason=" + startReason
+                    + " durationMs=" + duration
+                    + " previousSegmentMs=" + previousSegmentMs);
         } catch (Throwable t) {
             AppLog.e(TAG, "startRecorders failed", t);
             stopRecorders();
@@ -143,7 +155,11 @@ public class EvsRecordingManager {
                 recorder.rotate(currentTimestamp);
             }
         }
-        AppLog.i(TAG, "EVS segment rotate -> " + currentTimestamp);
+        long elapsedMs = segmentStartAt > 0
+                ? System.currentTimeMillis() - segmentStartAt : -1;
+        AppLog.i(TAG, "EVS segment rotate -> " + currentTimestamp
+                + " elapsedMs=" + elapsedMs
+                + " configuredMs=" + appConfig.getSegmentDurationMs());
 
         // 复用同一个存储清理实例，按整段删除；显式保护当前正在写的段。
         try {

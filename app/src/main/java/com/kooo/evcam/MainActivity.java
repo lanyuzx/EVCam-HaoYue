@@ -162,10 +162,10 @@ public class MainActivity extends AppCompatActivity {
                 updateEvsStatus();
                 // 同步录制按钮状态（通知栏停止录制时也能反映到界面）
                 if (isEvsMode()) {
-                    boolean running = EvsRecordingService.isRunning();
-                    if (isRecording != running) {
-                        isRecording = running;
-                        if (running) startBlinkAnimation();
+                    boolean recording = EvsRecordingService.isRecording();
+                    if (isRecording != recording) {
+                        isRecording = recording;
+                        if (recording) startBlinkAnimation();
                         else stopBlinkAnimation();
                     }
                 }
@@ -1186,9 +1186,23 @@ public class MainActivity extends AppCompatActivity {
         // 方案 C：不再新建第二路 EVS 客户端，直接订阅录制 Service 的唯一客户端。
         EvsRecordingService.addPreviewListener(evsPreviewListener);
         evsPreviewSubscribed = true;
-        EvsRecordingService.start(this);
-        isRecording = true;
-        startBlinkAnimation();
+        if (!EvsRecordingService.isRunning()) {
+            if (isManuallyStoppedRecording) {
+                // 用户手动停过录像：只起预览，不自动恢复录像。
+                EvsRecordingService.startPreview(this);
+                isRecording = false;
+                stopBlinkAnimation();
+            } else {
+                EvsRecordingService.start(this);
+                isRecording = true;
+                startBlinkAnimation();
+            }
+        } else {
+            // 服务已在跑：只重新订阅预览，保持当前录像/仅预览状态。
+            isRecording = EvsRecordingService.isRecording();
+            if (isRecording) startBlinkAnimation();
+            else stopBlinkAnimation();
+        }
         ensureEvsStatusView();
         evsKeepAliveHandler.removeCallbacks(evsKeepAliveRunnable);
         evsKeepAliveHandler.postDelayed(evsKeepAliveRunnable, 1500);
@@ -4475,12 +4489,13 @@ public class MainActivity extends AppCompatActivity {
 
         // EVS 模式：录制按钮直接控制 EvsRecordingService。
         if (isEvsMode()) {
-            if (EvsRecordingService.isRunning()) {
+            if (EvsRecordingService.isRecording()) {
                 isManuallyStoppedRecording = true;
-                EvsRecordingService.stop(this);
+                // 只停录像，保留服务/daemon/预览，避免停录后画面变“相机未连接”。
+                EvsRecordingService.stopRecording(this);
                 isRecording = false;
                 stopBlinkAnimation();
-                Toast.makeText(this, "EVS 录制已停止", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "EVS 录制已停止（预览保持）", Toast.LENGTH_SHORT).show();
             } else {
                 isManuallyStoppedRecording = false;
                 EvsRecordingService.start(this);
@@ -4513,11 +4528,11 @@ public class MainActivity extends AppCompatActivity {
     private void startRecording() {
         // EVS 模式：录制由 EvsRecordingService 负责，绝不走 Camera2。
         if (isEvsMode()) {
-            boolean wasRunning = EvsRecordingService.isRunning();
+            boolean wasRecording = EvsRecordingService.isRecording();
             EvsRecordingService.start(this);
             isRecording = true;
             startBlinkAnimation();
-            if (!wasRunning) {
+            if (!wasRecording) {
                 Toast.makeText(this, "EVS 录制已启动", Toast.LENGTH_SHORT).show();
             }
             return;
@@ -4580,14 +4595,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void stopRecording() {
-        // EVS 模式：只停 EVS 服务，不碰 Camera2。
+        // EVS 模式：只停录像，保留服务和预览。
         if (isEvsMode()) {
-            EvsRecordingService.stop(this);
+            EvsRecordingService.stopRecording(this);
             isRecording = false;
             stopBlinkAnimation();
             stopRecordingTimer();
-            Toast.makeText(this, "EVS 录制已停止", Toast.LENGTH_SHORT).show();
-            AppLog.d(TAG, "EVS recording stopped by user");
+            Toast.makeText(this, "EVS 录制已停止（预览保持）", Toast.LENGTH_SHORT).show();
+            AppLog.d(TAG, "EVS recording stopped by user, preview kept");
             return;
         }
         if (cameraManager != null) {
@@ -4607,9 +4622,9 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, "录制已停止", Toast.LENGTH_SHORT).show();
             AppLog.d(TAG, "Recording stopped, foreground service stopped");
         } else {
-            EvsRecordingService.stop(this);
-            Toast.makeText(this, "EVS 录制已停止", Toast.LENGTH_SHORT).show();
-            AppLog.d(TAG, "EVS recording service stopped");
+            EvsRecordingService.stopRecording(this);
+            Toast.makeText(this, "EVS 录制已停止（预览保持）", Toast.LENGTH_SHORT).show();
+            AppLog.d(TAG, "EVS recording stopped, preview kept");
         }
     }
 
@@ -4624,6 +4639,8 @@ public class MainActivity extends AppCompatActivity {
         if (isRecording) {
             stopRecording();
         }
+        // 退出应用是彻底停止：连预览服务/EVS daemon 一起释放。
+        EvsRecordingService.stop(this);
 
         // 停止前台服务（确保清理）
         CameraForegroundService.stop(this);
@@ -5572,6 +5589,11 @@ public class MainActivity extends AppCompatActivity {
         super.onPause();
         // 预览连接随 Activity 暂停；录制由 EvsRecordingService 独立保持。
         stopEvsRawPreview();
+        // 仅预览的服务在界面退到后台后没有存在意义，顺手释放 EVS camera，
+        // 避免它继续占着 avm 摄像头影响原厂 360/倒车。
+        if (!EvsRecordingService.isRecording()) {
+            EvsRecordingService.stop(this);
+        }
         stopSystemMonitor();
         isInBackground = true;
         BlindSpotService.notifySelfBackground();

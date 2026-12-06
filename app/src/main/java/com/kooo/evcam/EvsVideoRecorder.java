@@ -229,8 +229,25 @@ public class EvsVideoRecorder {
         // HandlerThread 永远不会 quit（每停一次泄漏一个常驻线程）。
         final HandlerThread t = thread;
         if (h != null) {
-            h.post(this::closeSegment);
+            // 同步等待 closeSegment 完成：调用方紧接着可能开新段，
+            // 旧 .tmp 必须在这里先封片，否则会留下孤儿文件。
+            final java.util.concurrent.CountDownLatch done =
+                    new java.util.concurrent.CountDownLatch(1);
+            h.post(() -> {
+                try {
+                    closeSegment();
+                } finally {
+                    done.countDown();
+                }
+            });
             if (t != null) h.post(t::quitSafely);
+            try {
+                if (!done.await(1500, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    AppLog.w(TAG, position + " stop finalize timeout");
+                }
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
         }
         handler = null;
         thread = null;
@@ -770,10 +787,58 @@ public class EvsVideoRecorder {
             long now = System.currentTimeMillis();
             for (File f : files) {
                 if (now - f.lastModified() > 10 * 60_000L) {
-                    if (f.delete()) AppLog.w(TAG, "delete stale temp " + f.getName());
+                    moveToRecovered(f);
                 }
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 服务启动时清理上一次进程遗留的 .tmp。
+     * 进程被杀后 muxer 无法再 stop()，这些文件已经无法正常封片，
+     * 统一移到 Recovered/，避免污染回看列表和长期占用空间。
+     */
+    public static void cleanupOrphanedTemps(Context context, long olderThanMs) {
+        try {
+            File dir = new AppConfig(context).isUsingExternalSdCard()
+                    ? EvsUsbRelay.getPendingDirectory(context)
+                    : StorageHelper.getFinalVideoDir(context);
+            if (dir == null) return;
+            File[] files = dir.listFiles((d, name) -> name.endsWith(".mp4.tmp"));
+            if (files == null) return;
+            long now = System.currentTimeMillis();
+            for (File f : files) {
+                if (now - f.lastModified() > olderThanMs) {
+                    moveToRecovered(f);
+                }
+            }
+        } catch (Throwable t) {
+            AppLog.w(TAG, "cleanup orphan temp failed: " + t.getMessage());
+        }
+    }
+
+    /** 把无法封片的 .tmp 移到 Recovered/，保留现场但不影响回看。 */
+    private static void moveToRecovered(File file) {
+        try {
+            if (file.length() < MIN_VALID_FILE_SIZE) {
+                if (file.delete()) AppLog.w(TAG, "drop tiny temp " + file.getName());
+                return;
+            }
+            File dir = new File(file.getParentFile(), "Recovered");
+            if (!dir.isDirectory() && !dir.mkdirs()) {
+                AppLog.w(TAG, "recovered dir create failed: " + dir);
+                return;
+            }
+            File dest = new File(dir, file.getName());
+            if (dest.exists()) {
+                dest = new File(dir, file.getName() + "." + System.currentTimeMillis());
+            }
+            if (file.renameTo(dest)) {
+                AppLog.w(TAG, "moved orphan temp to " + dest.getAbsolutePath());
+            }
+        } catch (Throwable t) {
+            AppLog.w(TAG, "move orphan temp failed: " + t.getMessage());
         }
     }
 

@@ -292,7 +292,8 @@ public class BlindSpotService extends Service {
         EvsRecordingService.addPreviewListener(evsPreviewListener);
         // 只在补盲窗口真正显示时临时把对应机位加入预览 mask，
         // 避免覆盖用户在设置页选的 360 预览机位。
-        EvsRecordingService.start(this);
+        // 补盲只需要预览，不能把用户手动停掉的录像重新拉起来。
+        EvsRecordingService.startPreview(this);
     }
 
     /** 当前应该显示哪个机位；没有窗口时返回 null，不浪费 Bitmap 引用。 */

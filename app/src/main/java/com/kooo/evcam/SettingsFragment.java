@@ -2084,7 +2084,7 @@ public class SettingsFragment extends Fragment {
     }
 
     private boolean launchUpdateInstaller(java.io.File apkFile) {
-        if (EvsRecordingService.isRunning()) {
+        if (EvsRecordingService.isRecording()) {
             Toast.makeText(requireContext(), "请先停止录像再安装", Toast.LENGTH_LONG).show();
             return false;
         }
