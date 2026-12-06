@@ -68,7 +68,7 @@ public class EvsRawClient {
     /**
      * 预览限频：hook/daemon 录制优先，预览降到 5fps，降低四路转换和 UI 负载。
      */
-    private static final long PREVIEW_INTERVAL_MS = 200;
+    private static final long PREVIEW_INTERVAL_MS = 90;
     private static final long RETRY_DELAY_MS = 2000;
 
     private final Listener listener;
@@ -507,8 +507,8 @@ public class EvsRawClient {
 
     private Bitmap yuyvToBitmap(int cam, int width, int height, int stride,
                                 byte[] data, int dataSize) {
-        // 预览格子不大，按 1/4 边长采样（1/16 像素数）：先降 CPU，再交给 RGB_565 显示。
-        final int step = 4;
+        // 预览按 1/2 边长采样（640×400），恢复主分支的清晰度；不再用 1/4 采样。
+        final int step = 2;
         int outW = Math.max(1, width / step);
         int outH = Math.max(1, height / step);
         int size = outW * outH;
