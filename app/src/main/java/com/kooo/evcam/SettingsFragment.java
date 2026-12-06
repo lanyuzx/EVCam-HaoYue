@@ -61,6 +61,7 @@ public class SettingsFragment extends Fragment {
     
     // 预览画面矫正相关
     private SwitchMaterial previewCorrectionSwitch;
+    private SwitchMaterial previewCropSwitch;
     private LinearLayout previewCorrectionButtonsLayout;
     private Button openPreviewCorrectionFloatingButton;
     private Button resetPreviewCorrectionButton;
@@ -92,6 +93,7 @@ public class SettingsFragment extends Fragment {
 
     // EVS 画质配置相关
     private Spinner evsQualitySpinner;
+    private SwitchMaterial evsGpuSwitch;
     private SwitchMaterial hookShareSwitch;
     private CheckBox cbPreviewFront;
     private CheckBox cbPreviewBack;
@@ -357,6 +359,24 @@ public class SettingsFragment extends Fragment {
                 Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show();
             }
         });
+        previewCropSwitch = view.findViewById(R.id.switch_preview_crop);
+        if (previewCropSwitch != null && getContext() != null && appConfig != null) {
+            previewCropSwitch.setChecked(appConfig.isPreviewCropEnabled());
+            previewCropSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                appConfig.setPreviewCropEnabled(isChecked);
+                MainActivity main = MainActivity.getInstance();
+                if (main != null) {
+                    main.refreshPreviewCorrection();
+                    main.refreshEvsPreviewLayout();
+                }
+                if (getContext() != null) {
+                    Toast.makeText(getContext(),
+                            isChecked ? "预览轻度裁切已开启" : "预览恢复原始广角",
+                            Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
         openPreviewCorrectionFloatingButton.setOnClickListener(v -> {
             if (getContext() == null) return;
             if (!WakeUpHelper.hasOverlayPermission(requireContext())) {
@@ -1053,6 +1073,20 @@ public class SettingsFragment extends Fragment {
         evsQualitySpinner.post(() -> {
             isInitializingEvsQuality = false;
         });
+
+        evsGpuSwitch = view.findViewById(R.id.switch_evs_gpu);
+        if (evsGpuSwitch != null && getContext() != null && appConfig != null) {
+            evsGpuSwitch.setChecked(appConfig.isGpuEncoderEnabled());
+            evsGpuSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                appConfig.setGpuEncoderEnabled(isChecked);
+                if (getContext() != null) {
+                    Toast.makeText(getContext(),
+                            isChecked ? "四路 GPU 编码已开启，重启录制后生效"
+                                    : "四路 GPU 编码已关闭，重启录制后生效",
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        }
     }
 
     /**
@@ -1565,7 +1599,9 @@ public class SettingsFragment extends Fragment {
             // 构建最终显示文字
             final String finalText;
             if (isFallback) {
-                finalText = "⚠ U盘不可用，临时使用内部存储\n" + displayPath + "\n可用: " + availableStr + " / 共: " + totalStr;
+                finalText = "⚠ " + StorageHelper.describeExternalStorageStatus(context)
+                        + "\n临时使用: " + displayPath
+                        + "\n可用: " + availableStr + " / 共: " + totalStr;
             } else {
                 finalText = displayPath + "\n可用: " + availableStr + " / 共: " + totalStr;
             }

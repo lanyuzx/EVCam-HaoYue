@@ -1,9 +1,12 @@
 package com.kooo.evcam;
 
 import android.content.Context;
+import android.hardware.usb.UsbManager;
 import android.os.Build;
 import android.os.Environment;
 import android.os.StatFs;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -92,6 +95,47 @@ public class StorageHelper {
         return result;
     }
     
+    /**
+     * 返回 U 盘状态的可读描述，用于区分“没插/插了没挂载/已挂载”。
+     * Android vold 对不支持的分区类型（例如 0x83）不会创建 public volume。
+     */
+    public static String describeExternalStorageStatus(Context context) {
+        if (context == null) return "存储状态未知";
+        if (hasExternalSdCard(context)) return "U盘已挂载";
+
+        boolean hasUsbDevice = false;
+        try {
+            UsbManager um = (UsbManager) context.getSystemService(Context.USB_SERVICE);
+            hasUsbDevice = um != null && um.getDeviceList() != null
+                    && !um.getDeviceList().isEmpty();
+        } catch (Throwable ignored) {
+        }
+
+        boolean hasRemovableVolume = false;
+        String volumeState = "";
+        try {
+            StorageManager sm = (StorageManager) context.getSystemService(Context.STORAGE_SERVICE);
+            if (sm != null) {
+                for (StorageVolume v : sm.getStorageVolumes()) {
+                    if (v != null && v.isRemovable()) {
+                        hasRemovableVolume = true;
+                        volumeState = v.getState();
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        if (hasRemovableVolume && !Environment.MEDIA_MOUNTED.equals(volumeState)) {
+            return "U盘已插入，但系统未挂载（分区类型或文件系统不支持）";
+        }
+        if (hasUsbDevice) {
+            return "检测到USB设备，但没有可用的录像U盘";
+        }
+        return "未检测到U盘";
+    }
+
     /**
      * 检测是否发生了U盘回退
      * 即：用户选择了U盘存储，但U盘不可用，实际使用内部存储

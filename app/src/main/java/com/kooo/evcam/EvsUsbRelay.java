@@ -78,7 +78,8 @@ public final class EvsUsbRelay {
                 if (config.isUsingExternalSdCard()) {
                     File target = getMountedVideoDirectory();
                     if (target == null) {
-                        issue = "U盘不可用，录像暂存车机";
+                        issue = StorageHelper.describeExternalStorageStatus(context)
+                                + "，录像暂存车机";
                     } else {
                         Set<String> pendingGroups = new HashSet<>();
                         for (File file : files) pendingGroups.add(segmentKey(file));
@@ -86,7 +87,8 @@ public final class EvsUsbRelay {
                                 && config.isUsingExternalSdCard() && isMounted(target);
                         for (File file : files) {
                             if (!ready.getAsBoolean()) {
-                                issue = "U盘不可用，录像暂存车机";
+                                issue = StorageHelper.describeExternalStorageStatus(context)
+                                        + "，录像暂存车机";
                                 break;
                             }
                             try {

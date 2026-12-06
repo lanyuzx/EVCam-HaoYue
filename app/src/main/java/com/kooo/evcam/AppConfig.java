@@ -203,6 +203,8 @@ public class AppConfig {
     // 预览画面矫正配置
     private static final String KEY_PREVIEW_CORRECTION_ENABLED = "preview_correction_enabled";
     private static final String KEY_PREVIEW_CORRECTION_PREFIX = "preview_correction_";
+    /** 预览轻度裁切：减少广角边缘畸变，不影响录像。 */
+    private static final String KEY_PREVIEW_CROP_ENABLED = "preview_crop_enabled";
 
     // 鱼眼矫正配置
     private static final String KEY_FISHEYE_CORRECTION_ENABLED = "fisheye_correction_enabled";
@@ -2168,6 +2170,20 @@ public class AppConfig {
      */
     public boolean isPreviewCorrectionEnabled() {
         return prefs.getBoolean(KEY_PREVIEW_CORRECTION_ENABLED, false);
+    }
+
+    /** 预览轻度裁切默认开启，减少广角边缘畸变；录像不受影响。 */
+    public boolean isPreviewCropEnabled() {
+        return prefs.getBoolean(KEY_PREVIEW_CROP_ENABLED, true);
+    }
+
+    public void setPreviewCropEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_PREVIEW_CROP_ENABLED, enabled).apply();
+    }
+
+    /** 预览裁切倍率；只作用于预览，不修改录像帧。 */
+    public float getPreviewCropScale() {
+        return isPreviewCropEnabled() ? 1.10f : 1.0f;
     }
 
     private String getPreviewCorrectionKey(String cameraPos, String suffix) {

@@ -29,13 +29,23 @@ public final class PreviewCorrection {
     public static void postApply(Matrix matrix, AppConfig appConfig, String cameraPos,
                                  int viewWidth, int viewHeight) {
         if (matrix == null || appConfig == null || cameraPos == null) return;
-        if (!appConfig.isPreviewCorrectionEnabled()) return;
+        boolean enabled = appConfig.isPreviewCorrectionEnabled();
+        float crop = appConfig.getPreviewCropScale();
+        if (!enabled && Math.abs(crop - 1f) < 0.0001f) return;
         if (viewWidth <= 0 || viewHeight <= 0) return;
 
-        float scaleX = clamp(appConfig.getPreviewCorrectionScaleX(cameraPos), MIN_SCALE, MAX_SCALE);
-        float scaleY = clamp(appConfig.getPreviewCorrectionScaleY(cameraPos), MIN_SCALE, MAX_SCALE);
-        float translateX = clamp(appConfig.getPreviewCorrectionTranslateX(cameraPos), MIN_TRANSLATE, MAX_TRANSLATE);
-        float translateY = clamp(appConfig.getPreviewCorrectionTranslateY(cameraPos), MIN_TRANSLATE, MAX_TRANSLATE);
+        float scaleX = (enabled
+                ? clamp(appConfig.getPreviewCorrectionScaleX(cameraPos), MIN_SCALE, MAX_SCALE)
+                : 1f) * crop;
+        float scaleY = (enabled
+                ? clamp(appConfig.getPreviewCorrectionScaleY(cameraPos), MIN_SCALE, MAX_SCALE)
+                : 1f) * crop;
+        float translateX = enabled
+                ? clamp(appConfig.getPreviewCorrectionTranslateX(cameraPos), MIN_TRANSLATE, MAX_TRANSLATE)
+                : 0f;
+        float translateY = enabled
+                ? clamp(appConfig.getPreviewCorrectionTranslateY(cameraPos), MIN_TRANSLATE, MAX_TRANSLATE)
+                : 0f;
 
         float centerX = viewWidth / 2f;
         float centerY = viewHeight / 2f;
@@ -50,21 +60,24 @@ public final class PreviewCorrection {
      */
     public static void applyToView(View view, AppConfig appConfig, String cameraPos) {
         if (view == null || appConfig == null || cameraPos == null) return;
-        if (!appConfig.isPreviewCorrectionEnabled()) {
-            view.setScaleX(1f);
-            view.setScaleY(1f);
-            view.setTranslationX(0f);
-            view.setTranslationY(0f);
-            return;
-        }
+        boolean enabled = appConfig.isPreviewCorrectionEnabled();
+        float crop = appConfig.getPreviewCropScale();
         int width = view.getWidth();
         int height = view.getHeight();
         if (width <= 0 || height <= 0) return;
 
-        float scaleX = clamp(appConfig.getPreviewCorrectionScaleX(cameraPos), MIN_SCALE, MAX_SCALE);
-        float scaleY = clamp(appConfig.getPreviewCorrectionScaleY(cameraPos), MIN_SCALE, MAX_SCALE);
-        float translateX = clamp(appConfig.getPreviewCorrectionTranslateX(cameraPos), MIN_TRANSLATE, MAX_TRANSLATE);
-        float translateY = clamp(appConfig.getPreviewCorrectionTranslateY(cameraPos), MIN_TRANSLATE, MAX_TRANSLATE);
+        float scaleX = (enabled
+                ? clamp(appConfig.getPreviewCorrectionScaleX(cameraPos), MIN_SCALE, MAX_SCALE)
+                : 1f) * crop;
+        float scaleY = (enabled
+                ? clamp(appConfig.getPreviewCorrectionScaleY(cameraPos), MIN_SCALE, MAX_SCALE)
+                : 1f) * crop;
+        float translateX = enabled
+                ? clamp(appConfig.getPreviewCorrectionTranslateX(cameraPos), MIN_TRANSLATE, MAX_TRANSLATE)
+                : 0f;
+        float translateY = enabled
+                ? clamp(appConfig.getPreviewCorrectionTranslateY(cameraPos), MIN_TRANSLATE, MAX_TRANSLATE)
+                : 0f;
 
         view.setPivotX(width / 2f);
         view.setPivotY(height / 2f);
