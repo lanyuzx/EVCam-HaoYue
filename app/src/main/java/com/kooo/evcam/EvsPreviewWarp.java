@@ -61,6 +61,14 @@ public final class EvsPreviewWarp {
         if (zoom < 0.1f) zoom = 0.1f;
         if (cx <= 0f || cx >= 1f) cx = 0.5f;
         if (cy <= 0f || cy >= 1f) cy = 0.5f;
+        // 参数为默认值时直接返回原图，保证和主分支的 EVS 预览像素级一致，
+        // 不做无意义的重采样。
+        if (Math.abs(k1) < 0.0001f && Math.abs(k2) < 0.0001f
+                && Math.abs(zoom - 1f) < 0.0001f
+                && Math.abs(cx - 0.5f) < 0.0001f
+                && Math.abs(cy - 0.5f) < 0.0001f) {
+            return src;
+        }
 
         int black = 0xFF000000;
         for (int y = 0; y < h; y++) {
