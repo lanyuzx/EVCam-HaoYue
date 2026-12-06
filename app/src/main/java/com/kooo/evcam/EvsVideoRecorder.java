@@ -6,6 +6,7 @@ import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.media.MediaFormat;
 import android.media.MediaMuxer;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Process;
@@ -104,6 +105,10 @@ public class EvsVideoRecorder {
     /** 固定 PTS：把每个编码帧量化到 1/frameRate 的时间槽，消除输入抖动。 */
     private long lastPtsSlot = -1;
     private long firstPtsSlot = -1;
+    /** 新分段的 PTS 起点（编码器跨段复用时，输出 PTS 需要减去它）。 */
+    private long segmentPtsBaseUs = 0;
+    /** 已请求切换分段，等下一个关键帧再换 muxer。 */
+    private String pendingRotateTimestamp = null;
 
     public EvsVideoRecorder(Context context, String position, int width, int height) {
         this.context = context.getApplicationContext();
@@ -190,15 +195,31 @@ public class EvsVideoRecorder {
         handler.post(() -> openSegment(timestamp));
     }
 
-    /** 切换分段：关闭当前文件并用新的时间戳重新开一段。 */
+    /** 切换分段：编码器已就绪时只换 muxer，等下一个关键帧落盘。 */
     public void rotate(String timestamp) {
         Handler h = handler;
         if (h == null || !running) return;
         h.post(() -> {
             clearQueue();
-            closeSegment();
-            openSegment(timestamp);
+            if (encoder == null || muxer == null) {
+                closeSegment();
+                openSegment(timestamp);
+                return;
+            }
+            pendingRotateTimestamp = timestamp;
+            requestSyncFrame();
+            AppLog.i(TAG, position + " segment rotate pending " + timestamp);
         });
+    }
+
+    private void requestSyncFrame() {
+        try {
+            Bundle b = new Bundle();
+            b.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+            encoder.setParameters(b);
+        } catch (Throwable t) {
+            AppLog.w(TAG, position + " request sync frame failed: " + t.getMessage());
+        }
     }
 
     public void stop() {
@@ -332,6 +353,8 @@ public class EvsVideoRecorder {
             segmentWallBaseMs = System.currentTimeMillis();
             lastPtsSlot = -1;
             firstPtsSlot = -1;
+            segmentPtsBaseUs = 0;
+            pendingRotateTimestamp = null;
 
             AppLog.i(TAG, "segment open " + currentFile.getAbsolutePath()
                     + " codec=" + (hevc ? "HEVC" : "AVC")
@@ -593,7 +616,16 @@ public class EvsVideoRecorder {
                 if ((bufferInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
                     bufferInfo.size = 0;
                 }
+                boolean keyFrame = (bufferInfo.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
+                if (pendingRotateTimestamp != null && keyFrame) {
+                    switchMuxerAtKeyFrame(pendingRotateTimestamp,
+                            bufferInfo.presentationTimeUs);
+                    pendingRotateTimestamp = null;
+                }
                 if (bufferInfo.size > 0 && muxerStarted && trackIndex >= 0) {
+                    long relativePts = bufferInfo.presentationTimeUs - segmentPtsBaseUs;
+                    if (relativePts < 0) relativePts = 0;
+                    bufferInfo.presentationTimeUs = relativePts;
                     out.position(bufferInfo.offset);
                     out.limit(bufferInfo.offset + bufferInfo.size);
                     muxer.writeSampleData(trackIndex, out, bufferInfo);
@@ -603,6 +635,57 @@ public class EvsVideoRecorder {
             if ((bufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                 return;
             }
+        }
+    }
+
+    /** 编码器不重建，在关键帧处关闭旧 muxer、打开新文件。 */
+    private void switchMuxerAtKeyFrame(String timestamp, long keyPtsUs) {
+        File oldFile = currentFile;
+        boolean oldStarted = muxerStarted;
+        try {
+            if (muxer != null) {
+                try {
+                    if (oldStarted) muxer.stop();
+                } finally {
+                    muxer.release();
+                }
+            }
+        } catch (Throwable t) {
+            AppLog.w(TAG, position + " old muxer stop failed: " + t.getMessage());
+        } finally {
+            muxer = null;
+            muxerStarted = false;
+            trackIndex = -1;
+        }
+        if (oldFile != null && oldFile.length() >= MIN_VALID_FILE_SIZE && oldStarted) {
+            File dest = new File(oldFile.getParentFile(),
+                    oldFile.getName().replace(".mp4.tmp", ".mp4"));
+            if (!dest.exists() && oldFile.renameTo(dest)) {
+                AppLog.i(TAG, "segment close " + dest.getAbsolutePath()
+                        + " size=" + dest.length());
+            }
+        } else if (oldFile != null) {
+            oldFile.delete();
+        }
+        currentFile = null;
+        segmentPtsBaseUs = keyPtsUs;
+        try {
+            File dir = new AppConfig(context).isUsingExternalSdCard()
+                    ? EvsUsbRelay.getPendingDirectory(context)
+                    : StorageHelper.getFinalVideoDir(context);
+            File newFile = new File(dir, timestamp + "_" + position + ".mp4.tmp");
+            MediaMuxer newMuxer = new MediaMuxer(newFile.getAbsolutePath(),
+                    MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int newTrack = newMuxer.addTrack(encoder.getOutputFormat());
+            newMuxer.start();
+            muxer = newMuxer;
+            trackIndex = newTrack;
+            muxerStarted = true;
+            currentFile = newFile;
+            AppLog.i(TAG, "segment rotate at keyframe " + newFile.getAbsolutePath());
+        } catch (Throwable t) {
+            AppLog.e(TAG, position + " rotate muxer failed", t);
+            pendingRotateTimestamp = null;
         }
     }
 
