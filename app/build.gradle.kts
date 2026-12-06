@@ -19,7 +19,8 @@ android {
     // 签名配置
     // release：普通 APK（走本地 ADB 授权）
     // platform：平台签名 APK（sharedUserId=android.uid.shell，可直接 su，无需 ADB 授权）
-    // 只有 keystore/platform.jks 存在时才会创建 platform 变体。
+    // system：平台签名 APK（sharedUserId=android.uid.system，直接以 system uid 执行特权命令）
+    // 只有 keystore/platform.jks 存在时才会创建 platform/system 变体。
     val platformKeystore = privateDir.resolve("platform.jks")
     fun hasSigning(flavor: String, file: File) = file.isFile &&
         listOf("storePassword", "keyAlias", "keyPassword").all { !privateConfig.getProperty("$flavor.$it").isNullOrBlank() }
@@ -86,6 +87,10 @@ android {
         }
         if (hasPlatformKey) {
             create("platform") {
+                dimension = "dist"
+                signingConfig = signingConfigs.getByName("platform")
+            }
+            create("system") {
                 dimension = "dist"
                 signingConfig = signingConfigs.getByName("platform")
             }

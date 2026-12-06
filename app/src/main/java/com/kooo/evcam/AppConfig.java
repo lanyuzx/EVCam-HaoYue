@@ -641,9 +641,10 @@ public class AppConfig {
         AppLog.d(TAG, "EVS 四路模式: " + (enabled ? "启用" : "禁用"));
     }
 
-    /** 只有平台签名版具备接管原厂渲染服务的能力。 */
+    /** 平台签名版（shell uid 或 system uid）具备接管原厂渲染服务的能力。 */
     public boolean isHookShareSupported() {
-        return "platform".equals(BuildConfig.FLAVOR);
+        return "platform".equals(BuildConfig.FLAVOR)
+                || "system".equals(BuildConfig.FLAVOR);
     }
 
     /**

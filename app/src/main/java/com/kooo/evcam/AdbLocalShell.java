@@ -79,7 +79,8 @@ public class AdbLocalShell {
      * 普通版失败时保持原样，不影响已有的 5555 连接。
      */
     private static void kickAdbd() {
-        if (android.os.Process.myUid() != 2000) return;
+        int uid = android.os.Process.myUid();
+        if (uid != 2000 && uid != 1000) return;
         long now = android.os.SystemClock.uptimeMillis();
         if (now - sLastAdbdKickAt < 60_000) return;
         sLastAdbdKickAt = now;

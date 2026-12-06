@@ -17,7 +17,10 @@ import java.nio.charset.StandardCharsets;
 public final class EvsHookShareController {
     private static final String TAG = "EvsHookShare";
     private static final String ASSET = "evs_hook/libevs_hook.so";
-    private static final String TMP_SO = "/data/local/tmp/libevs_hook.so";
+    private static String runtimeDir() {
+        return EvsCaptureStarter.getRuntimeDir();
+    }
+
     private static final String SOCKET = EvsRawClient.HOOK_SOCKET_NAME;
     private static final long WATCHDOG_INTERVAL_MS = 5000;
 
@@ -30,6 +33,8 @@ public final class EvsHookShareController {
     /** 是否已经停掉 stock 服务、需要恢复。 */
     private volatile boolean needsRestore;
     private volatile Thread watchdog;
+    /** system uid 下 evsrenderengine 仍需要 root/图形权限，失败后改走本地 ADB。 */
+    private volatile boolean preferAdb;
 
     public EvsHookShareController(Context context) {
         this.context = context.getApplicationContext();
@@ -51,9 +56,9 @@ public final class EvsHookShareController {
                 return;
             }
             try {
-                String socket = EvsCaptureStarter.runRootCommand(context,
+                String socket = runPriv(
                         "grep -c '@" + SOCKET + "' /proc/net/unix 2>/dev/null || true").trim();
-                String init = EvsCaptureStarter.runRootCommand(context,
+                String init = runPriv(
                         "getprop init.svc.evsrenderengine").trim();
                 if ((!socket.isEmpty() && !"0".equals(socket))
                         || "stopped".equals(init)) {
@@ -97,8 +102,17 @@ public final class EvsHookShareController {
                 File so = new File(dir, "libevs_hook.so");
                 EvsCaptureStarter.copyAssetTo(context, ASSET, so);
                 needsRestore = true;
-                String out = EvsCaptureStarter.runRootCommand(context,
+                String out = runPriv(
                         "sh " + writeStartScript(so));
+                if ((!out.contains("HOOK_STARTED") || !isHealthyLocked())
+                        && !preferAdb && EvsCaptureStarter.canRunAsSystem()) {
+                    // system uid 能写 /data/system、能起 daemon，但 evsrenderengine
+                    // 的 EGL 仍需要 root；失败后改用本地 ADB 的 su 0。
+                    AppLog.w(TAG, "system uid hook failed, retry via local adb");
+                    preferAdb = true;
+                    restoreStockLocked();
+                    out = runPriv("sh " + writeStartScript(so));
+                }
                 if (!out.contains("HOOK_STARTED") || !isHealthyLocked()) {
                     AppLog.w(TAG, "hook start failed: " + out.trim());
                     restoreStockLocked();
@@ -130,13 +144,20 @@ public final class EvsHookShareController {
         }
     }
 
+    private String runPriv(String command) {
+        if (preferAdb) {
+            return EvsCaptureStarter.runRootCommandAdb(context, command);
+        }
+        return EvsCaptureStarter.runRootCommand(context, command);
+    }
+
     private boolean isHealthyLocked() {
         try {
-            String engine = EvsCaptureStarter.runRootCommand(context,
+            String engine = runPriv(
                     "pidof evsrenderengine 2>/dev/null || true").trim();
-            String app = EvsCaptureStarter.runRootCommand(context,
+            String app = runPriv(
                     "pidof evsapp 2>/dev/null || true").trim();
-            String socket = EvsCaptureStarter.runRootCommand(context,
+            String socket = runPriv(
                     "grep -c '@" + SOCKET + "' /proc/net/unix 2>/dev/null || true").trim();
             int engineCount = engine.isEmpty() ? 0 : engine.split("\\s+").length;
             int appCount = app.isEmpty() ? 0 : app.split("\\s+").length;
@@ -180,7 +201,7 @@ public final class EvsHookShareController {
 
     private void restoreStockLocked() {
         try {
-            String out = EvsCaptureStarter.runRootCommand(context,
+            String out = runPriv(
                     "sh " + writeStopScript());
             AppLog.i(TAG, "stock restore: " + out.trim());
             needsRestore = false;
@@ -191,24 +212,27 @@ public final class EvsHookShareController {
 
     private File writeStartScript(File localSo) throws Exception {
         File script = new File(context.getCacheDir(), "evs_hook_start.sh");
+        String t = runtimeDir();
         String text =
                 "#!/system/bin/sh\n" +
+                "T=" + t + "\n" +
+                "mkdir -p $T\n" +
                 "stop evsapp 2>/dev/null || true\n" +
                 "stop evsrenderengine 2>/dev/null || true\n" +
                 "sleep 1\n" +
                 "killall evsapp evsrenderengine 2>/dev/null || true\n" +
                 "sleep 1\n" +
-                "cp " + localSo.getAbsolutePath() + " " + TMP_SO + "\n" +
-                "chmod 755 " + TMP_SO + "\n" +
-                "cd /data/local/tmp\n" +
-                "setsid env LD_PRELOAD=" + TMP_SO
+                "cp " + localSo.getAbsolutePath() + " $T/libevs_hook.so\n" +
+                "chmod 755 $T/libevs_hook.so\n" +
+                "cd $T\n" +
+                "setsid env LD_PRELOAD=$T/libevs_hook.so"
                 + " EVCAM_HOOK_SOCKET=" + SOCKET
                 + " EVCAM_HOOK_INTERVAL_MS=100 EVCAM_HOOK_MAX_FRAMES=0"
                 + " /system/bin/evsrenderengine"
-                + " >/data/local/tmp/evs_engine_hook.log 2>&1 </dev/null &\n" +
+                + " >$T/evs_engine_hook.log 2>&1 </dev/null &\n" +
                 "sleep 2\n" +
                 "setsid /system/bin/evsapp"
-                + " >/data/local/tmp/evsapp_hook.log 2>&1 </dev/null &\n" +
+                + " >$T/evsapp_hook.log 2>&1 </dev/null &\n" +
                 "sleep 2\n" +
                 "echo HOOK_STARTED\n";
         writeFile(script, text);

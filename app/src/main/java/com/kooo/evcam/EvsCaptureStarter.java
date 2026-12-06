@@ -45,15 +45,30 @@ public class EvsCaptureStarter {
     private static volatile String sSuError = "";
     private static volatile String sLastStatus = "none";
 
-    /** 平台版/本地 root 是否可直接执行 su；hook 旁路只支持这条路径。 */
+    /** 平台版/本地 root 是否可直接执行特权命令。 */
     public static boolean isDirectRootAvailable() {
-        return canExecuteSu();
+        return canExecuteSu() || canRunAsSystem();
     }
 
-    /** 供实验性 hook 控制器执行 root 脚本；调用前先检查 isDirectRootAvailable()。 */
+    /** 供实验性 hook 控制器执行特权脚本；调用前先检查 isDirectRootAvailable()。 */
     public static String runRootCommand(String command, long timeoutMs) throws Exception {
-        if (!canExecuteSu()) throw new IllegalStateException("direct su unavailable");
-        return runDirectSu(command, timeoutMs);
+        if (canExecuteSu()) return runDirectSu(command, timeoutMs);
+        if (canRunAsSystem()) return runDirectShell(command, timeoutMs);
+        throw new IllegalStateException("no privileged backend");
+    }
+
+    /** system uid 变体：直接以 uid 1000 执行特权命令。 */
+    public static boolean canRunAsSystem() {
+        return android.os.Process.myUid() == 1000;
+    }
+
+    /**
+     * 特权二进制的运行时目录。
+     * shell/ADB 路径用 /data/local/tmp；system uid 进程不能写 /data/local/tmp，
+     * 但 system_app 可以写 /data/system，因此使用独立子目录。
+     */
+    public static String getRuntimeDir() {
+        return canRunAsSystem() ? "/data/system/evcam" : "/data/local/tmp";
     }
 
     /** 把 APK 内 assets 复制到应用可读文件，供 root 脚本再复制到 /data/local/tmp。 */
@@ -99,12 +114,12 @@ public class EvsCaptureStarter {
 
     /** 读取 daemon 日志尾部，供诊断报告使用。 */
     public static String readDaemonLog(Context context) {
-        String direct = readText(new File("/data/local/tmp/evs_camera_daemon.log"));
+        String direct = readText(new File(getRuntimeDir(), "evs_camera_daemon.log"));
         if (direct != null && !direct.trim().isEmpty()) {
             return tail(direct, 6000);
         }
         try {
-            String cmd = "tail -n 60 /data/local/tmp/evs_camera_daemon.log 2>/dev/null";
+            String cmd = "tail -n 60 " + getRuntimeDir() + "/evs_camera_daemon.log 2>/dev/null";
             String out = canExecuteSu()
                     ? runDirectSu(cmd, 8000)
                     : AdbLocalShell.runRoot(context, "su 0 sh -c '" + cmd + "'");
@@ -249,6 +264,8 @@ public class EvsCaptureStarter {
                 try {
                     if (canExecuteSu()) {
                         runDirectSu(kill9Cmd, 5000);
+                    } else if (canRunAsSystem()) {
+                        runDirectShell(kill9Cmd, 5000);
                     } else {
                         AdbLocalShell.runRoot(context,
                                 "su 0 sh -c '" + kill9Cmd + "'");
@@ -377,15 +394,19 @@ public class EvsCaptureStarter {
             File script = new File(dir, force ? "force_evs_daemon.sh" : "start_evs_daemon.sh");
             copyAsset(context, "evs_hook/evs_camera_daemon", daemon);
             if (force) {
-                writeForceScript(script, dir.getAbsolutePath());
+                writeForceScript(script, dir.getAbsolutePath(), getRuntimeDir());
             } else {
-                writeScript(script, dir.getAbsolutePath());
+                writeScript(script, dir.getAbsolutePath(), getRuntimeDir());
             }
 
             String output;
             if (canExecuteSu()) {
                 AppLog.i(TAG, "starting capture via direct su (force=" + force + ")");
                 output = runDirectRoot(script.getAbsolutePath());
+            } else if (canRunAsSystem()) {
+                // system uid 变体：直接跑脚本，停 stock/起 daemon 都不需要 ADB。
+                AppLog.i(TAG, "starting capture via system uid (force=" + force + ")");
+                output = runDirectShell("sh " + script.getAbsolutePath(), 25000);
             } else {
                 // 平台签名 + shell uid 的包，即使 su 不可用，也可以直接以
                 // shell 身份启动 daemon（不经过 adb，也不需要 adb key）。
@@ -449,8 +470,20 @@ public class EvsCaptureStarter {
             if (canExecuteSu()) {
                 return runDirectSu(command, 8000);
             }
-            // 平台版 zygote 进程的 CapBnd=0，su 会报 setgid failed；
+            if (canRunAsSystem()) {
+                return runDirectShell(command, 12000);
+            }
+            // 平台 shell uid 的 zygote 进程 CapBnd=0，su 会报 setgid failed；
             // 因此 hook/stock 控制仍走本地 ADB（或者后续的特权 helper）。
+            return AdbLocalShell.runRoot(context, "su 0 sh -c '" + command + "'");
+        } catch (Throwable t) {
+            return "(failed: " + t + ")";
+        }
+    }
+
+    /** 强制走本地 ADB 的 root shell；system uid 下 hook 引擎仍需要 root。 */
+    public static String runRootCommandAdb(Context context, String command) {
+        try {
             return AdbLocalShell.runRoot(context, "su 0 sh -c '" + command + "'");
         } catch (Throwable t) {
             return "(failed: " + t + ")";
@@ -468,8 +501,9 @@ public class EvsCaptureStarter {
     }
 
     private static boolean canRunDaemonDirectly() {
-        // 只有平台签名 + sharedUserId=shell 的包才有 shell uid
-        return android.os.Process.myUid() == 2000;
+        // 平台签名 + sharedUserId=shell（2000）或 system（1000）
+        int uid = android.os.Process.myUid();
+        return uid == 2000 || uid == 1000;
     }
 
     private static boolean stopDirectDaemon() {
@@ -554,12 +588,15 @@ public class EvsCaptureStarter {
             File daemon = new File(dir, "evs_camera_daemon");
             File script = new File(dir, "restart_evs_daemon.sh");
             copyAsset(context, "evs_hook/evs_camera_daemon", daemon);
-            writeRestartScript(script, dir.getAbsolutePath());
+            writeRestartScript(script, dir.getAbsolutePath(), getRuntimeDir());
 
             String output;
             if (canExecuteSu()) {
                 AppLog.i(TAG, "restarting daemon via direct su: " + script);
                 output = runDirectRoot(script.getAbsolutePath());
+            } else if (canRunAsSystem()) {
+                AppLog.i(TAG, "restarting daemon via system uid: " + script);
+                output = runDirectShell("sh " + script.getAbsolutePath(), 25000);
             } else {
                 if (canRunDaemonDirectly()) {
                     Result direct = ensureDirectExec(context);
@@ -622,72 +659,80 @@ public class EvsCaptureStarter {
                 + " size=" + target.length());
     }
 
-    private static void writeScript(File script, String dir) throws Exception {
+    private static void writeScript(File script, String dir, String runtimeDir) throws Exception {
         String text =
                 "#!/system/bin/sh\n" +
                 "D=" + dir + "\n" +
-                "cp $D/evs_camera_daemon /data/local/tmp/evs_camera_daemon\n" +
-                "chmod 755 /data/local/tmp/evs_camera_daemon\n" +
+                "T=" + runtimeDir + "\n" +
+                "mkdir -p $T\n" +
+                "cp $D/evs_camera_daemon $T/evs_camera_daemon\n" +
+                "chmod 755 $T/evs_camera_daemon\n" +
                 "killall evs_camera_daemon 2>/dev/null\n" +
                 "sleep 1\n" +
                 // 不再 stop/start stock evsapp/evsrenderengine：
                 // 直连 EVS daemon 不需要它们让路，动它们反而会影响原生 360。
-                "cd /data/local/tmp\n" +
-                "setsid /data/local/tmp/evs_camera_daemon " +
-                ">/data/local/tmp/evs_camera_daemon.log 2>&1 </dev/null &\n" +
-                daemonCheckScript();
+                "cd $T\n" +
+                "setsid $T/evs_camera_daemon " +
+                ">$T/evs_camera_daemon.log 2>&1 </dev/null &\n" +
+                daemonCheckScript(runtimeDir);
         try (FileOutputStream out = new FileOutputStream(script)) {
             out.write(text.getBytes("UTF-8"));
         }
     }
 
     /** 脚本末尾的 daemon 存活检查，输出 DAEMON_OK / DAEMON_FAIL。 */
-    private static String daemonCheckScript() {
+    private static String daemonCheckScript(String runtimeDir) {
         return "sleep 2\n" +
                 "if ps -A | grep -q evs_camera_daemon; then echo DAEMON_OK; " +
-                "else echo DAEMON_FAIL; tail -20 /data/local/tmp/evs_camera_daemon.log 2>/dev/null; fi\n";
+                "else echo DAEMON_FAIL; tail -20 " + runtimeDir
+                + "/evs_camera_daemon.log 2>/dev/null; fi\n";
     }
 
     /**
      * 强制启动：临时停掉 stock evsapp / evsrenderengine，
      * 把 EVS camera 让出来给 daemon。原生 360 会暂停，重启车机后恢复。
      */
-    private static void writeForceScript(File script, String dir) throws Exception {
+    private static void writeForceScript(File script, String dir, String runtimeDir) throws Exception {
         String text =
                 "#!/system/bin/sh\n" +
                 "D=" + dir + "\n" +
-                "cp $D/evs_camera_daemon /data/local/tmp/evs_camera_daemon\n" +
-                "chmod 755 /data/local/tmp/evs_camera_daemon\n" +
+                "T=" + runtimeDir + "\n" +
+                "mkdir -p $T\n" +
+                "cp $D/evs_camera_daemon $T/evs_camera_daemon\n" +
+                "chmod 755 $T/evs_camera_daemon\n" +
                 "killall evs_camera_daemon 2>/dev/null\n" +
                 "stop evsapp\n" +
                 "stop evsrenderengine\n" +
                 "sleep 2\n" +
                 "killall evsapp evsrenderengine 2>/dev/null\n" +
                 "sleep 1\n" +
-                "cd /data/local/tmp\n" +
-                "setsid /data/local/tmp/evs_camera_daemon " +
-                ">/data/local/tmp/evs_camera_daemon.log 2>&1 </dev/null &\n" +
-                daemonCheckScript();
+                "cd $T\n" +
+                "setsid $T/evs_camera_daemon " +
+                ">$T/evs_camera_daemon.log 2>&1 </dev/null &\n" +
+                daemonCheckScript(runtimeDir);
         try (FileOutputStream out = new FileOutputStream(script)) {
             out.write(text.getBytes("UTF-8"));
         }
     }
 
     /** 轻量重启脚本：只杀/拉起 daemon，不打断 stock EVS 服务。 */
-    private static void writeRestartScript(File script, String dir) throws Exception {
+    private static void writeRestartScript(File script, String dir, String runtimeDir) throws Exception {
         String text =
                 "#!/system/bin/sh\n" +
                 "D=" + dir + "\n" +
-                "cp $D/evs_camera_daemon /data/local/tmp/evs_camera_daemon\n" +
-                "chmod 755 /data/local/tmp/evs_camera_daemon\n" +
+                "T=" + runtimeDir + "\n" +
+                "mkdir -p $T\n" +
+                "cp $D/evs_camera_daemon $T/evs_camera_daemon\n" +
+                "chmod 755 $T/evs_camera_daemon\n" +
                 "killall evs_camera_daemon 2>/dev/null\n" +
                 "sleep 1\n" +
-                "cd /data/local/tmp\n" +
-                "setsid /data/local/tmp/evs_camera_daemon " +
-                ">/data/local/tmp/evs_camera_daemon.log 2>&1 </dev/null &\n" +
-                daemonCheckScript();
+                "cd $T\n" +
+                "setsid $T/evs_camera_daemon " +
+                ">$T/evs_camera_daemon.log 2>&1 </dev/null &\n" +
+                daemonCheckScript(runtimeDir);
         try (FileOutputStream out = new FileOutputStream(script)) {
             out.write(text.getBytes("UTF-8"));
         }
     }
+
 }

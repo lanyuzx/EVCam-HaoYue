@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  系统 uid 变体（仅当 keystore/platform.jks 存在时参与构建）。
+
+  sharedUserId=android.uid.system 需要与车机平台签名一致。
+  该变体以 system uid 运行，可直接执行 stop/start/killall 和
+  LD_PRELOAD evsrenderengine，不依赖本地 ADB。
+  安装前需要先卸载 platform/shell uid 版本，数据需先备份。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sharedUserId="android.uid.system" />
