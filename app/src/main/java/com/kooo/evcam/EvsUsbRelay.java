@@ -2,10 +2,7 @@ package com.kooo.evcam;
 
 import android.content.Context;
 import android.os.Environment;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.Process;
-import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -121,13 +118,10 @@ public final class EvsUsbRelay {
     private void reportIssue(String issue) {
         if (worker.isShutdown() || Objects.equals(lastIssue, issue)) return;
         lastIssue = issue;
+        // 只记录/检测，不再每次启动或每次轮询 Toast 提示；
+        // 状态在设置页/诊断信息里展示。
         if (issue != null) {
             AppLog.w(TAG, issue);
-            new Handler(Looper.getMainLooper()).post(() -> {
-                if (!worker.isShutdown() && config.isUsingExternalSdCard()) {
-                    Toast.makeText(context, issue, Toast.LENGTH_LONG).show();
-                }
-            });
         }
     }
 
