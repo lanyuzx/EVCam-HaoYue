@@ -2668,12 +2668,12 @@ public class AppConfig {
      * 转向灯补盲的最低车速（km/h）。
      *
      * <p>23 款原车 360 在低速/停车时由车辆自己弹出，此时 EVCam 再弹补盲窗会和它抢画面，
-     * 所以默认低于 30 km/h 不弹补盲。
+     * 所以默认 35 km/h 以下不弹补盲（车速严格大于该值才弹）。
      *
      * @return 大于 0 表示启用车速门槛；0 表示不限制车速
      */
     public int getBlindSpotMinSpeedKmh() {
-        return prefs.getInt(KEY_BLIND_SPOT_MIN_SPEED, 30);
+        return prefs.getInt(KEY_BLIND_SPOT_MIN_SPEED, 35);
     }
 
     public void setBlindSpotMinSpeedKmh(int speedKmh) {

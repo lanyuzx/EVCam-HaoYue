@@ -18,6 +18,39 @@
 #define EVS_HAVE_NEON 0
 #endif
 
+/**
+ * NEON 色彩转换开关。
+ *
+ * <p>NEON 版本的 YUYV 4:2:2 展开在实车上出现过偏色（黑白、偏绿），
+ * 在完全验证之前关闭，统一走标量实现，保证颜色正确。
+ * 补盲的实际瓶颈是 daemon 10fps，转换耗时不是限制项。
+ */
+#define EVS_YUV_USE_NEON 0
+
+/**
+ * Y + coeff * v / 4096，coeff 为 Q12 定点。
+ * 用 32 位中间量，避免 vmulq_n_s16 把乘积截断成 16 位而溢出。
+ */
+#if EVS_HAVE_NEON
+static inline int16x8_t neon_yuv_term(int16x8_t y, int16x8_t v, int16_t coeff) {
+    int32x4_t lo = vmlal_n_s16(vmovl_s16(vget_low_s16(y)),
+                               vget_low_s16(v), coeff);
+    int32x4_t hi = vmlal_n_s16(vmovl_s16(vget_high_s16(y)),
+                               vget_high_s16(v), coeff);
+    return vcombine_s16(vqshrn_n_s32(lo, 12), vqshrn_n_s32(hi, 12));
+}
+
+/** G = Y - (0.344 U + 0.714 V)，Q12 系数 1409 / 2925。 */
+static inline int16x8_t neon_yuv_g(int16x8_t y, int16x8_t u, int16x8_t v) {
+    int32x4_t gl = vmull_n_s16(vget_low_s16(u), 1409);
+    gl = vmlal_n_s16(gl, vget_low_s16(v), 2925);
+    int32x4_t gh = vmull_n_s16(vget_high_s16(u), 1409);
+    gh = vmlal_n_s16(gh, vget_high_s16(v), 2925);
+    int16x8_t sub = vcombine_s16(vqshrn_n_s32(gl, 12), vqshrn_n_s32(gh, 12));
+    return vsubq_s16(y, sub);
+}
+#endif
+
 static int yuyv_to_planar_scalar(const uint8_t *src, int src_size, uint8_t *dst,
                                  int w, int h, int semi_planar) {
     if (src == NULL || dst == NULL || w <= 0 || h <= 0) return -1;
@@ -272,45 +305,43 @@ Java_com_kooo_evcam_EvsYuvNative_yuyvToRgb565(JNIEnv *env, jclass clazz,
         const int drow = oy * out_w * 2;
 
         int ox = 0;
-        // NEON 加速（step 为 1 或 2）：
-        //   step=1：vld2 读 8 像素连续转换
-        //   step=2：同一块数据里隔一个取一个，输出 4 像素
-        if (step == 1 || step == 2) {
+        // NEON 路径默认关闭：实测画面出现偏色（黑白/偏绿），
+        // 说明 YUYV 4:2:2 的 UV 复用或定点系数仍有问题。
+        // 先走标量实现保证颜色正确；性能由「只转换订阅机位 + 提高线程优先级」承担。
+        if (EVS_YUV_USE_NEON && (step == 1 || step == 2)) {
             const int per = (step == 1) ? 8 : 4;
             for (; ox + per <= out_w; ox += per) {
                 const int o = row + ox * step * 2;
-                if (o + 8 * 2 > src_size) break;
+                if (o + 16 > src_size) break;
 
-                // 读 8 个连续像素：16 字节 YUYV
+                // vld2_u8 读 16 字节（8 像素 YUYV）：
+                //   val[0] = Y0,Y1,Y2,...,Y7
+                //   val[1] = U0,V0,U1,V1,U2,V2,U3,V3
                 uint8x8x2_t d = vld2_u8(src + o);
                 uint8x8_t yv = d.val[0];
-                uint8x8_t u4 = vuzp1_u8(d.val[1], d.val[1]);   // U0,U1,U2,U3,...
-                uint8x8_t v4 = vuzp2_u8(d.val[1], d.val[1]);   // V0,V1,V2,V3,...
-
+                // 4 组 UV 拆开：U0..U3 / V0..V3（4:2:2，每 2 像素共用 1 组）
+                uint8x8_t u4 = vuzp1_u8(d.val[1], d.val[1]);   // U0,U1,U2,U3, U0,U1,U2,U3
+                uint8x8_t v4 = vuzp2_u8(d.val[1], d.val[1]);   // V0,V1,V2,V3, V0,V1,V2,V3
+                // 把每组 UV 复制成 2 份：U0,U0,U1,U1,U2,U2,U3,U3
+                uint8x8_t u8 = vzip1_u8(u4, u4);
+                uint8x8_t v8 = vzip1_u8(v4, v4);
                 if (step == 2) {
-                    // 只保留偶数像素（采样点）：Y0,Y2,Y4,Y6
-                    yv = vuzp1_u8(yv, yv);           // Y0,Y2,Y4,Y6, Y0,Y2,Y4,Y6
-                    // 4 个像素需要 2 组 UV（每 2 像素共用 1 组）：U0,U1 / V0,V1
-                    uint8x8_t u2 = vzip1_u8(u4, u4); // U0,U0,U1,U1,U2,U2,U3,U3
-                    uint8x8_t v2 = vzip1_u8(v4, v4); // V0,V0,V1,V1,V2,V2,V3,V3
-                    u4 = u2;
-                    v4 = v2;
+                    // 只保留偶数像素 Y0,Y2,Y4,Y6，对应 U0,U0,U1,U1 的前 4 个
+                    yv = vuzp1_u8(yv, yv);
                 }
 
                 // 扩展到 16 位并减 128
                 int16x8_t yy = vreinterpretq_s16_u16(vmovl_u8(yv));
-                int16x8_t uu = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(u4)),
+                int16x8_t uu = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(u8)),
                                          vdupq_n_s16(128));
-                int16x8_t vv = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(v4)),
+                int16x8_t vv = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(v8)),
                                          vdupq_n_s16(128));
 
                 // R = Y + 1.402 V,  G = Y - 0.344 U - 0.714 V,  B = Y + 1.772 U
-                // 13 位定点：1.402*8192=11485, 0.344*8192=2819, 0.714*8192=5850, 1.772*8192=14516
-                int16x8_t r = vaddq_s16(yy, vrshrq_n_s16(vmulq_n_s16(vv, 11485), 13));
-                int16x8_t g = vsubq_s16(yy,
-                        vrshrq_n_s16(vaddq_s16(vmulq_n_s16(uu, 2819),
-                                               vmulq_n_s16(vv, 5850)), 13));
-                int16x8_t b = vaddq_s16(yy, vrshrq_n_s16(vmulq_n_s16(uu, 14516), 13));
+                // 系数写 Q12 定点，用 vmull_n_s16 得到 32 位再饱和收回，避免 16 位溢出。
+                int16x8_t r = neon_yuv_term(yy, vv, 5743);
+                int16x8_t g = neon_yuv_g(yy, uu, vv);
+                int16x8_t b = neon_yuv_term(yy, uu, 7258);
 
                 uint8x8_t r8 = vqmovun_s16(r);
                 uint8x8_t g8 = vqmovun_s16(g);
@@ -326,7 +357,6 @@ Java_com_kooo_evcam_EvsYuvNative_yuyvToRgb565(JNIEnv *env, jclass clazz,
                     vst1q_u16((uint16_t *)(dst + drow + ox * 2), c);
                     written += 8;
                 } else {
-                    // 只写前 4 个像素
                     vst1_u16((uint16_t *)(dst + drow + ox * 2), vget_low_u16(c));
                     written += 4;
                 }
