@@ -973,21 +973,37 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
     private void startAvmPreview() {
         if (avmImageView == null) return;
         AppLog.i(TAG, "AVM blind spot start, pos=" + cameraPos);
-        textureView.setVisibility(View.GONE);
+        // 用 INVISIBLE 而不是 GONE：保持 TextureView 布局，避免 SurfaceTexture 被销毁后不再回调。
+        textureView.setVisibility(View.INVISIBLE);
         avmImageView.setVisibility(View.VISIBLE);
         AvmBlindSpotSource.request(cameraPos);
         if (!avmSubscribed) {
             avmSubscribed = true;
             AvmBlindSpotSource.get(getContext()).start((left, right) -> {
-                ImageView view = avmImageView;
-                if (view == null) return;
+                // 回调来自 EvsRawConvert 转换线程，必须切回主线程再碰 UI。
                 android.graphics.Bitmap bmp = "left".equals(cameraPos) ? left : right;
-                if (bmp != null) {
+                if (bmp == null) return;
+                // 合并高频帧：主线程已有待处理更新时直接丢弃本帧，避免消息队列堆积。
+                if (avmUiPending) return;
+                avmUiPending = true;
+                mainHandler.post(() -> {
+                    avmUiPending = false;
+                    ImageView view = avmImageView;
+                    if (view == null || !avmSubscribed) return;
                     view.setImageBitmap(bmp);
+                    // 23 款没有 Surface 回调，首帧到达时补一次显示动效，避免窗口停在 alpha=0。
+                    if (pendingShowAnimation) {
+                        pendingShowAnimation = false;
+                        if (showAnimFallback != null) {
+                            mainHandler.removeCallbacks(showAnimFallback);
+                            showAnimFallback = null;
+                        }
+                        playShowAnimation();
+                    }
                     if (avmFrameCount++ % 50 == 0) {
                         AppLog.d(TAG, "AVM frame " + cameraPos + " " + bmp.getWidth() + "x" + bmp.getHeight());
                     }
-                }
+                });
             });
         }
         applyTransformNow();
@@ -995,6 +1011,8 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
 
     private boolean avmSubscribed;
     private int avmFrameCount;
+    /** 主线程已有一帧待渲染时跳过后续帧，避免消息队列堆积。 */
+    private volatile boolean avmUiPending;
 
     private void stopAvmPreview() {
         if (avmSubscribed) {
@@ -1006,6 +1024,7 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
     }
 
     public void show() {
+        AppLog.i(TAG, "show() useAvmSource=" + useAvmSource + " pos=" + cameraPos);
         try {
             if (this.getParent() == null) {
                 boolean animEnabled = appConfig.isFloatingWindowAnimationEnabled();
@@ -1018,7 +1037,12 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
                 params.alpha = 0f;
                 pendingShowAnimation = true;
 
-                windowManager.addView(this, params);
+                try {
+                    windowManager.addView(this, params);
+                } catch (Throwable t) {
+                    AppLog.e(TAG, "addView failed", t);
+                    return;
+                }
                 if (isAdjustPreviewMode) {
                     moveToAdjustPreviewDefaultPosition();
                 }
@@ -1249,6 +1273,11 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
     }
 
     private void scheduleRetryBind() {
+        if (useAvmSource) {
+            // 23 款不绑定 Camera2 Surface，避免反复尝试打开环视摄像头。
+            startAvmPreview();
+            return;
+        }
         cancelRetryBind();
         retryBindCount++;
         long delayMs;
@@ -1355,6 +1384,11 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
      */
     public void restartCameraPreview() {
         AppLog.i(TAG, "重新启动摄像头预览: " + cameraPos);
+        if (useAvmSource) {
+            if (avmImageView != null) avmImageView.setImageDrawable(null);
+            startAvmPreview();
+            return;
+        }
         if (textureView != null && textureView.isAvailable()) {
             if (cachedSurface != null) {
                 cachedSurface.release();

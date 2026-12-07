@@ -82,6 +82,7 @@ public class BlindSpotService extends Service {
     private DoorSignalObserver doorSignalObserver; // 车门联动观察者
     // 23 款 VF11：原厂 AVM 进程内经 hook 回传的挡位/转向灯
     private AvmStateClient avmStateClient;
+    private AvmTurnLightLogObserver turnLightLogObserver;
     private volatile boolean avmLeftOn;
     private volatile boolean avmRightOn;
     private volatile long avmLastTurnAt;
@@ -258,12 +259,25 @@ public class BlindSpotService extends Service {
     }
 
     private void initSignalObserver() {
+        // 23 款：通道还活着就直接复用，不能每次调用都停掉重建——
+        // 重建期间会有新旧两个客户端同时连 @evcam_avm_state，互相挤掉导致反复断连。
+        if (AppConfig.isAvmHookDevice() && avmStateClient != null
+                && (avmStateClient.isChannelFresh() || avmStateClient.isConnected())) {
+            AppLog.d(TAG, "AVM state observer alive, keep existing connection");
+            return;
+        }
+
         // 停止旧的观察者
         stopSignalObservers();
 
-        // 23 款 VF11：AVM hook 已经在原厂进程内拿到解码后的挡位/转向灯，
-        // 这里优先接入；不可用时再按既有配置回退，避免两套信号同时驱动 UI。
-        if (AppConfig.isAvmHookDevice() && initAvmStateObserver()) {
+        // 23 款 VF11 实车结论：
+        // - hook 进程内回调与 AVM 自身的 Vehicle_TurnLight 打灯时不更新（一直 0x00）；
+        // - VHAL 属性流返回 UNAVAILABLE，CarSignalManager 未连接；
+        // - 车机 AVM 适配层日志 avm_service_adatper 的 turnLight=N 是真实值（仅变化时打印）。
+        // 因此转向灯以适配层日志为主信号，AVM 通道保留用于挡位等信息。
+        if (AppConfig.isAvmHookDevice()) {
+            initAvmStateObserver();
+            initTurnLightLogObserver();
             if (appConfig.isDoorLinkageEnabled()) {
                 initDoorSignalObserver();
             }
@@ -361,13 +375,19 @@ public class BlindSpotService extends Service {
             AppLog.d(TAG, "AVM state observer skipped: blind spot or turn linkage disabled");
             return false;
         }
-        AppLog.i(TAG, "Using in-process AVM state (gear/turn-light) trigger mode");
-        // 重复初始化时先停掉旧实例，否则会有多个客户端同时抢同一个状态通道，
-        // 表现为连接刚建立就被另一端挤掉（state connected true/false 反复刷）。
+        // 只允许一个实例：多个客户端同时连同一个状态通道会互相挤掉，
+        // 表现为连接刚建立就断开（state connected true/false 反复刷）。
+        // initSignalObserver() 会被服务启动和保活检查重复调用，这里必须先拦住。
         if (avmStateClient != null) {
+            if (avmStateClient.isChannelFresh() || avmStateClient.isConnected()) {
+                AppLog.d(TAG, "AVM state client already running, skip duplicate");
+                return true;
+            }
             avmStateClient.stop();
             avmStateClient = null;
         }
+        AppLog.i(TAG, "Using in-process AVM state (gear/turn-light) trigger mode; caller="
+                + android.util.Log.getStackTraceString(new Throwable()).split("\n")[2]);
         avmStateClient = new AvmStateClient(new AvmStateClient.Listener() {
             @Override
             public void onAvmState(int gear, int indicators) {
@@ -411,11 +431,65 @@ public class BlindSpotService extends Service {
             showBlindSpotCamera("left");
         } else if (rightStarted) {
             avmLastTurnAt = now;
+            AppLog.i(TAG, "rightStarted -> showBlindSpotCamera(right)");
             showBlindSpotCamera("right");
         } else if (leftStopped && rightStopped) {
             startHideTimer();
         } else if ((leftStopped || rightStopped) && !left && !right) {
             startHideTimer();
+        }
+    }
+
+    /** 23 款：只用 CarSignalManager 取转向灯，返回是否接入成功。 */
+    private boolean initCarSignalManagerTurnLightOnly() {
+        try {
+            if (carSignalManagerObserver != null) return true;
+            carSignalManagerObserver = new CarSignalManagerObserver(this,
+                    new CarSignalManagerObserver.TurnSignalListener() {
+                @Override public void onTurnSignal(String direction, boolean on) {
+                    if (!appConfig.isBlindSpotGlobalEnabled()) return;
+                    if (!appConfig.isTurnSignalLinkageEnabled()) return;
+                    AppLog.i(TAG, "turn(CarSignalManager) " + direction + " on=" + on);
+                    if (on) showBlindSpotCamera(direction);
+                    else startHideTimer();
+                }
+
+                @Override public void onConnectionStateChanged(boolean connected) {
+                    AppLog.d(TAG, "CarSignalManager connection: "
+                            + (connected ? "connected" : "disconnected"));
+                }
+            });
+            carSignalManagerObserver.start();
+            return true;
+        } catch (Throwable t) {
+            AppLog.w(TAG, "CarSignalManager turn source failed: " + t);
+            return false;
+        }
+    }
+
+    /** 23 款：VHAL 转向灯，返回是否接入成功。 */
+    private boolean initVhalTurnLightOnly() {
+        try {
+            if (vhalSignalObserver != null) return true;
+            vhalSignalObserver = new VhalSignalObserver(new VhalSignalObserver.TurnSignalListener() {
+                @Override public void onTurnSignal(String direction, boolean on) {
+                    if (!appConfig.isBlindSpotGlobalEnabled()) return;
+                    if (!appConfig.isTurnSignalLinkageEnabled()) return;
+                    AppLog.i(TAG, "turn(VHAL) " + direction + " on=" + on);
+                    if (on) showBlindSpotCamera(direction);
+                    else startHideTimer();
+                }
+
+                @Override public void onConnectionStateChanged(boolean connected) {
+                    AppLog.d(TAG, "VHAL connection: "
+                            + (connected ? "connected" : "disconnected"));
+                }
+            });
+            vhalSignalObserver.start();
+            return true;
+        } catch (Throwable t) {
+            AppLog.w(TAG, "VHAL turn source failed: " + t);
+            return false;
         }
     }
 
@@ -460,7 +534,10 @@ public class BlindSpotService extends Service {
         AppLog.i(TAG, "🚪 车门消失延迟: " + appConfig.getTurnSignalTimeout() + "秒 (复用转向联动配置)");
         AppLog.i(TAG, "🚪 触发模式: " + appConfig.getTurnSignalTriggerMode());
 
-        if (appConfig.isVhalGrpcTriggerMode()) {
+        if (AppConfig.isAvmHookDevice() && appConfig.isVhalGrpcTriggerMode()) {
+            // 23 款 VHAL 拿不到真实车门状态，gRPC 只会每 3 秒连上一次即被断开，跳过避免刷屏。
+            AppLog.i(TAG, "23 款跳过 gRPC 车门监听（该车 VHAL 无车门数据）");
+        } else if (appConfig.isVhalGrpcTriggerMode()) {
             // E5/星舰7: 通过车辆API 监听车门状态
             initVhalDoorSignalObserver();
         } else if (appConfig.isCarSignalManagerTriggerMode()) {
@@ -673,7 +750,28 @@ public class BlindSpotService extends Service {
         logcatSignalObserver.start();
     }
 
+    /**
+     * 23 款转向灯兜底：直接读原厂 AVM 状态日志里的 Vehicle_TurnLight。
+     * 与 hook 的进程内信号二选一触发（状态值变化时触发，重复值忽略）。
+     */
+    private void initTurnLightLogObserver() {
+        if (turnLightLogObserver != null) return;
+        turnLightLogObserver = new AvmTurnLightLogObserver(indicators -> {
+            if (!appConfig.isBlindSpotGlobalEnabled()) return;
+            if (!appConfig.isTurnSignalLinkageEnabled()) return;
+            // 回调在日志读取线程；窗口创建和动画必须在主线程执行，
+            // 否则会抛 "Animators may only be run on Looper threads"。
+            AppLog.i(TAG, "turnLog -> onAvmStateChanged(" + indicators + ")");
+            mainHandler.post(() -> onAvmStateChanged(-1, indicators));
+        });
+        turnLightLogObserver.start();
+    }
+
     private void stopSignalObservers() {
+        if (turnLightLogObserver != null) {
+            turnLightLogObserver.stop();
+            turnLightLogObserver = null;
+        }
         if (avmStateClient != null) {
             avmStateClient.stop();
             avmStateClient = null;
@@ -704,6 +802,8 @@ public class BlindSpotService extends Service {
      * 显示盲区摄像头（用于 CarSignalManager API，不使用 debounce）
      */
     private void showBlindSpotCamera(String cameraPos) {
+        AppLog.i(TAG, "showBlindSpotCamera(" + cameraPos + ") avoid=" + isAvmAvoidanceActive
+                + " supervision=" + isSupervisionModeActive + " current=" + currentSignalCamera);
         // 全景影像避让：目标Activity在前台时不弹出补盲窗口
         if (isAvmAvoidanceActive) {
             AppLog.d(TAG, "全景影像避让中，忽略CarSignalManager转向灯信号: " + cameraPos);
@@ -747,6 +847,11 @@ public class BlindSpotService extends Service {
 
         // --- 1. 尽早创建窗口 UI（addView 触发布局，与后续 IPC 并行，Surface 就绪更快） ---
         boolean reuseMain = appConfig.isTurnSignalReuseMainFloating();
+        if (reuseMain && AppConfig.isAvmHookDevice()) {
+            // 23 款环视只有 AVM 一路帧，主悬浮窗没有 AVM 渲染能力，复用只会得到黑屏。
+            AppLog.i(TAG, "23 款强制使用独立补盲窗（复用主悬浮窗不支持 AVM 帧）");
+            reuseMain = false;
+        }
 
         if (reuseMain) {
             // 复用主屏悬浮窗
@@ -773,18 +878,23 @@ public class BlindSpotService extends Service {
                 dedicatedBlindSpotWindow.dismiss();
                 dedicatedBlindSpotWindow = null;
             }
-            dedicatedBlindSpotWindow = new BlindSpotFloatingWindowView(this, false);
-            dedicatedBlindSpotWindow.setCameraPos(cameraPos);
-            dedicatedBlindSpotWindow.show();
-            dedicatedBlindSpotWindow.updateStatusLabel(cameraPos);
-            // 23 款：show() 之后没有 Camera2 Surface 回调，立即绑定 AVM 预览帧。
-            if (AvmBlindSpotSource.isApplicable()) {
-                final String pos = cameraPos;
-                mainHandler.postDelayed(() -> {
-                    if (dedicatedBlindSpotWindow != null) {
-                        dedicatedBlindSpotWindow.setCamera(pos);
-                    }
-                }, 120);
+            try {
+                dedicatedBlindSpotWindow = new BlindSpotFloatingWindowView(this, false);
+                dedicatedBlindSpotWindow.setCameraPos(cameraPos);
+                dedicatedBlindSpotWindow.show();
+                dedicatedBlindSpotWindow.updateStatusLabel(cameraPos);
+                AppLog.i(TAG, "补盲窗已显示 pos=" + cameraPos);
+                // 23 款：show() 之后没有 Camera2 Surface 回调，立即绑定 AVM 预览帧。
+                if (AvmBlindSpotSource.isApplicable()) {
+                    final String pos = cameraPos;
+                    mainHandler.postDelayed(() -> {
+                        if (dedicatedBlindSpotWindow != null) {
+                            dedicatedBlindSpotWindow.setCamera(pos);
+                        }
+                    }, 120);
+                }
+            } catch (Throwable t) {
+                AppLog.e(TAG, "show blind spot window failed", t);
             }
             // setCamera 需要 CameraManager，延后到初始化之后调用
         }
@@ -796,12 +906,18 @@ public class BlindSpotService extends Service {
             }
         }
 
-        // --- 2. 异步启动前台服务和初始化相机（与 UI 布局并行） ---
-        CameraForegroundService.start(this, "补盲运行中", "正在显示补盲画面");
-        com.kooo.evcam.camera.CameraManagerHolder.getInstance().getOrInit(this);
+        if (AvmBlindSpotSource.isApplicable()) {
+            // 23 款：环视由原厂 AVM 独占，Camera2 打不开（endConfigure 报 -11/-38）。
+            // 补盲画面直接复用录制服务的 AVM 预览帧，不启动相机服务和 Camera2。
+            if (dedicatedBlindSpotWindow != null) {
+                dedicatedBlindSpotWindow.setCamera(cameraPos);
+            }
+        } else {
+            // --- 2. 异步启动前台服务和初始化相机（与 UI 布局并行） ---
+            CameraForegroundService.start(this, "补盲运行中", "正在显示补盲画面");
+            com.kooo.evcam.camera.CameraManagerHolder.getInstance().getOrInit(this);
 
-        // --- 3. 提前打开相机（与 Surface 创建并行，节省 ~20-60ms） ---
-        {
+            // --- 3. 提前打开相机（与 Surface 创建并行，节省 ~20-60ms） ---
             MultiCameraManager cm = com.kooo.evcam.camera.CameraManagerHolder.getInstance().getCameraManager();
             if (cm != null) {
                 SingleCamera cam = cm.getCamera(cameraPos);
@@ -809,14 +925,11 @@ public class BlindSpotService extends Service {
                     CameraForegroundService.whenReady(this, cam::openCameraDeferred);
                 }
             }
-        }
 
-        // --- 4. 需要 CameraManager 的操作 ---
-        if (!reuseMain && dedicatedBlindSpotWindow != null) {
-            dedicatedBlindSpotWindow.setCamera(cameraPos);
-        } else if (AvmBlindSpotSource.isApplicable() && dedicatedBlindSpotWindow != null) {
-            // 23 款无 Camera2 预览，复用 AVM 帧显示
-            dedicatedBlindSpotWindow.setCamera(cameraPos);
+            // --- 4. 需要 CameraManager 的操作 ---
+            if (!reuseMain && dedicatedBlindSpotWindow != null) {
+                dedicatedBlindSpotWindow.setCamera(cameraPos);
+            }
         }
 
         // 显示转向箭头
@@ -869,6 +982,10 @@ public class BlindSpotService extends Service {
         // 全景影像避让：目标Activity在前台时只跳过主屏窗口，副屏仍正常工作
         if (!isAvmAvoidanceActive) {
             reuseMain = appConfig.isTurnSignalReuseMainFloating();
+            if (reuseMain && AppConfig.isAvmHookDevice()) {
+                AppLog.i(TAG, "23 款强制使用独立补盲窗（复用主悬浮窗不支持 AVM 帧）");
+                reuseMain = false;
+            }
 
             if (reuseMain) {
                 // --- 复用主屏悬浮窗逻辑 ---

@@ -138,6 +138,7 @@ public class AvmStateClient {
     }
 
     private void connectLoop() {
+        AppLog.i(TAG, "connect loop start");
         while (running) {
             android.net.LocalSocket local = null;
             try {
@@ -202,15 +203,20 @@ public class AvmStateClient {
                 AppLog.w(TAG, "state stream resync, skipped=" + shift);
                 continue;
             }
-            // 24 与 28 字节两种记录：看第 25~28 字节是否已经是下一条 magic。
+            // 记录长度：先尽量把缓冲填到 28 字节，再看第 25~28 字节是否是下一条 magic。
+            // 若对端是 24 字节记录，这 4 字节就是下条记录头；是 28 字节记录则是扩展字段。
             while (filled < RECORD_SIZE_V2) {
                 int n = in.read(buf, filled, buf.length - filled);
-                if (n < 0) throw new EOFException();
+                if (n < 0) {
+                    if (filled >= RECORD_SIZE_V1) break;  // 流结束前的最后一条
+                    throw new EOFException();
+                }
                 filled += n;
             }
-            boolean nextAtRecordSizeV1 =
-                    readInt(buf, RECORD_SIZE_V1) == MAGIC && filled >= RECORD_SIZE_V2;
-            int used = nextAtRecordSizeV1 ? RECORD_SIZE_V1 : RECORD_SIZE_V2;
+            boolean nextAtRecordSizeV1 = filled >= RECORD_SIZE_V2
+                    && readInt(buf, RECORD_SIZE_V1) == MAGIC;
+            int used = nextAtRecordSizeV1 || filled < RECORD_SIZE_V2
+                    ? RECORD_SIZE_V1 : RECORD_SIZE_V2;
             if (!lengthLogged) {
                 lengthLogged = true;
                 AppLog.i(TAG, "state record length=" + used);
@@ -224,7 +230,7 @@ public class AvmStateClient {
             int indicators = readInt(buf, 16);
             handleRecord(gear, indicators, uptime);
 
-            System.arraycopy(buf, used, buf, 0, filled - used);
+            System.arraycopy(buf, used, buf, 0, Math.max(0, filled - used));
             filled -= used;
         }
     }

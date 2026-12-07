@@ -80,6 +80,8 @@ final class AvmBlindSpotSource {
                 if (cameraId == 2) latestLeft = bitmap;
                 else if (cameraId == 1) latestRight = bitmap;
                 else return;
+                frameCount++;
+                logFrames();
                 Listener cb = listener;
                 if (cb != null) cb.onBitmaps(latestLeft, latestRight);
             }
@@ -100,16 +102,26 @@ final class AvmBlindSpotSource {
     /** 确保录制服务在运行（补盲需要持续收到预览帧，即使主界面不可见）。 */
     void ensureServiceRunning() {
         try {
-            if (!EvsRecordingService.isRunning()) {
+            boolean wasRunning = EvsRecordingService.isRunning();
+            if (!wasRunning) {
                 EvsRecordingService.start(context);
+                // 只有服务原本没运行时才需要补一次绑定（客户端稍后创建）；
+                // 已经在运行时重复绑定会覆盖分发器，导致补盲收不到帧。
+                context.getMainExecutor().execute(() -> EvsRecordingService
+                        .setAuxPreviewListener(aux));
             }
-            // 服务刚启动时客户端还没创建，稍后再绑一次。
-            context.getMainExecutor().execute(() -> EvsRecordingService
-                    .setAuxPreviewListener(aux));
         } catch (Throwable t) {
             AppLog.w(TAG, "ensureServiceRunning failed: " + t);
         }
     }
 
     private volatile EvsRawClient.Listener aux;
+    private volatile long frameCount;
+
+    /** 帧计数日志：只记首帧和每 30 帧一次，避免刷屏。 */
+    private void logFrames() {
+        if (frameCount != 1 && frameCount % 30 != 0) return;
+        AppLog.d(TAG, "frames=" + frameCount + " want=" + sWanted
+                + " left=" + (latestLeft != null) + " right=" + (latestRight != null));
+    }
 }

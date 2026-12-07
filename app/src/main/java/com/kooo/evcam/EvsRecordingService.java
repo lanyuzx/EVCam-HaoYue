@@ -300,6 +300,7 @@ public class EvsRecordingService extends Service {
                 }
             }, true, AppConfig.isAvmHookDevice()
                     ? EvsRawClient.SOCKET_AVM : EvsRawClient.SOCKET_EVS);
+            // 预览转换与 Activity 是否在前台无关：补盲窗等辅助模块也要持续拿到帧。
             newClient.setPreviewListener(dispatchListener());
             EvsRecordingManager newManager = new EvsRecordingManager(this);
 
