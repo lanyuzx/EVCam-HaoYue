@@ -181,6 +181,7 @@ public class MainActivity extends AppCompatActivity {
     private Runnable debugUpdateRunnable;
     private int debugTapCount = 0;
     private long debugLastTapTime = 0;
+    private android.view.GestureDetector debugTapGesture;
     private static final int DEBUG_TAP_COUNT = 5;
     private static final long DEBUG_TAP_INTERVAL_MS = 800;  // 连续点击的最大间隔
 
@@ -3847,23 +3848,39 @@ public class MainActivity extends AppCompatActivity {
     // ==================== 调试信息覆盖层（连点5下显示） ====================
 
     /**
-     * 在录制布局上检测连续5次点击，切换调试信息显示
+     * 在录制布局上检测连续5次单击，切换调试信息显示。
+     *
+     * 预览里双击是常用操作（放大/切换），不能把双击算成两次连点，
+     * 否则快速双击两三次就会误触发调试信息。这里用 onSingleTapConfirmed，
+     * 只有“确认不是双击”的单击才计数。
      */
     private void initDebugOverlayTapDetection() {
         if (recordingLayout == null) return;
+        // setOnTouchListener 返回 false 时，不可点击的 View 收不到 ACTION_UP，
+        // GestureDetector 就无法确认单击；这里让预览根布局可点击，只消费空白区域。
+        recordingLayout.setClickable(true);
+        if (debugTapGesture == null) {
+            debugTapGesture = new android.view.GestureDetector(this,
+                    new android.view.GestureDetector.SimpleOnGestureListener() {
+                        @Override
+                        public boolean onSingleTapConfirmed(android.view.MotionEvent e) {
+                            long now = System.currentTimeMillis();
+                            if (now - debugLastTapTime > DEBUG_TAP_INTERVAL_MS) {
+                                debugTapCount = 0;
+                            }
+                            debugTapCount++;
+                            debugLastTapTime = now;
+                            if (debugTapCount >= DEBUG_TAP_COUNT) {
+                                debugTapCount = 0;
+                                toggleDebugOverlay();
+                            }
+                            return true;
+                        }
+                    });
+        }
         recordingLayout.setOnTouchListener((v, event) -> {
-            if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) {
-                long now = System.currentTimeMillis();
-                if (now - debugLastTapTime > DEBUG_TAP_INTERVAL_MS) {
-                    debugTapCount = 0;
-                }
-                debugTapCount++;
-                debugLastTapTime = now;
-                if (debugTapCount >= DEBUG_TAP_COUNT) {
-                    debugTapCount = 0;
-                    toggleDebugOverlay();
-                }
-            }
+            // 双击不会进入 onSingleTapConfirmed，避免误触发。
+            debugTapGesture.onTouchEvent(event);
             return false; // 不消费事件，让其他点击/触摸正常工作
         });
     }
