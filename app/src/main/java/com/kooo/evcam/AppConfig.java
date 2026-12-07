@@ -180,6 +180,9 @@ public class AppConfig {
 
     // 补盲悬浮窗动效
     private static final String KEY_FLOATING_WINDOW_ANIMATION_ENABLED = "floating_window_animation_enabled"; // 悬浮窗开启/关闭动效
+
+    // 转向灯补盲车速门槛：低于该车速时不弹补盲，避免和原车 360 抢画面
+    private static final String KEY_BLIND_SPOT_MIN_SPEED = "blind_spot_min_speed_kmh";
     private static final String KEY_BLIND_SPOT_STATUS_BAR_STYLE = "blind_spot_status_bar_style";             // 状态栏动效样式 (0=关, 1-5=五种动效)
     private static final String KEY_BLIND_SPOT_STATUS_BAR_COLOR = "blind_spot_status_bar_color";             // 状态栏动效颜色 (ARGB int)
     private static final String KEY_BLIND_SPOT_STATUS_BAR_BG_OPACITY = "blind_spot_status_bar_bg_opacity";   // 状态栏底色不透明度 0-100
@@ -2659,6 +2662,22 @@ public class AppConfig {
 
     public int getTurnSignalFloatingHeight() {
         return prefs.getInt(KEY_TURN_SIGNAL_FLOATING_HEIGHT, 540);
+    }
+
+    /**
+     * 转向灯补盲的最低车速（km/h）。
+     *
+     * <p>23 款原车 360 在低速/停车时由车辆自己弹出，此时 EVCam 再弹补盲窗会和它抢画面，
+     * 所以默认低于 30 km/h 不弹补盲。
+     *
+     * @return 大于 0 表示启用车速门槛；0 表示不限制车速
+     */
+    public int getBlindSpotMinSpeedKmh() {
+        return prefs.getInt(KEY_BLIND_SPOT_MIN_SPEED, 30);
+    }
+
+    public void setBlindSpotMinSpeedKmh(int speedKmh) {
+        prefs.edit().putInt(KEY_BLIND_SPOT_MIN_SPEED, Math.max(0, speedKmh)).apply();
     }
 
     /**

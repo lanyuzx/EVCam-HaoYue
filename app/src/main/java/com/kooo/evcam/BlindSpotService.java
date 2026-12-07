@@ -86,6 +86,10 @@ public class BlindSpotService extends Service {
     private volatile boolean avmLeftOn;
     private volatile boolean avmRightOn;
     private volatile long avmLastTurnAt;
+    /** 最近一次读到的车速（km/h），来自 AVM 状态日志，每秒更新。 */
+    private volatile int lastVehicleSpeedKmh;
+    /** 是否已经收到过车速；没收到时不做车速判断，避免启动初期误拦补盲。 */
+    private volatile boolean speedKnown;
     private final Handler hideHandler = new Handler(Looper.getMainLooper());
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Runnable hideRunnable;
@@ -756,13 +760,24 @@ public class BlindSpotService extends Service {
      */
     private void initTurnLightLogObserver() {
         if (turnLightLogObserver != null) return;
-        turnLightLogObserver = new AvmTurnLightLogObserver(indicators -> {
-            if (!appConfig.isBlindSpotGlobalEnabled()) return;
-            if (!appConfig.isTurnSignalLinkageEnabled()) return;
-            // 回调在日志读取线程；窗口创建和动画必须在主线程执行，
-            // 否则会抛 "Animators may only be run on Looper threads"。
-            AppLog.i(TAG, "turnLog -> onAvmStateChanged(" + indicators + ")");
-            mainHandler.post(() -> onAvmStateChanged(-1, indicators));
+        // 用匿名 Listener 而不是 lambda：需要同时实现 onTurnLight 和 onSpeed。
+        turnLightLogObserver = new AvmTurnLightLogObserver(
+                new AvmTurnLightLogObserver.Listener() {
+            @Override
+            public void onTurnLight(int indicators) {
+                if (!appConfig.isBlindSpotGlobalEnabled()) return;
+                if (!appConfig.isTurnSignalLinkageEnabled()) return;
+                // 回调在日志读取线程；窗口创建和动画必须在主线程执行，
+                // 否则会抛 "Animators may only be run on Looper threads"。
+                AppLog.i(TAG, "turnLog -> onAvmStateChanged(" + indicators + ")");
+                mainHandler.post(() -> onAvmStateChanged(-1, indicators));
+            }
+
+            @Override
+            public void onSpeed(int kmh) {
+                lastVehicleSpeedKmh = kmh;
+                speedKnown = true;
+            }
         });
         turnLightLogObserver.start();
     }
@@ -799,6 +814,32 @@ public class BlindSpotService extends Service {
     }
 
     /**
+     * 转向灯补盲的车速门槛。
+     *
+     * <p>23 款原车 360 在低速/停车时会自己弹出，这时再弹 EVCam 补盲窗两个画面会互相打断。
+     * 因此默认只在车速 &gt; 30 km/h 时弹补盲；阈值设为 0 表示不限制。
+     *
+     * <p>还没收到过车速（刚启动）时放行，避免启动初期整体失效。
+     *
+     * @return true 表示允许显示补盲窗
+     */
+    private boolean passesSpeedGate(String cameraPos) {
+        int minKmh = appConfig.getBlindSpotMinSpeedKmh();
+        if (minKmh <= 0) return true;
+        if (!speedKnown) {
+            AppLog.d(TAG, "车速未知，放行补盲: " + cameraPos);
+            return true;
+        }
+        int kmh = lastVehicleSpeedKmh;
+        if (kmh > minKmh) return true;
+        AppLog.i(TAG, "车速 " + kmh + " km/h ≤ " + minKmh
+                + " km/h，交给原车 360，不弹补盲窗: " + cameraPos);
+        // 当前不弹，但转向灯仍在亮：清掉记录，等车速上来再打灯才能重新触发。
+        currentSignalCamera = null;
+        return false;
+    }
+
+    /**
      * 显示盲区摄像头（用于 CarSignalManager API，不使用 debounce）
      */
     private void showBlindSpotCamera(String cameraPos) {
@@ -815,6 +856,9 @@ public class BlindSpotService extends Service {
             AppLog.d(TAG, "超视模式激活中，忽略转向灯信号: " + cameraPos);
             return;
         }
+
+        // 低速时原车 360 会自己弹出，此时不弹补盲窗，避免两个画面打架。
+        if (!passesSpeedGate(cameraPos)) return;
 
         AppLog.i(TAG, "🚦 转向灯触发摄像头: " + cameraPos);
         
