@@ -12,13 +12,13 @@
         android:layout_gravity="center" />
 
     <!-- 23 款：AVM 采集画面（Camera2 不可用，改用录制的同一路取帧） -->
-    <!-- fitCenter 保留 1280x800 完整视野；centerCrop 会裁掉上下 10%，补盲时不该丢车侧画面 -->
+    <!-- centerCrop 铺满窗口不留黑边；1280x800 缩放到 960x600 后上下各裁 40px -->
     <ImageView
         android:id="@+id/blind_spot_avm_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_gravity="center"
-        android:scaleType="fitCenter"
+        android:scaleType="centerCrop"
         android:visibility="gone" />
 
     <!-- 状态栏 -->
