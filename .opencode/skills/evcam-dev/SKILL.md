@@ -175,6 +175,7 @@ adb shell 'su 0 ls -lt /storage/emulated/0/DCIM/EVCam_Video | head'
 |---|---|---|
 | EVS 启动失败/相机未连接 | `ps -A \| grep evs_camera_daemon`；`directSu`/本地 ADB key | diagnostics §3 |
 | 停录后预览断流 | 确认走 `stopRecording()` 而非 `stop()`；看 `recording stopped only, preview kept` | 本页“当前状态” |
+| 首启崩溃 FGS 超时 | `onPause` 是否只看 `sRecording`；权限/图标弹窗误停服务 | performance-memory-storage §2 |
 | 录像 0 字节/不可播 | `EvsVideoRecorder` 的 `segment close size=`；`muxer.stop()` 是否成功 | performance-memory-storage §3 |
 | 录像频繁换段 | 看 `STALL`/`segment rotate` 日志；检查 hook/360 是否触发重启 | architecture §2.4 |
 | 孤儿 `.tmp` | `ls .../*.tmp`；启动后看 `Recovered/` | performance-memory-storage §4 |
