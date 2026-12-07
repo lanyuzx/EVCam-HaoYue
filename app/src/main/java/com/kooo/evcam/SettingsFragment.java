@@ -203,7 +203,7 @@ public class SettingsFragment extends Fragment {
             // 初始化存储清理配置
             initStorageCleanupConfig(view);
 
-            // 24/25 款豪越 L 只使用 EVS 四路，隐藏 Camera2 专属设置。
+            // 23 款豪越 L 只使用 EVS 四路，隐藏 Camera2 专属设置。
             if (appConfig != null && appConfig.isEvsModeEnabled()) {
                 hideView(view, R.id.layout_recording_mode);
                 hideView(view, R.id.layout_recording_camera_selection);

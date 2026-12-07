@@ -1008,7 +1008,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * 当前版本固定为 24/25 款吉利豪越 L：使用四路 EVS 布局。
+     * 当前版本固定为 23 款吉利豪越 L：使用四路 EVS 布局。
      * 不再根据车型切换 E5/L7/手机/自定义/多视角布局。
      */
     private void setupLayoutByCarModel() {

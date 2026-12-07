@@ -69,7 +69,7 @@ public class FileTransferManager {
     private static final long TEMP_FILE_EXPIRE_MS = 60 * 60 * 1000;  // 临时文件过期时间：1小时
     private static final long MIN_VALID_FILE_SIZE = 500 * 1024;  // 最小有效文件大小：500KB（增加到500KB）
 
-    // 借鉴 24/25 款 EvsUsbRelay 的 U 盘保护策略（数值按 23 款现有缓存策略调整）
+    // 借鉴 23 款 EvsUsbRelay 的 U 盘保护策略（数值按 23 款现有缓存策略调整）
     /** 目标盘至少保留的空间，低于该值时暂停传输，避免写满导致录制中断或 U 盘异常。 */
     public static final long TARGET_FREE_RESERVE_BYTES = 64L * 1024 * 1024;
     /** 目标文件先写这个后缀，写完校验通过再改名，避免播放器看到半截文件。 */

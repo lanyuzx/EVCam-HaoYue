@@ -51,7 +51,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="使用前，请务必授予软件所有可能需要的权限。当前版本已固定适配 24/25 款吉利豪越 L。"
+                android:text="使用前，请务必授予软件所有可能需要的权限。当前版本已固定适配 23 款吉利豪越 L。"
                 android:textSize="25sp"
                 android:textColor="@color/dialog_guide_content"
                 android:lineSpacingExtra="4dp" />
@@ -77,7 +77,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="本版本仅支持 24/25 款吉利豪越 L（ECARX VX11_A3）+ EVS 四路；其他车型请勿直接使用。"
+                android:text="本版本仅支持 23 款吉利豪越 L（ECARX VF11-A2 / IHU518G）；其他车型请勿直接使用。"
                 android:textSize="25sp"
                 android:textColor="@color/dialog_guide_content"
                 android:lineSpacingExtra="4dp" />
@@ -141,17 +141,6 @@
             android:layout_height="1dp"
             android:background="@color/dialog_guide_divider"
             android:layout_marginBottom="16dp" />
-
-        <!-- 作者信息 -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="本软件作者 蓝雨（@909434933），当前版本免费开源，如遇收费售卖等商业行为，请告知作者。"
-            android:textSize="20sp"
-            android:textColor="@color/dialog_guide_secondary"
-            android:lineSpacingExtra="3dp"
-            android:gravity="center"
-            android:layout_marginBottom="12dp" />
 
         <!-- 打赏支持 -->
         <TextView
