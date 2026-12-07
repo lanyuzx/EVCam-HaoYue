@@ -87,29 +87,6 @@ public class EvsRawClient {
     private final Bitmap[][] previewBitmaps = new Bitmap[4][2];
     private final int[] previewToggle = new int[4];
 
-    /**
-     * 高质量预览：补盲窗单路全屏显示，1/4 采样放大 2.5 倍会明显发糊，
-     * 所以对需要全分辨率的一路改为逐像素转换。Activity 网格预览保持降采样省 CPU。
-     */
-    private volatile boolean highQualityPreview;
-
-    /** 打开/关闭高质量预览（补盲窗显示时打开）。 */
-    public void setHighQualityPreview(boolean enabled) {
-        if (highQualityPreview == enabled) return;
-        highQualityPreview = enabled;
-        // 采样率变化，旧缓冲尺寸不再匹配，丢弃让下次重建。
-        synchronized (previewBitmaps) {
-            for (int cam = 0; cam < 4; cam++) {
-                previewBitmaps[cam][0] = null;
-                previewBitmaps[cam][1] = null;
-            }
-        }
-    }
-
-    public boolean isHighQualityPreview() {
-        return highQualityPreview;
-    }
-
     private volatile boolean running;
     private volatile boolean connected;
     private Thread thread;
@@ -418,8 +395,7 @@ public class EvsRawClient {
     private Bitmap yuyvToBitmap(int cam, int width, int height, int stride,
                                 byte[] data, int dataSize) {
         // 预览格子不大，采样到 1/4 像素数：先降 CPU，再交给 RGB_565 显示。
-        // 补盲窗单路全屏显示时用 step=1，避免 640x400 拉伸到 1920x720 发糊。
-        final int step = highQualityPreview ? 1 : 2;
+        final int step = 2;
         int outW = Math.max(1, width / step);
         int outH = Math.max(1, height / step);
         int size = outW * outH;

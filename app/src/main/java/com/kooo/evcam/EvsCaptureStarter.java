@@ -456,8 +456,7 @@ public class EvsCaptureStarter {
         while (System.currentTimeMillis() < end) {
             if (isSocketAvailable()) return true;
             try {
-                // 50ms 轮询：socket 通常几十毫秒就绪，原来 500ms 步进平均多等 250ms。
-                Thread.sleep(50);
+                Thread.sleep(500);
             } catch (InterruptedException e) {
                 return false;
             }

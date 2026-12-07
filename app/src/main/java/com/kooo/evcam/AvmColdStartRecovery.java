@@ -144,13 +144,13 @@ public final class AvmColdStartRecovery {
             AppLog.i(TAG, "keep stock AVM: " + first);
             return new Result(false, false, "unsafe state: " + first);
         }
-        // 采样与操作之间间隔 1 秒再确认一次，避免采样和操作之间状态突变。
+        // 采样与操作之间间隔 1 秒再确认一次。
         try {
             Thread.sleep(1000);
         } catch (InterruptedException ie) {
             return new Result(false, false, "interrupted");
         }
-        Probe second = probe(context, 5);
+        Probe second = probe(context);
         if (second == null || !second.safe()) {
             AppLog.i(TAG, "state changed before restart: " + second);
             return new Result(false, false, "state changed: " + second);
@@ -166,46 +166,8 @@ public final class AvmColdStartRecovery {
 
     /** 读取一次原厂 AVM 状态；任何一步失败都返回 null。 */
     static Probe probe(Context context) {
-        return probe(context, 15);
-    }
-
-    /**
-     * 读取一次原厂 AVM 状态。
-     *
-     * <p>所有字段在**一条** root 命令里取回：早期实现分别调用
-     * dumpsys/pidof/logcat/getprop，每次都要新建一个 su 进程（实车 100~250ms），
-     * 合计约 1 秒，是停车恢复慢的主要来源。
-     *
-     * @param logWindowSec 只接受该时长内的挡位/车速行
-     */
-    static Probe probe(Context context, int logWindowSec) {
-        String out = EvsCaptureStarter.runRootCommand(context, buildProbeScript(logWindowSec));
-        if (out == null || out.startsWith("(failed")) return null;
-        return parseProbe(out, logWindowSec);
-    }
-
-    /** 拼一次性读取全部状态的 shell 脚本（供 probe 使用，也便于单测）。 */
-    static String buildProbeScript(int logWindowSec) {
-        return "echo ===DUMP===\n"
-                + "dumpsys ecarx_avm 2>/dev/null"
-                + " | grep -E 'AVM isAVMShowIng|AVM isCameraOpen|AVM isFactoryMode'\n"
-                + "echo ===PID===\n"
-                + "(pidof ecarx_avm.real 2>/dev/null || pidof ecarx_avm 2>/dev/null) | head -n 1\n"
-                + "echo ===LOG===\n"
-                + "p=$(pidof ecarx_avm.real 2>/dev/null || pidof ecarx_avm 2>/dev/null)\n"
-                + "if [ -n \"$p\" ]; then logcat -d -v epoch --pid=$p -s ecarx_avm_state 2>/dev/null"
-                + " | tail -n 400; fi\n"
-                + "echo ===PROP===\n"
-                + "echo \"openstate=$(getprop ecarx.camera.openstate)\"\n"
-                + "echo \"display=$(getprop ecarx.avm.display)\"";
-    }
-
-    /** 解析 {@link #buildProbeScript} 的输出；关键字段缺失时返回 null。 */
-    static Probe parseProbe(String out, int logWindowSec) {
-        String dump = section(out, "===DUMP===", "===PID===");
-        String log = section(out, "===LOG===", "===PROP===");
-        String prop = section(out, "===PROP===", null);
-
+        String dump = EvsCaptureStarter.runRootCommand(context, "dumpsys ecarx_avm");
+        if (dump == null || dump.startsWith("(failed")) return null;
         boolean hidden = false;
         boolean camClosed = false;
         boolean factoryOff = false;
@@ -223,64 +185,52 @@ public final class AvmColdStartRecovery {
         }
         if (!sawHidden) return null;
 
+        // 用原厂 AVM 进程自己的日志判定挡位/车速/倒车，避免用缓存状态。
+        String pid = firstLine(EvsCaptureStarter.runRootCommand(context,
+                "pidof ecarx_avm.real 2>/dev/null || pidof ecarx_avm 2>/dev/null"));
+        if (pid == null || !pid.matches("\\d+")) return null;
+        // 只取该 AVM 进程最近 15 秒内的状态行：旧缓存行不能当作当前挡位。
+        // 原厂每 3 秒上报一次挡位/车速，用 epoch 秒比较；拿不到时间戳时退回最近 200 行。
+        String log = EvsCaptureStarter.runRootCommand(context,
+                "logcat -d -v epoch --pid=" + pid + " -s ecarx_avm_state");
+        if (log == null) log = "";
+        long nowSec = System.currentTimeMillis() / 1000L;
+
         String gear = null;
         String speed = null;
         boolean reverseOff = false;
         boolean softAvmOff = false;
-        // 原厂每 3 秒上报一次挡位/车速，用 epoch 秒比较；拿不到时间戳的行也接受。
-        long nowSec = System.currentTimeMillis() / 1000L;
         for (String line : log.split("\n")) {
             String t = line.trim();
             String ts = t.split("\\s+", 2)[0];
             try {
-                if (nowSec - (long) Double.parseDouble(ts) > logWindowSec) continue;
+                if (nowSec - (long) Double.parseDouble(ts) > 15) continue;
             } catch (NumberFormatException ignored) {
-                // 没有时间戳的行也接受。
+                // 没有时间戳的行（-t 模式）也接受。
             }
             if (t.contains("VehId=Vehicle_Gear value=")) {
                 gear = lastToken(t);
             } else if (t.contains("VehId=Vehicle_IPK_Speed value=")) {
                 speed = lastToken(t);
-            }
-            // 倒车和软开关可能出现在同一行，必须分别判断，不能用 else if 串起来。
-            if (t.contains("isReverseState=")) {
-                reverseOff = tokenValue(t, "isReverseState=") == 0;
-            }
-            if (t.contains("isSoftAvmState=")) {
-                softAvmOff = tokenValue(t, "isSoftAvmState=") == 0;
+            } else if (t.contains("isReverseState=")) {
+                reverseOff = t.endsWith(",isReverseState=0");
+            } else if (t.contains("isSoftAvmState=")) {
+                softAvmOff = t.endsWith(",isSoftAvmState=0");
             }
         }
         boolean parked = "value=0x05".equals(gear);
         boolean stopped = "value=0x00".equals(speed);
 
-        String openState = propValue(prop, "openstate=");
-        String display = propValue(prop, "display=");
-        if (openState != null && !openState.isEmpty() && !"0".equals(openState)) {
+        String openState = getprop(context, "ecarx.camera.openstate");
+        String display = getprop(context, "ecarx.avm.display");
+        if (openState != null && !openState.trim().isEmpty() && !"0".equals(openState.trim())) {
             camClosed = false;
         }
-        if (display != null && !display.isEmpty() && !"0".equals(display)) {
+        if (display != null && !display.trim().isEmpty() && !"0".equals(display.trim())) {
             hidden = false;
         }
         return new Probe(parked, stopped, reverseOff, softAvmOff,
                 hidden, camClosed, factoryOff, gear, speed);
-    }
-
-    /** 取出标记之间的内容；end 为 null 表示到结尾。 */
-    private static String section(String text, String start, String end) {
-        int i = text.indexOf(start);
-        if (i < 0) return "";
-        i += start.length();
-        int j = end == null ? text.length() : text.indexOf(end, i);
-        if (j < 0) j = text.length();
-        return text.substring(i, j).trim();
-    }
-
-    private static String propValue(String block, String key) {
-        for (String line : block.split("\n")) {
-            String t = line.trim();
-            if (t.startsWith(key)) return t.substring(key.length()).trim();
-        }
-        return null;
     }
 
     /** 模块自身的跟随日志，用于界面/诊断显示“为什么没恢复”。 */
@@ -376,27 +326,18 @@ public final class AvmColdStartRecovery {
         return "0".equals(v);
     }
 
-    /**
-     * 取 {@code key} 后面紧跟的整数值（支持 {@code isReverseState=0,isSoftAvmState=0}
-     * 这种同一行多个键值的情况）。取不到返回 -1。
-     */
-    static int tokenValue(String line, String key) {
-        int i = line.indexOf(key);
-        if (i < 0) return -1;
-        int start = i + key.length();
-        int end = start;
-        while (end < line.length() && Character.isDigit(line.charAt(end))) end++;
-        if (end == start) return -1;
-        try {
-            return Integer.parseInt(line.substring(start, end));
-        } catch (NumberFormatException e) {
-            return -1;
-        }
-    }
-
     private static String lastToken(String line) {
         String t = line.trim();
         int i = t.lastIndexOf(' ');
         return i < 0 ? t : t.substring(i + 1).trim();
+    }
+
+    private static String firstLine(String text) {
+        if (text == null || text.startsWith("(failed")) return null;
+        for (String line : text.split("\n")) {
+            String t = line.trim();
+            if (!t.isEmpty()) return t;
+        }
+        return null;
     }
 }
