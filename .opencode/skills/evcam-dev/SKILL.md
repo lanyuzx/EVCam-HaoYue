@@ -27,27 +27,32 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 - `platform` 版：`sharedUserId=android.uid.shell`，uid=2000；`directSu=false`，EVS daemon/360 hook 依赖车机**本地 ADB key**（`evcam_setup.sh` 一次性授权），不需要外部 PC。
 - 车机 ADB：`172.20.10.2:5555`；模拟器：`emulator-5554`。
 
-## 当前状态（2026-12-06，v162 线上包）
+## 当前状态（2026-12-07，v163 修复版）
 
 已落地：
 
 - 四路 EVS 预览/录像/回看；3 分钟分段；10GB 上限。
 - 预览机位可多选，并且**预览机位 = 录像机位**：1 路全屏、2 路左右满屏、3 路以上 2×2；未勾选显示灰色占位，不预览、不录像（不建编码器，省 CPU/存储）；默认四路全开；运行中改勾选立即生效。
 - 时间水印默认开启（`TimeWatermark`，左上角「机位 + 时间」；CPU/GPU 两条路径）。
+- **GPU 直送水印倒置修复**：`GpuYuyvEncoder` 去掉水印纹理多余的 Y 翻转，水印与画面同向。
 - GPS/速度水印（`GpsWatermarkProvider`，设置页开关，需要定位权限）。
 - 停录只停录像，保留 EVS daemon/预览；`isRecording()` 与 `isRunning()` 分离。
 - 录像重启前同步封片；孤儿 `.tmp` 启动时移到 `Recovered/`。
 - hook 客户端线程泄漏修复（`join` + connect 后二次检查 + 2s 读超时）。
 - hook watchdog quiet：非 360 期间 30s 间隔、跳过 ADB 健康检查。
-- 豪越 L 自动补盲触发（CarSignalManager / VHAL / Logcat）；其他车型预设隐藏。
+- **360/倒车稳定优先**：旁路 hook 默认关闭并做一次性安全迁移；360 一出现就停 hook 录制、杀 daemon、退出 hooked engine 恢复 stock；360 期间不再启动 hook；退出静默期 4 秒。
+- **偶发无画面自愈**：已连接但 5 秒无首帧、或正常出流后 8 秒断流，看门狗直接重启 daemon；`onResume` 也会主动做一次断流恢复，不用杀 App 重进。
+- **桌面图标兜底**：Manifest 增加 `CAR_LAUNCHER` 分类；首次启动尝试 `requestPinShortcut` 固定桌面快捷方式（Launcher 支持时）。
+- 补盲代码完整，但**实车触发未验证**（CarSignalManager / VHAL / Logcat）；v163 先隐藏侧边栏「补盲选项 / 超视模式」入口，验证后再放开。
 - 无副屏时隐藏“副屏补盲/调整副屏位置”，服务层也跳过。
-- 360 期间用原厂渲染帧继续录像，原厂 360 始终优先。
+- 预览双击不再误触发调试信息：调试手势改为 `GestureDetector.onSingleTapConfirmed`，双击不计入 5 连击。
 
 尚未实现/硬限制：
 
 - 录音音轨、RTSP、真正 360 拼接、停车监控低功耗。
 - Camera2 直接取流、4K/60fps、控制原厂 360 UI、无副屏时副屏补盲。
 - `directSu=false`，App 内不能直接 root；只能依赖本地 ADB key。
+- daemon 的 SIGTERM 优雅退出 / 内部无帧自愈尚未改二进制，当前靠 App 看门狗重启。
 
 ## 分支策略（重要，先读）
 
@@ -158,8 +163,8 @@ adb shell 'su 0 ls -lt /storage/emulated/0/DCIM/EVCam_Video | head'
 - 2026 分支另有：右上角 `EvsTimestampOverlay`、清晰 3Mbps、默认开启；不要和当前分支的 `TimeWatermark` 混为一谈。
 - 分段默认 3 分钟；存储上限 10GB；文件 `yyyyMMdd_HHmmss_{front|back|left|right}.mp4`，录制中 `.mp4.tmp`。
 - 预览/录像共用一份机位 mask（`AppConfig.getHookPreviewMask()`，默认 `0xF`）：勾选才建编码器；运行中改勾选走 `EvsRecordingManager.setRecordMask()`，先封片再停，恢复勾选用新时间戳补录。
-- 看门狗：6s 巡检，15s 无帧，连续 2 次，30s 冷却。
-- 360：100ms 轮询；原厂优先；hook 失败 fail-open 恢复 stock。
+- 看门狗：6s 巡检；正常断流 8s、已连接无首帧 5s；重启冷却 15s。
+- 360/倒车：100ms 轮询；原厂优先；hook 默认关闭；360 期间停 hook + daemon，退出静默 4s 再恢复。
 - 试用/授权：1 天试用，4 处落盘 + `last_seen` 高水位；9 位 HMAC 注册码；无万能码；连错 5 次锁 30s、10 次锁 5 分钟。
 - 时间水印：当前分支左上角「机位+时间」，v161 默认开启；GPS 第二行默认关闭。
 - 补盲：默认“豪越 L 自动探测”；无副屏时副屏入口隐藏。

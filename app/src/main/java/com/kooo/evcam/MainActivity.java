@@ -3845,6 +3845,42 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    // ==================== 桌面快捷方式 ====================
+
+    /**
+     * 部分车机 Launcher 只显示白名单/系统应用，不会自动把三方 APK 放进桌面。
+     * 首次启动时尝试请求系统“固定快捷方式”，用户确认后可直接从桌面打开。
+     * 不支持该 API 的 Launcher 会静默跳过，不影响正常使用。
+     */
+    private void requestPinShortcutOnce() {
+        try {
+            android.content.pm.ShortcutManager sm =
+                    (android.content.pm.ShortcutManager) getSystemService(
+                            android.content.Context.SHORTCUT_SERVICE);
+            if (sm == null || !sm.isRequestPinShortcutSupported()) return;
+            android.content.SharedPreferences prefs =
+                    getSharedPreferences("app_settings", MODE_PRIVATE);
+            if (prefs.getBoolean("pin_shortcut_requested", false)) return;
+
+            android.content.Intent intent = new android.content.Intent(this, MainActivity.class);
+            intent.setAction(android.content.Intent.ACTION_MAIN);
+            intent.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+            android.content.pm.ShortcutInfo shortcut =
+                    new android.content.pm.ShortcutInfo.Builder(this, "evcam_main")
+                            .setShortLabel("四眼卫士")
+                            .setLongLabel("四眼卫士")
+                            .setIcon(android.graphics.drawable.Icon.createWithResource(
+                                    this, R.mipmap.ic_launcher))
+                            .setIntent(intent)
+                            .build();
+            boolean requested = sm.requestPinShortcut(shortcut, null);
+            prefs.edit().putBoolean("pin_shortcut_requested", true).apply();
+            AppLog.i(TAG, "requestPinShortcut requested=" + requested);
+        } catch (Throwable t) {
+            AppLog.w(TAG, "requestPinShortcut failed: " + t.getMessage());
+        }
+    }
+
     // ==================== 调试信息覆盖层（连点5下显示） ====================
 
     /**
@@ -5692,6 +5728,11 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         setupEvsRawPreview();
+        // 偶发“已连接但没画面”：回到前台时自动做一次断流恢复，
+        // 不需要用户杀掉 App 再重进。
+        EvsRecordingService.recoverIfStalled("onResume");
+        // 部分车机 Launcher 不扫描三方应用；首次启动尝试固定一个桌面快捷方式。
+        requestPinShortcutOnce();
         startSystemMonitor();
         boolean wasInBackground = isInBackground;
         isInBackground = false;

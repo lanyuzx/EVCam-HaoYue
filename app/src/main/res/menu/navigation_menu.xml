@@ -20,15 +20,19 @@
     <!-- 设置区 -->
     <item android:title="系统">
         <menu>
+            <!-- 补盲实车触发尚未验证（CarSignalManager/VHAL/Logcat），v163 先隐藏入口。
+                 验证通过后把 nav_secondary_display / nav_supervision_mode 的 visible 改回 true。 -->
             <item
                 android:id="@+id/nav_secondary_display"
                 android:icon="@drawable/ic_nav_blind_spot"
                 android:checkable="true"
+                android:visible="false"
                 android:title="补盲选项" />
             <item
                 android:id="@+id/nav_supervision_mode"
                 android:icon="@drawable/ic_nav_supervision"
                 android:checkable="true"
+                android:visible="false"
                 android:title="超视模式" />
             <item
                 android:id="@+id/nav_settings"

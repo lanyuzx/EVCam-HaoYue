@@ -76,6 +76,8 @@
 - 启动时把超过 30s 的孤儿 `.tmp` 移到 `Recovered/`。
 - `EvsRawClient.stop()` 增加 `join(500ms)` + connect 后二次检查 `running` + socket 读 2s 超时，修复 hook client 线程/内存泄漏。
 - `EvsHookShareController` 增加 quiet 模式：非 360 期间 30s 间隔并跳过 ADB 健康检查；360 期间恢复 5s。
+- **v163 360 稳定优先**：旁路 hook 默认关闭并一次性迁移关闭；360/倒车一出现就停 hook 录制、杀 daemon、退出 hooked engine 恢复 stock；退出静默 4 秒再恢复。
+- **v163 无画面自愈**：已连接无首帧 5 秒、正常出流后 8 秒断流即重启 daemon；`onResume` 主动触发一次恢复；重启冷却 15 秒。
 
 ### 水印 / 补盲
 
@@ -204,7 +206,7 @@ adb logcat -d | grep -E "EVS segment rotate|EVS recorders started|segment close"
 | 10 次起停 | 无新增孤儿 `.tmp`，每段都封片 |
 | 3 分钟轮转 | `elapsedMs` ≈ 180000 |
 | 内存 | PSS 稳定在 110–140MB，`EvsRawClient` 只有 1 个 |
-| 360 | 原厂画面优先；hook 继续录；退出恢复预览 |
+| 360 | 原厂画面优先；hook 默认关闭；360 期间暂停 EVS；退出 4s 后恢复 |
 | 水印 | 新段四路都有时间；GPS 开启时有第二行 |
 | U 盘 | FAT32 MBR/exFAT 可挂载、可转存 |
 | 孤儿 | 旧 `.tmp` 在 `Recovered/`，回看列表干净 |

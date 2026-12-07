@@ -97,6 +97,8 @@
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
+                <!-- 部分车机 Launcher 只认 Automotive 的 CAR_LAUNCHER 分类。 -->
+                <category android:name="android.intent.category.CAR_LAUNCHER" />
             </intent-filter>
         </activity>
 

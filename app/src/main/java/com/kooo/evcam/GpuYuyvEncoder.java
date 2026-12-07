@@ -46,7 +46,8 @@ final class GpuYuyvEncoder {
             "    if (pos.x >= uOverlayRect.x && pos.x < uOverlayRect.x + uOverlayRect.z &&\n" +
             "        pos.y >= uOverlayRect.y && pos.y < uOverlayRect.y + uOverlayRect.w) {\n" +
             "      vec2 ouv = (pos - uOverlayRect.xy) / vec2(uOverlayRect.z, uOverlayRect.w);\n" +
-            "      ouv.y = 1.0 - ouv.y;\n" +
+            // 水印位图由 GLUtils 按 top-down 上传；pos 已转换成左上角坐标，
+            // 不能再翻转 Y，否则文字会上下倒置（GPU 直送路径）。
             "      vec4 o = texture2D(uOverlay, ouv);\n" +
             "      rgb = mix(rgb, o.rgb, o.a);\n" +
             "    }\n" +

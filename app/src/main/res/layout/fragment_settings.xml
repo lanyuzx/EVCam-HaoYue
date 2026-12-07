@@ -398,7 +398,7 @@
                         android:id="@+id/tv_hook_share_desc"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="接管原厂渲染进程，用四路原始帧继续录制；仅平台版可用，异常时自动恢复原厂服务"
+                        android:text="实验：接管原厂渲染继续录制；默认关闭。部分车型开启后倒车 360 可能黑屏，稳定性优先时请保持关闭"
                         android:textColor="@color/text_secondary"
                         android:textSize="14sp"
                         android:layout_marginTop="4dp" />

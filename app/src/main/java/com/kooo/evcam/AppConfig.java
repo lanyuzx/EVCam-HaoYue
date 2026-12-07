@@ -22,6 +22,8 @@ public class AppConfig {
     private static final String KEY_EVS_AUTO_RECORD_ON_BOOT = "evs_auto_record_on_boot";  // EVS 开机自动录制
     private static final String KEY_EVS_MODE_ENABLED = "evs_mode_enabled";  // 启用 EVS 四路模式（不再开 Camera2）
     private static final String KEY_EVS_HOOK_SHARE = "evs_hook_share_enabled";  // 实验：接管原厂渲染旁路取帧
+    /** v163：旁路 hook 会导致部分车型倒车 360 黑屏，做一次性安全关闭迁移。 */
+    private static final String KEY_EVS_HOOK_SHARE_SAFE_MIGRATION = "evs_hook_share_safe_migration_v1";
     private static final String KEY_EVS_GPU_ENCODER = "evs_gpu_encoder_enabled";  // 实验：前视 GPU 直送编码
     private static final String KEY_EVS_HOOK_PREVIEW_MASK = "evs_hook_preview_mask";  // 360 期间预览机位位图
     private static final String KEY_SCREEN_OFF_RECORDING = "screen_off_recording";  // 息屏录制（锁车录制）
@@ -654,15 +656,20 @@ public class AppConfig {
 
     /**
      * 实验：360/倒车时接管原厂渲染进程，旁路四路原始帧继续录像。
-     * 平台版默认开启；标准版永远返回 false。
+     * platform 版默认关闭；360/倒车优先，避免 hook 和原厂引擎抢 EVS 摄像头。
      */
     public boolean isHookShareEnabled() {
         if (!isHookShareSupported()) return false;
-        // 老版本装过但没点过这个开关的，迁移为默认开启；用户明确关过的仍尊重 false。
-        if (!prefs.contains(KEY_EVS_HOOK_SHARE)) {
-            prefs.edit().putBoolean(KEY_EVS_HOOK_SHARE, true).apply();
+        // v163 一次性迁移：旧版本默认开启，但实车出现倒车 360 黑屏/卡死，
+        // 这里统一关闭一次；用户之后仍可在设置页手动重新开启。
+        if (!prefs.getBoolean(KEY_EVS_HOOK_SHARE_SAFE_MIGRATION, false)) {
+            prefs.edit()
+                    .putBoolean(KEY_EVS_HOOK_SHARE, false)
+                    .putBoolean(KEY_EVS_HOOK_SHARE_SAFE_MIGRATION, true)
+                    .apply();
+            return false;
         }
-        return prefs.getBoolean(KEY_EVS_HOOK_SHARE, true);
+        return prefs.getBoolean(KEY_EVS_HOOK_SHARE, false);
     }
 
     public void setHookShareEnabled(boolean enabled) {

@@ -169,6 +169,44 @@ public class EvsRecordingService extends Service {
         return c != null ? c.getLastFrameUptime() : 0;
     }
 
+    /**
+     * 主界面回到前台时调用：已连接但长时间没有新帧，主动触发一次恢复。
+     * 解决“偶发没画面，必须杀掉 App 重进”的问题。
+     */
+    public static void recoverIfStalled(String reason) {
+        EvsRecordingService service = sInstance;
+        if (service == null) return;
+        new Thread(() -> service.recoverIfStalledInternal(reason),
+                "EvsStallRecover").start();
+    }
+
+    private void recoverIfStalledInternal(String reason) {
+        if (destroyed || avmPaused || avmResuming || hookRecording) return;
+        EvsRawClient c = client;
+        if (c == null || !c.isConnected()) return;
+        long now = SystemClock.uptimeMillis();
+        long last = c.getLastFrameUptime();
+        long connectedAt = c.getConnectedAtUptime();
+        long ref = Math.max(last, connectedAt);
+        if (ref == 0) return;
+        long since = now - ref;
+        long threshold = last == 0 ? NO_FIRST_FRAME_MS : STALL_MS;
+        if (since < threshold) return;
+        if (now - lastRestartAt < 3000) return;
+        lastRestartAt = now;
+        lastHealthy = false;
+        updateNotification(NOTIF_STALL);
+        AppLog.w(TAG, "stall recovery on " + reason + ": last=" + last
+                + " connectedAt=" + connectedAt + " since=" + since);
+        try {
+            EvsCaptureStarter.Result r = EvsCaptureStarter.restartDaemon(this);
+            AppLog.i(TAG, "stall recovery restart ok=" + r.ok
+                    + " msg=" + r.message);
+        } catch (Throwable t) {
+            AppLog.w(TAG, "stall recovery failed: " + t.getMessage());
+        }
+    }
+
     public static String getEvsFrameCountSummary() {
         EvsRawClient c = activeClient();
         return c != null ? c.getFrameCountSummary() : "";
@@ -196,8 +234,10 @@ public class EvsRecordingService extends Service {
 
     // 看门狗参数
     private static final long WATCHDOG_INTERVAL_MS = 6000;
-    private static final long STALL_MS = 15000;
-    private static final long RESTART_COOLDOWN_MS = 30000;
+    private static final long STALL_MS = 8000;
+    /** 已连接但一帧都没收到：超过这个时间直接判定异常，不等两轮。 */
+    private static final long NO_FIRST_FRAME_MS = 5000;
+    private static final long RESTART_COOLDOWN_MS = 15000;
     private static final int STALE_CHECKS_TO_RESTART = 2;
     /** 360/倒车检测轮询：100ms，尽量在原车引擎打开摄像头前释放 EVS */
     private static final long AVM_WATCH_INTERVAL_MS = 100;
@@ -519,8 +559,9 @@ public class EvsRecordingService extends Service {
                     newManager.start(newClient, "service-start");
                     sRecording = true;
                 } else {
-                    // 服务启动时 360 已在前台：若旁路链路已经就绪，直接录 hook 帧。
-                    startHookRecording();
+                    // 服务启动时 360 已在前台：保持暂停，原厂 360 优先。
+                    // 不再启动 hook，避免和原厂引擎抢 EVS 摄像头导致黑屏。
+                    AppLog.i(TAG, "AVM active at startup, stay paused (stock priority)");
                 }
                 newClient.start();
             }
@@ -613,15 +654,16 @@ public class EvsRecordingService extends Service {
             pauseForAvm();
         } else if (!active && avmPaused && !avmResuming) {
             resumeAfterAvm();
-        } else if (active && avmPaused && !avmResuming && !hookRecording) {
-            // 启动时 360 已在前台、或恢复途中又进入 360：链路就绪时补挂 hook 录制。
-            startHookRecording();
         }
+        // 360/倒车期间不再启动 hook；原厂 360 优先，等退出后再恢复 daemon。
     }
 
     /**
-     * 原生 360 / 倒车影像在前台：立即停录 + 杀掉 daemon，释放 EVS camera。
-     * 不杀 daemon 的话它会一直占着 avm 摄像头，原生 360 打开就会卡死。
+     * 原生 360 / 倒车影像在前台：立即停录 + 杀掉 daemon + 退出 hook，
+     * 释放 EVS camera，保证原厂 360 优先。
+     *
+     * 注意：HAL 只允许一个活跃消费者，daemon/hook 任何一个还活着都可能
+     * 让原厂 360 画面冻结，所以这里必须把两条链路都停掉。
      */
     private void pauseForAvm() {
         avmPaused = true;
@@ -630,7 +672,11 @@ public class EvsRecordingService extends Service {
         AppLog.w(TAG, "AVM foreground, pause EVS recording: "
                 + AvmForegroundMonitor.describe(this));
         updateNotification(NOTIF_AVM);
-        // 先杀 daemon，尽快把 EVS camera 让给原生 360/倒车
+
+        // 1. 先停 hook 录制客户端（如果正在录），但先不恢复引擎。
+        stopHookRecording();
+
+        // 2. 杀掉 daemon，尽快把 EVS camera 让给原生 360/倒车。
         try {
             EvsCaptureStarter.Result r = EvsCaptureStarter.stopDaemon(this);
             if (!r.ok) {
@@ -639,7 +685,21 @@ public class EvsRecordingService extends Service {
         } catch (Throwable t) {
             AppLog.w(TAG, "stopDaemon failed: " + t.getMessage());
         }
-        // 再关闭当前分段，保证 mp4 的 moov 完整
+
+        // 3. 退出 hook 引擎并恢复 stock；挂倒挡时不能让 hooked engine 继续占着。
+        EvsHookShareController hs = hookShare;
+        if (hs != null) {
+            try {
+                hs.stop();
+                AppLog.i(TAG, "hook engine stopped for AVM, stock restored");
+            } catch (Throwable t) {
+                AppLog.w(TAG, "hook stop for AVM failed: " + t.getMessage());
+            }
+            hookShare = null;
+        }
+        hookShareFailed = false;
+
+        // 4. 关闭当前分段，保证 mp4 的 moov 完整。
         EvsRecordingManager m = manager;
         if (m != null) {
             try {
@@ -649,10 +709,7 @@ public class EvsRecordingService extends Service {
             }
         }
         sRecording = false;
-        // 例外：旁路链路已就绪时，用原厂渲染帧继续录，而不是暂停。
-        startHookRecording();
-        updateNotification(hookRecording ? NOTIF_HOOK
-                : (recordingEnabled ? NOTIF_AVM : NOTIF_PREVIEW));
+        updateNotification(recordingEnabled ? NOTIF_AVM : NOTIF_PREVIEW);
     }
 
     private void resumeAfterAvm() {
@@ -956,7 +1013,10 @@ public class EvsRecordingService extends Service {
             // 用「最后帧 / 本次连接」的较大值，避免重连后用旧帧时间误判断流。
             long ref = Math.max(last, connectedAt);
             long since = ref != 0 ? now - ref : Long.MAX_VALUE;
-            boolean stale = connected && ref != 0 && since > STALL_MS;
+            // 已连接但一帧都没收到：HAL 可能被原厂 360/其他客户端抢占，
+            // 不用等两轮看门狗，5 秒内直接重启 daemon。
+            long threshold = last == 0 ? NO_FIRST_FRAME_MS : STALL_MS;
+            boolean stale = connected && ref != 0 && since > threshold;
 
             if (connected && !stale) {
                 staleChecks = 0;
@@ -970,7 +1030,8 @@ public class EvsRecordingService extends Service {
 
             if (stale) {
                 staleChecks++;
-                if (staleChecks < STALE_CHECKS_TO_RESTART) return;
+                int need = (last == 0) ? 1 : STALE_CHECKS_TO_RESTART;
+                if (staleChecks < need) return;
             } else {
                 staleChecks = 0;
             }
