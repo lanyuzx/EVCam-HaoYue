@@ -240,7 +240,7 @@ public class EvsCaptureStarter {
     public static final boolean HOOK_MODE = true;
 
     /** hook 二进制版本标记，替换 assets/evs_hook/evs9_hook.so 时递增。 */
-    public static final String HOOK_VERSION = "v3-10fps-hook-nonblock";
+    public static final String HOOK_VERSION = "v6-serialized-bind-retry";
     private static final String HOOK_ASSET = "evs_hook/evs9_hook.so";
     private static final String HOOK_TMP = "/data/local/tmp/evs9_hook.so";
     /**
@@ -249,8 +249,16 @@ public class EvsCaptureStarter {
      */
     private static final String HOOK_PAUSE_FILE = "/data/local/tmp/evcam_hook_pause";
     private static volatile Boolean sHookCapturePaused;
+    /** 串行化 hook 启停：MainActivity 自动启动、Service 升级、看门狗重启可能并发。 */
+    private static final Object HOOK_LOCK = new Object();
 
     public static Result ensureHook(Context context) {
+        synchronized (HOOK_LOCK) {
+            return ensureHookLocked(context);
+        }
+    }
+
+    private static Result ensureHookLocked(Context context) {
         sLastStatus = "hook: starting";
         try {
             if (isSocketAvailable()) {
@@ -283,12 +291,32 @@ public class EvsCaptureStarter {
 
     /** 停掉 hook 注入，恢复原生 evsengine / evsapp。 */
     public static Result stopHook(Context context) {
+        synchronized (HOOK_LOCK) {
+            return stopHookLocked(context, true);
+        }
+    }
+
+    /**
+     * 停止 hook 注入。
+     *
+     * @param restoreStock true 时重新拉起原生 evsengine/evsapp（App 退出/恢复原生）；
+     *                     false 时只停掉，交给 ensureHook 启动带 hook 的引擎（重启场景）。
+     */
+    private static Result stopHookLocked(Context context, boolean restoreStock) {
         sLastStatus = "hook: stopping";
         sHookCapturePaused = null;
         try {
+            // 先 stop 服务，再 kill；循环等待进程真正退出，避免旧进程的子进程
+            // 继续持有 @evcam_evs，导致新引擎 bind EADDRINUSE。
             String command = "rm -f " + HOOK_PAUSE_FILE + "; "
-                    + "killall evsengine evsapp 2>/dev/null; "
-                    + "start evsapp; start evsengine; echo HOOK_STOPPED";
+                    + "stop evsapp; stop evsengine; "
+                    + "i=0; while [ $i -lt 40 ]; do "
+                    + "  ps -A -o NAME 2>/dev/null | grep -qE '^evsengine$|^evsapp$' || break; "
+                    + "  killall evsengine evsapp 2>/dev/null; sleep 0.1; i=$((i+1)); "
+                    + "done; "
+                    + "killall -9 evsengine evsapp 2>/dev/null; sleep 0.3; "
+                    + (restoreStock ? "start evsapp; start evsengine; " : "")
+                    + "echo HOOK_STOPPED";
             String output = runRootCommand(context, command);
             sLastStatus = "hook: stop " + output.trim();
             return new Result(output.contains("HOOK_STOPPED"), output.trim());
@@ -319,16 +347,37 @@ public class EvsCaptureStarter {
 
     /** 重新注入 hook（看门狗在断流时调用）。 */
     public static Result restartHook(Context context) {
-        sLastStatus = "hook: restarting";
-        try {
-            stopHook(context);
-            Thread.sleep(800);
-            return ensureHook(context);
-        } catch (Throwable t) {
-            sLastStatus = "hook: restart error " + t;
-            AppLog.e(TAG, "restartHook failed", t);
-            return new Result(false, t.toString());
+        synchronized (HOOK_LOCK) {
+            sLastStatus = "hook: restarting";
+            try {
+                // 只停不恢复 stock，随后 ensureHook 启动带 hook 的引擎，避免中间
+                // 拉起原生引擎又被立刻杀掉。
+                stopHookLocked(context, false);
+                if (!waitSocketGone(3000)) {
+                    AppLog.w(TAG, "old hook socket still present before restart");
+                }
+                Thread.sleep(300);
+                return ensureHookLocked(context);
+            } catch (Throwable t) {
+                sLastStatus = "hook: restart error " + t;
+                AppLog.e(TAG, "restartHook failed", t);
+                return new Result(false, t.toString());
+            }
         }
+    }
+
+    /** 等旧 socket 消失（进程全部退出后抽象 socket 才会释放）。 */
+    private static boolean waitSocketGone(long timeoutMs) {
+        long end = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < end) {
+            if (!isSocketAvailable()) return true;
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException e) {
+                return false;
+            }
+        }
+        return !isSocketAvailable();
     }
 
     private static String runRootScript(Context context, File script) throws Exception {
@@ -347,13 +396,24 @@ public class EvsCaptureStarter {
                 "rm -f " + HOOK_PAUSE_FILE + "\n" +
                 "stop evsapp\n" +
                 "stop evsengine\n" +
-                "sleep 1\n" +
-                "killall evsengine evsapp 2>/dev/null\n" +
-                "sleep 1\n" +
+                "i=0\n" +
+                "while [ $i -lt 40 ]; do\n" +
+                "  ps -A -o NAME 2>/dev/null | grep -qE '^evsengine$|^evsapp$' || break\n" +
+                "  killall evsengine evsapp 2>/dev/null\n" +
+                "  sleep 0.1\n" +
+                "  i=$((i+1))\n" +
+                "done\n" +
+                "killall -9 evsengine evsapp 2>/dev/null\n" +
+                "sleep 0.5\n" +
                 "cd /data/local/tmp\n" +
                 "setsid env LD_PRELOAD=" + HOOK_TMP + " /system/bin/evsengine " +
                 ">/data/local/tmp/evs9_engine.log 2>&1 </dev/null &\n" +
-                "sleep 2\n" +
+                "i=0\n" +
+                "while [ $i -lt 50 ]; do\n" +
+                "  grep -q evcam_evs /proc/net/unix 2>/dev/null && break\n" +
+                "  sleep 0.1\n" +
+                "  i=$((i+1))\n" +
+                "done\n" +
                 "start evsapp\n" +
                 "echo HOOK_OK\n";
         try (FileOutputStream out = new FileOutputStream(script)) {

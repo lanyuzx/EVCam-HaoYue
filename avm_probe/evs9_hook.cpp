@@ -63,6 +63,16 @@ static int64_t g_wrap_calls = 0;
 
 // ---------- 简单文件日志 ----------
 static void flog(const char* fmt, ...) {
+    // 长时间运行不要让 trace 无限增长：超过 512KB 轮转一次。
+    static int s_writes = 0;
+    if ((++s_writes & 0x3f) == 0) {
+        struct stat st;
+        if (stat("/data/local/tmp/hook_trace.log", &st) == 0 &&
+            st.st_size > 512 * 1024) {
+            rename("/data/local/tmp/hook_trace.log",
+                   "/data/local/tmp/hook_trace.old.log");
+        }
+    }
     FILE* f = fopen("/data/local/tmp/hook_trace.log", "a");
     if (f == nullptr) return;
     struct timespec ts;
@@ -97,6 +107,15 @@ static bool safe_read(const void* remote, void* out, size_t bytes) {
 static pthread_mutex_t g_client_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int g_clients[8];
 static int g_client_count = 0;
+/** 监听 fd。fork 出来的子进程会继承它，必须在子进程里关闭，否则父进程退出后
+ *  @evcam_evs 仍被占用，新引擎 bind 会 EADDRINUSE。 */
+static int g_server_fd = -1;
+static void close_server_in_child() {
+    if (g_server_fd >= 0) {
+        close(g_server_fd);
+        g_server_fd = -1;
+    }
+}
 
 // ---------- pending frame (single slot, newest wins) ----------
 static pthread_mutex_t g_queue_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -137,6 +156,7 @@ struct RawFrame {
     uint32_t height;
     uint32_t format;
     uint32_t stride;
+    int64_t timestamp_ns;
 };
 static const int RAW_QUEUE_SIZE = 4;
 static RawFrame g_raw[RAW_QUEUE_SIZE];
@@ -169,12 +189,10 @@ static void install_svm_deinit_hook();
 static pthread_mutex_t g_camera_lock = PTHREAD_MUTEX_INITIALIZER;
 static void* g_camera_self[8] = {nullptr};
 static int g_camera_count = 0;
-static int64_t g_last_send_ms[8] = {0};
 
 static const uint32_t FRAME_MAGIC = 0x45564331;
 static const uint32_t FLAG_MMAP_FAILED = 1;
 
-static const int64_t SEND_INTERVAL_MS = 100;
 static const size_t MAX_FRAME_BYTES = 32u * 1024u * 1024u;
 
 // ION 横幅（Android 9 VX11-A5 实测）：5120x800、YUYV 2B/px，四路各占 1280 宽。
@@ -297,6 +315,7 @@ static void* server_thread(void*) {
         LOGI("socket failed errno=%d", errno);
         return nullptr;
     }
+    g_server_fd = server;
 
     struct sockaddr_un addr;
     memset(&addr, 0, sizeof(addr));
@@ -305,9 +324,18 @@ static void* server_thread(void*) {
     addr.sun_path[0] = '\0';
     memcpy(addr.sun_path + 1, name, strlen(name));
     socklen_t len = offsetof(struct sockaddr_un, sun_path) + 1 + strlen(name);
-    if (bind(server, (struct sockaddr*)&addr, len) != 0) {
+
+    // 旧引擎/子进程可能还占着抽象名字。最多重试 3 秒，等 Java 侧的 kill 循环生效。
+    int bind_tries = 0;
+    while (bind(server, (struct sockaddr*)&addr, len) != 0) {
+        if (errno == EADDRINUSE && bind_tries++ < 30) {
+            LOGI("bind @%s EADDRINUSE, retry %d", name, bind_tries);
+            usleep(100000);
+            continue;
+        }
         LOGI("bind @%s failed errno=%d", name, errno);
         close(server);
+        g_server_fd = -1;
         return nullptr;
     }
     listen(server, 4);
@@ -364,7 +392,7 @@ static void dump_raw(int camera_id, const void* data, size_t size, uint32_t w,
 
 // 从 ION 横幅切出一路 quarter，做成一条带 YUYV fourcc 的消息入队。
 static void enqueue_quarter(uint32_t cam_id, const uint8_t* banner,
-                            size_t banner_rows) {
+                            size_t banner_rows, int64_t timestamp_ns) {
     size_t rows = banner_rows < BANNER_H ? banner_rows : BANNER_H;
     PendingFrame frame;
     memset(&frame.header, 0, sizeof(frame.header));
@@ -376,10 +404,7 @@ static void enqueue_quarter(uint32_t cam_id, const uint8_t* banner,
     frame.header.stride = CAM_W * 2;  // bytes/row (协议 stride 与 App 端一致按字节)
     frame.header.size = (uint32_t)(CAM_W * 2 * BANNER_H);
     frame.header.flags = 0;
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    frame.header.timestamp_ns =
-        (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+    frame.header.timestamp_ns = (uint64_t)timestamp_ns;
     frame.data = (uint8_t*)malloc((size_t)CAM_W * 2 * BANNER_H);
     uint8_t* dst = frame.data;
     for (size_t y = 0; y < rows; y++) {
@@ -416,7 +441,8 @@ static bool save_fdump(uint32_t cam, const void* data, size_t bytes) {
     return written == bytes;
 }
 
-static void send_banner_frames_stable(void* base, size_t fdsize, int buf_fd) {
+static void send_banner_frames_stable(void* base, size_t fdsize, int buf_fd,
+                                      int64_t timestamp_ns) {
     size_t banner_rows = fdsize / ((size_t)BANNER_W * 2);
     if (banner_rows == 0) return;
     if (banner_rows > BANNER_H) banner_rows = BANNER_H;
@@ -448,7 +474,7 @@ static void send_banner_frames_stable(void* base, size_t fdsize, int buf_fd) {
         memcpy(copyA, p, banner_bytes);
     }
     for (uint32_t cam = 0; cam < 4; cam++) {
-        enqueue_quarter(cam, copyA, banner_rows);
+        enqueue_quarter(cam, copyA, banner_rows, timestamp_ns);
     }
     if (!stable) flog("banner unstable, sent copy B");
 }
@@ -456,7 +482,7 @@ static void send_banner_frames_stable(void* base, size_t fdsize, int buf_fd) {
 // 非横幅回退：按 desc 字段发单帧。
 static void send_single_frame(int camera, const void* base, size_t size,
                               uint32_t w, uint32_t h, uint32_t fmt,
-                              uint32_t stride) {
+                              uint32_t stride, int64_t timestamp_ns) {
     PendingFrame frame;
     memset(&frame.header, 0, sizeof(frame.header));
     frame.header.magic = FRAME_MAGIC;
@@ -467,10 +493,7 @@ static void send_single_frame(int camera, const void* base, size_t size,
     frame.header.stride = stride;
     frame.header.size = (uint32_t)size;
     frame.header.flags = 0;
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    frame.header.timestamp_ns =
-        (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+    frame.header.timestamp_ns = (uint64_t)timestamp_ns;
     frame.data = (uint8_t*)malloc(size);
     memcpy(frame.data, base, size);
     enqueue(&frame);
@@ -533,12 +556,12 @@ static void* capture_thread(void*) {
                     warned = true;
                 }
             }
-            send_banner_frames_stable(base, fdsize, rf.fd);
+            send_banner_frames_stable(base, fdsize, rf.fd, rf.timestamp_ns);
             ds.flags = DMA_BUF_SYNC_READ | DMA_BUF_SYNC_END;
             ioctl(rf.fd, DMA_BUF_IOCTL_SYNC, &ds);
         } else {
             send_single_frame(rf.camera, base, fdsize, rf.width, rf.height,
-                              rf.format, rf.stride);
+                              rf.format, rf.stride, rf.timestamp_ns);
         }
         munmap(base, fdsize);
         close(rf.fd);
@@ -560,13 +583,20 @@ static void* hook_hidl_assign(void* self, const void* other) {
     bool ok = (other != nullptr &&
                safe_read(desc, head, sizeof(head)));
     uint32_t w = 0, h = 0, fmt = 0, usage = 0, stride = 0;
+    uint32_t pixel_size = 0, buffer_id = 0;
     const void* handle = nullptr;
     if (ok) {
+        // Android 9 vendor BufferDesc（实机反汇编确认 memHandle 在 0x20）：
+        //   0x00 width / 0x04 height / 0x08 stride / 0x0c pixelSize
+        //   0x10 format / 0x14 usage / 0x18 bufferId / 0x20 memHandle
+        // 注意：与 Android 11 的字段顺序不同，不能复用 A11 偏移。
         memcpy(&w, head + 0x00, 4);
         memcpy(&h, head + 0x04, 4);
-        memcpy(&fmt, head + 0x08, 4);
-        memcpy(&usage, head + 0x0c, 4);
-        memcpy(&stride, head + 0x10, 4);
+        memcpy(&stride, head + 0x08, 4);
+        memcpy(&pixel_size, head + 0x0c, 4);
+        memcpy(&fmt, head + 0x10, 4);
+        memcpy(&usage, head + 0x14, 4);
+        memcpy(&buffer_id, head + 0x18, 4);
         memcpy(&handle, head + 0x20, 8);
     }
 
@@ -578,37 +608,34 @@ static void* hook_hidl_assign(void* self, const void* other) {
     if (ok && dumped_headers < 12) {
         dumped_headers++;
         flog("desc[%d] self=%p other=%p:", dumped_headers, self, other);
-        flog("  hdr: %08x %08x %08x %08x  %08x %08x %08x %08x", w, h, fmt,
-             usage, stride, *(const uint32_t*)(head + 0x14),
-             *(const uint32_t*)(head + 0x18), *(const uint32_t*)(head + 0x1c));
-        const int* nh = (const int*)handle;
-        int nhv[8] = {0};
-        if (safe_read(handle, nhv, sizeof(nhv))) {
-            flog("  handle: v=%d nfds=%d nints=%d d0=%08x d1=%08x d2=%08x d3=%08x",
-                 nhv[0], nhv[1], nhv[2], nhv[3], nhv[4], nhv[5], nhv[6],
-                 nhv[7]);
+        flog("  hdr: w=%u h=%u stride=%u pixel=%u fmt=%u usage=%u id=%u",
+             w, h, stride, pixel_size, fmt, usage, buffer_id);
+        int nh_head[3] = {0};
+        int dbg_fd = -1;
+        if (handle != nullptr && safe_read(handle, nh_head, sizeof(nh_head))) {
+            flog("  handle: v=%d nfds=%d nints=%d",
+                 nh_head[0], nh_head[1], nh_head[2]);
+            if (nh_head[1] == 1) {
+                int fdv = 0;
+                if (safe_read((const uint8_t*)handle + sizeof(nh_head),
+                              &fdv, sizeof(fdv))) {
+                    dbg_fd = fdv;
+                }
+            }
         } else {
             flog("  handle unreadable");
         }
-        uint8_t fd_probe[64];
-        int buf_fd = nhv ? nhv[3] : -1;
-        if (buf_fd > 0 && safe_read((void*)(uintptr_t)1, fd_probe, 0)) {
-            // placeholder, 不读 fd（fd 我们直接 mmap）
-        }
-        if (buf_fd > 0) {
-            void* m = mmap(nullptr, 4096, PROT_READ, MAP_SHARED, buf_fd, 0);
+        if (dbg_fd > 0) {
+            void* m = mmap(nullptr, 4096, PROT_READ, MAP_SHARED, dbg_fd, 0);
             if (m != MAP_FAILED) {
-                flog("  buf@fd=%d first 64 bytes:", buf_fd);
+                flog("  buf@fd=%d first 32 bytes:", dbg_fd);
                 uint8_t* b = (uint8_t*)m;
                 flog("   %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x",
                      b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8],
                      b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
-                flog("   %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x",
-                     b[16], b[17], b[18], b[19], b[20], b[21], b[22], b[23],
-                     b[24], b[25], b[26], b[27], b[28], b[29], b[30], b[31]);
                 munmap(m, 4096);
             } else {
-                flog("  buf@fd=%d mmap failed errno=%d", buf_fd, errno);
+                flog("  buf@fd=%d mmap failed errno=%d", dbg_fd, errno);
             }
         }
     }
@@ -625,40 +652,79 @@ static void* hook_hidl_assign(void* self, const void* other) {
     int camera = camera_index_for(self);
     int64_t now = now_ms();
     if (g_wrap_calls < 10) {
-        LOGI("assign cam=%d calls=%lld %ux%u fmt=%u usage=%u stride=%u",
-             camera, (long long)g_wrap_calls, w, h, fmt, usage, stride);
+        LOGI("assign cam=%d calls=%lld w=%u h=%u stride=%u fmt=%u usage=%u",
+             camera, (long long)g_wrap_calls, w, h, stride, fmt, usage);
     }
 
-    if (now - g_last_send_ms[camera] >= SEND_INTERVAL_MS) {
-        g_last_send_ms[camera] = now;
-
-        int fd = -1;
-        int num_fds = 0;
-        int num_ints = 0;
-        if (handle != nullptr) {
-            const int* nh = static_cast<const int*>(handle);
-            num_fds = nh[1];
-            num_ints = nh[2];
-            if (num_fds > 0) fd = nh[3];
+    // 一帧 5120x800 横幅里已经包含全部 4 路，所以对“横幅捕获”做全局限频即可：
+    //   - 每路帧率 = EVCAM_HOOK_FPS（默认 10，与 App 编码目标一致）
+    //   - 不再依赖 camera_index_for(self)：self 是 CameraDevice 的环形槽 handle，
+    //     同一路会落到不同槽，按 self 限频会失效
+    //   - deliverFrame / updateFrame 共用同一个 GOT 槽，全局限频天然去掉重复入队
+    // 用 next_due 累加而不是 last=now：源帧约 40ms 一帧，若按 last+100ms 判定，
+    // 实际会落到 120ms（8.3fps）。next_due 累加可保证长期平均 10fps。
+    static int64_t s_next_capture_ms = 0;
+    static int64_t s_capture_interval_ms = -1;
+    if (s_capture_interval_ms < 0) {
+        int fps = 10;
+        const char* fps_env = getenv("EVCAM_HOOK_FPS");
+        if (fps_env != nullptr) {
+            int v = atoi(fps_env);
+            if (v >= 1 && v <= 30) fps = v;
         }
+        s_capture_interval_ms = 1000 / fps;
+        flog("capture interval=%lldms (fps=%d)", (long long)s_capture_interval_ms,
+             fps);
+    }
+    if (s_next_capture_ms == 0) {
+        s_next_capture_ms = now;
+    }
+    if (now < s_next_capture_ms) {
+        return ret;
+    }
+    // 用计划时间作为帧时间戳：App 按 100ms 槽位量化 PTS，时间戳均匀才能稳定 10fps。
+    int64_t capture_ms = s_next_capture_ms;
+    s_next_capture_ms += s_capture_interval_ms;
+    if (s_next_capture_ms <= now) {
+        // 落后超过一个周期（例如注入后停顿），重新对齐，避免追帧风暴。
+        s_next_capture_ms = now + s_capture_interval_ms;
+    }
 
-        if (fd >= 0) {
-            // dup 一份 fd 交给 worker，原生 HAL 随后关闭原 fd 也不影响采集。
-            int dupfd = dup(fd);
-            if (dupfd >= 0) {
-                RawFrame rf;
-                rf.fd = dupfd;
-                rf.camera = camera;
-                rf.width = w;
-                rf.height = h;
-                rf.format = fmt;
-                rf.stride = stride;
-                raw_enqueue(rf);
+    int fd = -1;
+    int num_fds = 0;
+    int num_ints = 0;
+    if (handle != nullptr) {
+        int nh_head[3] = {0};
+        if (safe_read(handle, nh_head, sizeof(nh_head))) {
+            num_fds = nh_head[1];
+            num_ints = nh_head[2];
+            if (num_fds == 1) {
+                int fdv = 0;
+                if (safe_read((const uint8_t*)handle + sizeof(nh_head),
+                              &fdv, sizeof(fdv))) {
+                    fd = fdv;
+                }
             }
-        } else if (g_wrap_calls < 10) {
-            LOGI("assign cam=%d numFds=%d numInts=%d (no fd)", camera, num_fds,
-                 num_ints);
         }
+    }
+
+    if (fd >= 0) {
+        // dup 一份 fd 交给 worker，原生 HAL 随后关闭原 fd 也不影响采集。
+        int dupfd = dup(fd);
+        if (dupfd >= 0) {
+            RawFrame rf;
+            rf.fd = dupfd;
+            rf.camera = camera;
+            rf.width = w;
+            rf.height = h;
+            rf.format = fmt;
+            rf.stride = stride;
+            rf.timestamp_ns = capture_ms * 1000000LL;
+            raw_enqueue(rf);
+        }
+    } else if (g_wrap_calls < 10) {
+        LOGI("assign cam=%d numFds=%d numInts=%d (no fd)", camera, num_fds,
+             num_ints);
     }
 
     return ret;
@@ -1005,6 +1071,9 @@ __attribute__((constructor)) static void init_hook() {
         LOGI("no got slot patched, hook inactive");
         return;
     }
+
+    // 子进程不继承监听 socket，避免父进程退出后 @evcam_evs 仍被占用。
+    pthread_atfork(nullptr, nullptr, close_server_in_child);
 
     pthread_t server;
     if (pthread_create(&server, nullptr, server_thread, nullptr) == 0) {
