@@ -90,6 +90,10 @@ public class BlindSpotService extends Service {
     private volatile int lastVehicleSpeedKmh;
     /** 是否已经收到过车速；没收到时不做车速判断，避免启动初期误拦补盲。 */
     private volatile boolean speedKnown;
+    /** 最近一次收到车速的时间（uptime），用于判断数据是否已过期。 */
+    private volatile long lastSpeedAtUptime;
+    /** 车速超过这么久没更新就视为未知，避免日志断流后一直用旧值。 */
+    private static final long SPEED_STALE_MS = 5000;
     private final Handler hideHandler = new Handler(Looper.getMainLooper());
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Runnable hideRunnable;
@@ -776,6 +780,7 @@ public class BlindSpotService extends Service {
             @Override
             public void onSpeed(int kmh) {
                 lastVehicleSpeedKmh = kmh;
+                lastSpeedAtUptime = android.os.SystemClock.elapsedRealtime();
                 speedKnown = true;
             }
         });
@@ -819,7 +824,8 @@ public class BlindSpotService extends Service {
      * <p>23 款原车 360 在低速/停车时会自己弹出，这时再弹 EVCam 补盲窗两个画面会互相打断。
      * 因此默认只在车速 &gt; 30 km/h 时弹补盲；阈值设为 0 表示不限制。
      *
-     * <p>还没收到过车速（刚启动）时放行，避免启动初期整体失效。
+     * <p>车速来自 AVM 状态日志，每秒一条。刚启动、或日志断流超过
+     * {@link #SPEED_STALE_MS} 时视为未知并放行，避免因为没数据而让补盲整体失效。
      *
      * @return true 表示允许显示补盲窗
      */
@@ -828,6 +834,11 @@ public class BlindSpotService extends Service {
         if (minKmh <= 0) return true;
         if (!speedKnown) {
             AppLog.d(TAG, "车速未知，放行补盲: " + cameraPos);
+            return true;
+        }
+        long ageMs = android.os.SystemClock.elapsedRealtime() - lastSpeedAtUptime;
+        if (ageMs > SPEED_STALE_MS) {
+            AppLog.d(TAG, "车速已 " + ageMs + "ms 未更新，按未知放行: " + cameraPos);
             return true;
         }
         int kmh = lastVehicleSpeedKmh;

@@ -14,10 +14,16 @@ import org.junit.Test;
  */
 public class AvmSpeedGateTest {
 
-    /** 门槛判断：只有严格大于阈值才放行；阈值为 0 表示不限制。 */
+    /** 门槛判断：只有严格大于阈值才放行；阈值为 0 表示不限制；数据过期按未知处理。 */
     private static boolean shouldShow(int speedKmh, boolean speedKnown, int minKmh) {
+        return shouldShow(speedKmh, speedKnown, minKmh, 0);
+    }
+
+    private static boolean shouldShow(int speedKmh, boolean speedKnown, int minKmh, long ageMs) {
         if (minKmh <= 0) return true;
         if (!speedKnown) return true;
+        // 超过 5 秒没更新就当作未知
+        if (ageMs > 5000) return true;
         return speedKmh > minKmh;
     }
 
@@ -41,9 +47,26 @@ public class AvmSpeedGateTest {
     }
 
     @Test
+    public void staleSpeedDoesNotBlock() {
+        // 日志断流后旧值过期，按未知放行。
+        assertTrue(shouldShow(20, true, 30, 6000));
+        assertFalse(shouldShow(20, true, 30, 1000));
+    }
+
+    @Test
     public void zeroThresholdDisablesGate() {
         assertTrue(shouldShow(0, true, 0));
         assertTrue(shouldShow(5, true, 0));
+    }
+
+    /** 实车行驶数据（00:52 抓取）：speed= 就是 km/h 整数。 */
+    @Test
+    public void parsesRealSpeedSamples() {
+        assertEquals(59, extract("D/ecarx_avm_state: NormalAvmState::setEventIpkSpeed(31) speed=59"));
+        assertEquals(34, extract("D/ecarx_avm_state: NormalAvmState::setEventIpkSpeed(31) speed=34"));
+        assertEquals(30, extract("D/ecarx_avm_state: NormalAvmState::setEventIpkSpeed(31) speed=30"));
+        assertEquals(15, extract("D/ecarx_avm_state: NormalAvmState::setEventIpkSpeed(31) speed=15"));
+        assertEquals(0, extract("D/ecarx_avm_state: NormalAvmState::setEventIpkSpeed(31) speed=0"));
     }
 
     /** 实车日志：D/ecarx_avm_state: NormalAvmState::setEventIpkSpeed(31) speed=42 */
