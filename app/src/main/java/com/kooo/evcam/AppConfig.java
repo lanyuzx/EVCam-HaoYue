@@ -2645,19 +2645,20 @@ public class AppConfig {
     }
 
     public int getTurnSignalFloatingX() {
-        return prefs.getInt(KEY_TURN_SIGNAL_FLOATING_X, 200);
+        // 23 款屏幕 1920x720，默认窗口 960x540 居中显示。
+        return prefs.getInt(KEY_TURN_SIGNAL_FLOATING_X, 480);
     }
 
     public int getTurnSignalFloatingY() {
-        return prefs.getInt(KEY_TURN_SIGNAL_FLOATING_Y, 200);
+        return prefs.getInt(KEY_TURN_SIGNAL_FLOATING_Y, 90);
     }
 
     public int getTurnSignalFloatingWidth() {
-        return prefs.getInt(KEY_TURN_SIGNAL_FLOATING_WIDTH, 640);
+        return prefs.getInt(KEY_TURN_SIGNAL_FLOATING_WIDTH, 960);
     }
 
     public int getTurnSignalFloatingHeight() {
-        return prefs.getInt(KEY_TURN_SIGNAL_FLOATING_HEIGHT, 360);
+        return prefs.getInt(KEY_TURN_SIGNAL_FLOATING_HEIGHT, 540);
     }
 
     /**

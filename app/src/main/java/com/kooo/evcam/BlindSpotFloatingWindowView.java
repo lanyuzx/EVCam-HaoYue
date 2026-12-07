@@ -154,7 +154,16 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
         // 根据摄像头位置选择配置
         // 超视模式下使用独立保存的尺寸和位置配置
         int initialWidth, initialHeight, initialX, initialY;
-        if ("left".equals(cameraPos)) {
+        // 23 款单窗口补盲：只有一扇窗，用转向灯补盲配置，不借用为双窗并排设计的超视配置。
+        final boolean useBlindSpotBounds = useAvmSource;
+        if (useBlindSpotBounds) {
+            initialWidth = appConfig.getTurnSignalFloatingWidth();
+            initialHeight = appConfig.getTurnSignalFloatingHeight();
+            initialX = appConfig.getTurnSignalFloatingX();
+            initialY = appConfig.getTurnSignalFloatingY();
+            AppLog.i(TAG, "🎯 init()加载 23 款补盲配置: x=" + initialX + ", y=" + initialY +
+                    ", w=" + initialWidth + ", h=" + initialHeight);
+        } else if ("left".equals(cameraPos)) {
             // 左视窗：使用独立保存的尺寸和位置
             initialWidth = appConfig.getSupervisionLeftWidth();
             initialHeight = appConfig.getSupervisionLeftHeight();
