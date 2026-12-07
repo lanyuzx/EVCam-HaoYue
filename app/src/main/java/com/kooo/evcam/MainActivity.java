@@ -5648,7 +5648,9 @@ public class MainActivity extends AppCompatActivity {
         stopEvsRawPreview();
         // 仅预览的服务在界面退到后台后没有存在意义，顺手释放 EVS camera，
         // 避免它继续占着 avm 摄像头影响原厂 360/倒车。
-        if (!EvsRecordingService.isRecording()) {
+        // 注意：刚点“开始录像”时 sRecording 可能还没置位，不能只看服务状态，
+        // 否则首启权限弹窗/桌面图标弹窗触发 onPause 会把服务误停，导致前台服务超时崩溃。
+        if (!EvsRecordingService.isRecording() && !isRecording && !isAutoRecordingPending) {
             EvsRecordingService.stop(this);
         }
         stopSystemMonitor();
