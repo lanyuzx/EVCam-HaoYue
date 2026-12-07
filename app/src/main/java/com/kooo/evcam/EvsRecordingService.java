@@ -68,7 +68,11 @@ public class EvsRecordingService extends Service {
         sAuxPreviewListener = listener;
         EvsRecordingService service = sInstance;
         EvsRawClient c = service != null ? service.client : null;
-        if (c != null) c.setPreviewListener(hasAnyPreviewListener() ? dispatchListener() : null);
+        if (c != null) {
+            // 补盲窗需要单路全屏清晰度，其余情况（仅 Activity 网格预览）保持降采样。
+            c.setHighQualityPreview(listener != null);
+            c.setPreviewListener(hasAnyPreviewListener() ? dispatchListener() : null);
+        }
     }
 
     /** 把同一帧同时分发给 Activity 预览和辅助订阅者，避免多开一路采集。 */
