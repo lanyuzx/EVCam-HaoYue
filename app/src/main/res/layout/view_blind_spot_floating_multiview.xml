@@ -12,13 +12,13 @@
         android:layout_gravity="center" />
 
     <!-- 23 款：AVM 采集画面（Camera2 不可用，改用录制的同一路取帧） -->
-    <!-- centerCrop 铺满窗口不留黑边；1280x800 缩放到 960x600 后上下各裁 40px -->
+    <!-- scaleType 必须是 matrix：centerCrop 会让 ImageView 忽略 setImageMatrix 设置的旋转矩阵 -->
     <ImageView
         android:id="@+id/blind_spot_avm_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_gravity="center"
-        android:scaleType="centerCrop"
+        android:scaleType="matrix"
         android:visibility="gone" />
 
     <!-- 状态栏 -->

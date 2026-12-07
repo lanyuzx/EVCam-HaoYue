@@ -161,8 +161,24 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
             initialHeight = appConfig.getTurnSignalFloatingHeight();
             initialX = appConfig.getTurnSignalFloatingX();
             initialY = appConfig.getTurnSignalFloatingY();
+            // 23 款画面要旋转 90°，横窗装竖图必然留黑边或裁内容。
+            // 这里按旋转后的画面比例重算窗口，保证完整显示且无黑边。
+            int[] fitted = AvmRotation.fitWindowSize(1280, 800,
+                    AvmRotation.forDirection(cameraPos),
+                    getResources().getDisplayMetrics().widthPixels,
+                    getResources().getDisplayMetrics().heightPixels);
+            if (fitted[0] > 0 && fitted[1] > 0) {
+                initialWidth = fitted[0];
+                initialHeight = fitted[1];
+                // 贴着左侧导航栏摆放：导航栏占屏幕左侧固定宽度，窗口放它右边。
+                initialX = navBarRightEdge() + NAV_GAP_DP;
+                // 垂直居中
+                initialY = Math.max(0,
+                        (getResources().getDisplayMetrics().heightPixels - initialHeight) / 2);
+            }
             AppLog.i(TAG, "🎯 init()加载 23 款补盲配置: x=" + initialX + ", y=" + initialY +
-                    ", w=" + initialWidth + ", h=" + initialHeight);
+                    ", w=" + initialWidth + ", h=" + initialHeight
+                    + " rotation=" + AvmRotation.forDirection(cameraPos));
         } else if ("left".equals(cameraPos)) {
             // 左视窗：使用独立保存的尺寸和位置
             initialWidth = appConfig.getSupervisionLeftWidth();
@@ -824,6 +840,14 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
      */
     public void setCameraPos(String cameraPos) {
         this.cameraPos = cameraPos;
+        if (useAvmSource) {
+            // 23 款：尺寸由 fitWindowSize 按旋转方向自适应，不走超视配置。
+            AppLog.d(TAG, "setCameraPos(23 款): camera=" + cameraPos
+                    + " rotation=" + AvmRotation.forDirection(cameraPos));
+            updateAvmRotation();
+            applyTransformNow();
+            return;
+        }
         // 重新加载对应摄像头的配置（因为init()时cameraPos可能还是默认值）
         reloadSupervisionBoundsForCameraPos();
         // 统一使用转向灯补盲的旋转设置，与转向灯触发时保持一致
@@ -881,8 +905,9 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
     public void setCamera(String cameraPos) {
         this.cameraPos = cameraPos;
         if (useAvmSource) {
-            // 23 款：只切换关注的视角，复用同一路 AVM 预览帧。
-            if (avmImageView != null) avmImageView.setImageDrawable(null);
+            // 23 款：同一路 AVM 帧，只换关注的视角和旋转角度。
+            // 这里不清空 avmImageView：清空会先闪一下黑，再等下一帧才恢复。
+            // 直接更新旋转并继续订阅，下一帧到达时自然就是新方向画面。
             startAvmPreview();
             return;
         }
@@ -974,9 +999,107 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
 
     // ---------------- 23 款：AVM 采集成补盲画面 ----------------
 
+    /** 窗口与左侧导航栏之间的间隙（dp）。 */
+    private static final int NAV_GAP_DP = 10;
+    /** 车机左侧导航栏宽度（px）。该车机固定 160px，取不到时按默认值。 */
+    private static final int DEFAULT_NAV_BAR_WIDTH_PX = 160;
+
+    /**
+     * 左侧导航栏的右边缘 X 坐标（px）。
+     *
+     * <p>VF11-A2 的 CarNavigationBar 固定在 x=0..160，实测窗口位置 [0,0][160,720]，
+     * 所以补盲窗从 160 之后开始摆放。
+     */
+    private int navBarRightEdge() {
+        return DEFAULT_NAV_BAR_WIDTH_PX;
+    }
+
     /** 23 款无从 Camera2 取环视，改用录制服务同一路 AVM 帧。 */
     private final boolean useAvmSource = AvmBlindSpotSource.isApplicable();
     private ImageView avmImageView;
+    /** AVM 画面旋转角度：右转 90°、左转 -90°（270°）。 */
+    private int avmRotationDeg;
+    /** 最近一帧的尺寸，用于计算旋转后的填充缩放。 */
+    private int avmFrameW, avmFrameH;
+
+    /**
+     * 按当前方向设置 AVM 画面旋转。
+     *
+     * <p>23 款环视原图是正的，但补盲窗做成竖长条更贴合车侧视野，所以右转右旋 90°、
+     * 左转左旋 90°（即 270°）。窗口尺寸随旋转方向自适应，避免横窗装竖图留黑边。
+     */
+    private void updateAvmRotation() {
+        int deg = AvmRotation.forDirection(cameraPos);
+        if (avmRotationDeg == deg) {
+            applyAvmImageMatrix();
+            return;
+        }
+        avmRotationDeg = deg;
+        AppLog.i(TAG, "AVM 画面旋转=" + deg + "° pos=" + cameraPos);
+        applyAvmImageMatrix();
+    }
+
+    /**
+     * 给 avmImageView 应用「中心旋转 + 等比填充」的 ImageMatrix。
+     *
+     * <p>先用 fitCenter 的基准缩放，再按旋转后的有效宽高放大到铺满，保证
+     * 90°/270° 时不出现黑边、也不把画面拉变形。窗口本身大小不变。
+     */
+    private void applyAvmImageMatrix() {
+        ImageView view = avmImageView;
+        if (view == null) return;
+        if (avmFrameW <= 0 || avmFrameH <= 0) return;
+        // 首帧可能在窗口完成测量前到达，此时 getWidth() 还是 0，
+        // 用窗口参数里的目标尺寸兜底，避免矩阵退化成单位阵（画面不缩放不旋转）。
+        int vw = view.getWidth();
+        int vh = view.getHeight();
+        if (vw <= 0 || vh <= 0) {
+            if (params == null) return;
+            vw = params.width;
+            vh = params.height;
+        }
+        if (vw <= 0 || vh <= 0) return;
+        view.setImageMatrix(buildAvmMatrix(avmFrameW, avmFrameH, vw, vh, avmRotationDeg));
+    }
+
+    /**
+     * 构造 AVM 画面的变换矩阵（View 坐标系）。
+     *
+     * <p>ImageView 在 scaleType=matrix 时直接使用该矩阵，不额外做居中或缩放，
+     * 所以这里自己完成「fitCenter 居中 → 围绕 View 中心放大 → 旋转」：
+     * <ol>
+     *   <li>把图片缩放并居中放进 View（等效 fitCenter）</li>
+     *   <li>旋转后再放大到铺满窗口（cover），保证不留黑边</li>
+     * </ol>
+     *
+     * @param srcW 帧宽，srcH 帧高
+     * @param viewW 窗口宽，viewH 窗口高
+     * @param deg 旋转角度（顺时针，可为负）
+     */
+    static android.graphics.Matrix buildAvmMatrix(int srcW, int srcH,
+                                                  int viewW, int viewH, int deg) {
+        android.graphics.Matrix m = new android.graphics.Matrix();
+        if (srcW <= 0 || srcH <= 0 || viewW <= 0 || viewH <= 0) return m;
+
+        // 1) fitCenter：等比放进 View 并居中
+        float fit = Math.min((float) viewW / srcW, (float) viewH / srcH);
+        float fitW = srcW * fit;
+        float fitH = srcH * fit;
+        m.setScale(fit, fit);
+        m.postTranslate((viewW - fitW) / 2f, (viewH - fitH) / 2f);
+
+        // 2) 旋转后需要再放大多少才能铺满（cover）
+        float cx = viewW / 2f, cy = viewH / 2f;
+        boolean tp = AvmRotation.isQuarterTurn(deg);
+        float effW = tp ? fitH : fitW;
+        float effH = tp ? fitW : fitH;
+        float boost = Math.max(viewW / effW, viewH / effH);
+        m.postScale(boost, boost, cx, cy);
+
+        // 3) 围绕 View 中心旋转
+        m.postRotate(AvmRotation.normalizeDeg(deg), cx, cy);
+        return m;
+    }
 
     /** 使用 AVM 帧渲染补盲窗；失败时保持空窗，不影响原厂影像。 */
     private void startAvmPreview() {
@@ -985,6 +1108,8 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
         // 用 INVISIBLE 而不是 GONE：保持 TextureView 布局，避免 SurfaceTexture 被销毁后不再回调。
         textureView.setVisibility(View.INVISIBLE);
         avmImageView.setVisibility(View.VISIBLE);
+        // 按当前方向设置旋转（右转 90°，左转 -90°），窗口尺寸不变。
+        updateAvmRotation();
         AvmBlindSpotSource.request(cameraPos);
         if (!avmSubscribed) {
             avmSubscribed = true;
@@ -1000,6 +1125,12 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
                     ImageView view = avmImageView;
                     if (view == null || !avmSubscribed) return;
                     view.setImageBitmap(bmp);
+                    // 帧尺寸变化时（首次或分辨率切换）重建变换矩阵。
+                    if (avmFrameW != bmp.getWidth() || avmFrameH != bmp.getHeight()) {
+                        avmFrameW = bmp.getWidth();
+                        avmFrameH = bmp.getHeight();
+                        applyAvmImageMatrix();
+                    }
                     // 23 款没有 Surface 回调，首帧到达时补一次显示动效，避免窗口停在 alpha=0。
                     if (pendingShowAnimation) {
                         pendingShowAnimation = false;
@@ -1022,6 +1153,13 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
     private int avmFrameCount;
     /** 主线程已有一帧待渲染时跳过后续帧，避免消息队列堆积。 */
     private volatile boolean avmUiPending;
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        // 窗口尺寸变化后按新尺寸重算旋转填充矩阵。
+        if (useAvmSource) applyAvmImageMatrix();
+    }
 
     private void stopAvmPreview() {
         if (avmSubscribed) {
@@ -1159,9 +1297,27 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
         int targetW = shouldSwap ? baseH : baseW;
         int targetH = shouldSwap ? baseW : baseH;
 
+        // 23 款：窗口尺寸跟随旋转方向自适应，保证画面完整且无黑边。
+        if (useAvmSource) {
+            int[] fitted = AvmRotation.fitWindowSize(1280, 800, avmRotationDeg,
+                    getResources().getDisplayMetrics().widthPixels,
+                    getResources().getDisplayMetrics().heightPixels);
+            if (fitted[0] > 0 && fitted[1] > 0) {
+                targetW = fitted[0];
+                targetH = fitted[1];
+                // 固定贴着左侧导航栏摆放，垂直居中
+                if (params != null) {
+                    params.x = navBarRightEdge() + dpToPx(NAV_GAP_DP);
+                    params.y = Math.max(0,
+                            (getResources().getDisplayMetrics().heightPixels - targetH) / 2);
+                }
+            }
+        }
+
         // 用户正在拖动缩放或有未保存的缩放时，不覆盖 params，以免打断手势或丢失调整
-        if (!isResizing && !hasUnsavedResize
-                && params != null && (params.width != targetW || params.height != targetH)) {
+        if (!isResizing && !hasUnsavedResize && params != null
+                && (params.width != targetW || params.height != targetH
+                    || (useAvmSource && params.x != navBarRightEdge() + dpToPx(NAV_GAP_DP)))) {
             params.width = targetW;
             params.height = targetH;
             try {

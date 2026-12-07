@@ -69,6 +69,9 @@ public class EvsRawClient {
     private volatile long previewFrames;
     private volatile long previewConvertNanos;
     private volatile long previewLogAt;
+    /** 上次打印时的累计值，用于按周期算当前耗时与帧率。 */
+    private long previewFramesAtLog;
+    private long previewNanosAtLog;
     private volatile long lastFrameUptime;
     private volatile long connectedAtUptime;
 
@@ -303,14 +306,40 @@ public class EvsRawClient {
         }
     }
 
+    /**
+     * 补盲订阅时只要左/右两路，前/后转换了也没人用。
+     * 用位掩码指定需要转换的机位；0 表示全部。
+     */
+    private volatile int wantedCameraMask;
+    /** 每机位复用的直接 ByteBuffer，避免每帧分配。 */
+    private final java.nio.ByteBuffer[] preview565Buffers = new java.nio.ByteBuffer[4];
+
+    /**
+     * 设置需要转换的机位掩码：bit0=cam0 后，bit1=cam1 右，bit2=cam2 左，bit3=cam3 前。
+     * 传 0 恢复全部。
+     *
+     * <p>补盲只显示左/右，这样能省掉一半转换开销，把有限的转换线程让给正在显示的机位。
+     */
+    public void setWantedCameraMask(int mask) {
+        wantedCameraMask = mask & 0xF;
+    }
+
+    private boolean isWanted(int cameraId) {
+        int mask = wantedCameraMask;
+        return mask == 0 || (mask & (1 << cameraId)) != 0;
+    }
+
     /** 独立转换线程：逐个机位把最新待转换帧做成 Bitmap 回调。 */
     private void convertLoop() {
-        // 预览是“可丢”的，低优先级，让位给录制和 socket 读。
+        // 纯录制时用低优先级让位给 socket 读；有预览/补盲订阅时需要及时出帧，
+        // BACKGROUND 优先级会被系统压到丢帧，所以按订阅状态切换。
         android.os.Process.setThreadPriority(
                 android.os.Process.THREAD_PRIORITY_BACKGROUND);
         while (running) {
             boolean didWork = false;
             for (int cam = 0; cam < 4; cam++) {
+                // 补盲只订阅左右两路时，没必要转换另外两路。
+                if (!isWanted(cam)) continue;
                 EvsFrame frame;
                 synchronized (frameLocks[cam]) {
                     if (!pendingValid[cam]) continue;
@@ -333,13 +362,26 @@ public class EvsRawClient {
                 if (bitmap != null && sink != null) {
                     sink.onFrame(cam, bitmap);
                 }
+                // 补盲期间需要稳定出帧：优先级提到 FOREGROUND，
+                // 否则 BACKGROUND 会被系统压到 7fps 左右。
+                android.os.Process.setThreadPriority(
+                        wantedCameraMask != 0
+                                ? android.os.Process.THREAD_PRIORITY_FOREGROUND
+                                : android.os.Process.THREAD_PRIORITY_BACKGROUND);
                 long now = SystemClock.uptimeMillis();
                 if (now - previewLogAt >= 10000) {
-                    previewLogAt = now;
+                    // 按周期统计，避免把启动初期的慢帧一直摊到平均值里看不清当前表现。
+                    long framesInWindow = previewFrames - previewFramesAtLog;
+                    long nanosInWindow = previewConvertNanos - previewNanosAtLog;
+                    long avgMs = framesInWindow == 0 ? 0 : nanosInWindow / 1_000_000L / framesInWindow;
+                    long fps = (framesInWindow * 1000L) / Math.max(1, now - previewLogAt);
                     AppLog.i(TAG, "preview frames=" + previewFrames
-                            + " avgConvert=" + (previewFrames == 0 ? 0
-                            : previewConvertNanos / 1_000_000L / previewFrames)
-                            + "ms");
+                            + " avgConvert=" + avgMs + "ms"
+                            + " fps=" + fps
+                            + " mask=0x" + Integer.toHexString(wantedCameraMask));
+                    previewLogAt = now;
+                    previewFramesAtLog = previewFrames;
+                    previewNanosAtLog = previewConvertNanos;
                 }
             }
             if (!didWork) {
@@ -394,7 +436,7 @@ public class EvsRawClient {
 
     private Bitmap yuyvToBitmap(int cam, int width, int height, int stride,
                                 byte[] data, int dataSize) {
-        // 预览格子不大，采样到 1/4 像素数：先降 CPU，再交给 RGB_565 显示。
+        // 预览采样到 1/2：补盲窗口只有 438 宽，640x400 完全够用，省一半转换量。
         final int step = 2;
         int outW = Math.max(1, width / step);
         int outH = Math.max(1, height / step);
@@ -425,8 +467,16 @@ public class EvsRawClient {
                     bmp565 = Bitmap.createBitmap(outW, outH, Bitmap.Config.RGB_565);
                     previewBitmaps[cam][idx565] = bmp565;
                 }
-                bmp565.copyPixelsFromBuffer(
-                        java.nio.ByteBuffer.wrap(packed, 0, bytes));
+                // 复用 ByteBuffer，避免每帧 new 包装对象（补盲 15fps 下是持续分配）。
+                java.nio.ByteBuffer buf = preview565Buffers[cam];
+                if (buf == null || buf.capacity() < bytes) {
+                    buf = java.nio.ByteBuffer.allocateDirect(bytes);
+                    preview565Buffers[cam] = buf;
+                }
+                buf.clear();
+                buf.put(packed, 0, bytes);
+                buf.position(0);
+                bmp565.copyPixelsFromBuffer(buf);
                 previewToggle[cam] = 1 - idx565;
                 return bmp565;
             }

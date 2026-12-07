@@ -1059,11 +1059,24 @@ public class BlindSpotService extends Service {
                 }
             } else {
                 // --- 使用独立补盲悬浮窗逻辑 ---
-                // 切换方向时重建悬浮窗
                 if (mainFloatingWindowView != null) {
                     mainFloatingWindowView.dismiss();
                     mainFloatingWindowView = null;
                     isMainTempShown = false;
+                }
+                // 窗口已存在且挂在屏幕上时直接切换视角，不销毁重建：
+                // 重建会先移除窗口再等 120ms 绑定，左右来回打灯时会出现明显空档。
+                if (dedicatedBlindSpotWindow != null
+                        && dedicatedBlindSpotWindow.getParent() != null) {
+                    AppLog.d(TAG, "复用当前补盲窗，直接切换视角: " + cameraPos);
+                    dedicatedBlindSpotWindow.setCameraPos(cameraPos);
+                    dedicatedBlindSpotWindow.setCamera(cameraPos);
+                    dedicatedBlindSpotWindow.updateStatusLabel(cameraPos);
+                    // 副屏仍按原逻辑处理，其余 Camera2 初始化对 23 款无意义。
+                    if (appConfig.isSecondaryDisplayEnabled() && secondaryFloatingView == null) {
+                        showSecondaryDisplay();
+                    }
+                    return;
                 }
                 if (dedicatedBlindSpotWindow != null) {
                     dedicatedBlindSpotWindow.dismiss();

@@ -270,7 +270,70 @@ Java_com_kooo_evcam_EvsYuvNative_yuyvToRgb565(JNIEnv *env, jclass clazz,
         const int y = oy * step;
         const int row = y * stride;
         const int drow = oy * out_w * 2;
-        for (int ox = 0; ox < out_w; ox++) {
+
+        int ox = 0;
+        // NEON 加速（step 为 1 或 2）：
+        //   step=1：vld2 读 8 像素连续转换
+        //   step=2：同一块数据里隔一个取一个，输出 4 像素
+        if (step == 1 || step == 2) {
+            const int per = (step == 1) ? 8 : 4;
+            for (; ox + per <= out_w; ox += per) {
+                const int o = row + ox * step * 2;
+                if (o + 8 * 2 > src_size) break;
+
+                // 读 8 个连续像素：16 字节 YUYV
+                uint8x8x2_t d = vld2_u8(src + o);
+                uint8x8_t yv = d.val[0];
+                uint8x8_t u4 = vuzp1_u8(d.val[1], d.val[1]);   // U0,U1,U2,U3,...
+                uint8x8_t v4 = vuzp2_u8(d.val[1], d.val[1]);   // V0,V1,V2,V3,...
+
+                if (step == 2) {
+                    // 只保留偶数像素（采样点）：Y0,Y2,Y4,Y6
+                    yv = vuzp1_u8(yv, yv);           // Y0,Y2,Y4,Y6, Y0,Y2,Y4,Y6
+                    // 4 个像素需要 2 组 UV（每 2 像素共用 1 组）：U0,U1 / V0,V1
+                    uint8x8_t u2 = vzip1_u8(u4, u4); // U0,U0,U1,U1,U2,U2,U3,U3
+                    uint8x8_t v2 = vzip1_u8(v4, v4); // V0,V0,V1,V1,V2,V2,V3,V3
+                    u4 = u2;
+                    v4 = v2;
+                }
+
+                // 扩展到 16 位并减 128
+                int16x8_t yy = vreinterpretq_s16_u16(vmovl_u8(yv));
+                int16x8_t uu = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(u4)),
+                                         vdupq_n_s16(128));
+                int16x8_t vv = vsubq_s16(vreinterpretq_s16_u16(vmovl_u8(v4)),
+                                         vdupq_n_s16(128));
+
+                // R = Y + 1.402 V,  G = Y - 0.344 U - 0.714 V,  B = Y + 1.772 U
+                // 13 位定点：1.402*8192=11485, 0.344*8192=2819, 0.714*8192=5850, 1.772*8192=14516
+                int16x8_t r = vaddq_s16(yy, vrshrq_n_s16(vmulq_n_s16(vv, 11485), 13));
+                int16x8_t g = vsubq_s16(yy,
+                        vrshrq_n_s16(vaddq_s16(vmulq_n_s16(uu, 2819),
+                                               vmulq_n_s16(vv, 5850)), 13));
+                int16x8_t b = vaddq_s16(yy, vrshrq_n_s16(vmulq_n_s16(uu, 14516), 13));
+
+                uint8x8_t r8 = vqmovun_s16(r);
+                uint8x8_t g8 = vqmovun_s16(g);
+                uint8x8_t b8 = vqmovun_s16(b);
+
+                // RGB565: (r & 0xf8) << 8 | (g & 0xfc) << 3 | (b >> 3)
+                uint16x8_t r16 = vshll_n_u8(vand_u8(r8, vdup_n_u8(0xf8)), 8);
+                uint16x8_t g16 = vshll_n_u8(vand_u8(g8, vdup_n_u8(0xfc)), 3);
+                uint16x8_t b16 = vmovl_u8(vshr_n_u8(b8, 3));
+                uint16x8_t c = vorrq_u16(vorrq_u16(r16, g16), b16);
+
+                if (step == 1) {
+                    vst1q_u16((uint16_t *)(dst + drow + ox * 2), c);
+                    written += 8;
+                } else {
+                    // 只写前 4 个像素
+                    vst1_u16((uint16_t *)(dst + drow + ox * 2), vget_low_u16(c));
+                    written += 4;
+                }
+            }
+        }
+
+        for (; ox < out_w; ox++) {
             const int o = row + ox * step * 2;
             if (o + 3 >= src_size) break;
 

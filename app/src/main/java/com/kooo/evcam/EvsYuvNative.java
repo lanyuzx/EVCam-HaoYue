@@ -18,9 +18,12 @@ public final class EvsYuvNative {
             ok = true;
         } catch (Throwable t) {
             ok = false;
+            android.util.Log.e(TAG, "load evs_yuv failed: " + t);
             AppLog.w(TAG, "load evs_yuv failed: " + t.getMessage());
         }
         LOADED = ok;
+        // 加载结果直接进 logcat，便于在没有 AppLog 文件时确认走的是 Native 还是 Java 回退。
+        android.util.Log.i(TAG, "evs_yuv native available=" + ok);
     }
 
     private EvsYuvNative() {

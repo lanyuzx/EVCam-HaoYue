@@ -68,8 +68,16 @@ public class EvsRecordingService extends Service {
         sAuxPreviewListener = listener;
         EvsRecordingService service = sInstance;
         EvsRawClient c = service != null ? service.client : null;
-        if (c != null) c.setPreviewListener(hasAnyPreviewListener() ? dispatchListener() : null);
+        if (c != null) {
+            // 补盲只显示左/右两路（cam1 右、cam2 左），订阅期间只转换这两路，
+            // 省掉一半转换开销；关闭补盲后恢复全部机位。
+            c.setWantedCameraMask(listener != null ? AUX_CAMERA_MASK : 0);
+            c.setPreviewListener(hasAnyPreviewListener() ? dispatchListener() : null);
+        }
     }
+
+    /** 补盲需要的机位：cam1 右、cam2 左。 */
+    private static final int AUX_CAMERA_MASK = (1 << 1) | (1 << 2);
 
     /** 把同一帧同时分发给 Activity 预览和辅助订阅者，避免多开一路采集。 */
     private static EvsRawClient.Listener dispatchListener() {
