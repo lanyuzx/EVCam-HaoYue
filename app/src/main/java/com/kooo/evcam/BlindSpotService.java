@@ -100,6 +100,11 @@ public class BlindSpotService extends Service {
     private final int[] speedSamples = new int[8];
     private final long[] speedSampleAt = new long[8];
     private int speedSamplePos;
+    /** 后台采样的「原厂 360 是否在前台」结果，供补盲触发时做最终确认。 */
+    private volatile boolean avmForegroundSample;
+    private volatile boolean avmSampleRunning;
+    /** 采样间隔：200ms 足够覆盖转向灯触发的时机，又不至于太耗电。 */
+    private static final long AVM_SAMPLE_INTERVAL_MS = 200;
     private final Handler hideHandler = new Handler(Looper.getMainLooper());
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Runnable hideRunnable;
@@ -191,6 +196,8 @@ public class BlindSpotService extends Service {
         displayManager = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
         initSignalObserver();
         initAvmAvoidance();
+        // 后台持续采样原厂 360 是否在前台，供转向灯触发时做最终确认。
+        startAvmForegroundSampler();
         initCustomKeyWakeup();
         initSupervisionModeReceiver();
         
@@ -890,30 +897,70 @@ public class BlindSpotService extends Service {
     }
 
     /**
-     * 实时判断原厂 360 是否在前台。
+     * 补盲触发时的最终确认：原厂 360 是否正在显示。
      *
-     * <p>优先读 {@code dumpsys activity} 的 mResumedActivity，避免 UsageStats 的落库延迟；
-     * 读不到再退回 UsageStats 检测。
+     * <p>dumpsys 不能放在主线程（会卡住 UI），所以用最近一次后台采样的结果。
+     * 采样线程在补盲触发前一直在跑，足够实时。
      */
     private boolean isAvmAvoidanceTargetInForegroundNow() {
+        return avmForegroundSample;
+    }
+
+    /** 后台持续采样原厂 360 是否在前台，给补盲触发做最终确认。 */
+    private void startAvmForegroundSampler() {
+        if (avmSampleRunning) return;
+        avmSampleRunning = true;
+        Thread t = new Thread(() -> {
+            while (avmSampleRunning) {
+                try {
+                    avmForegroundSample = queryAvmForeground();
+                } catch (Throwable ignored) {
+                }
+                try {
+                    Thread.sleep(AVM_SAMPLE_INTERVAL_MS);
+                } catch (InterruptedException ie) {
+                    break;
+                }
+            }
+        }, "AvmForegroundSampler");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** 真正查询原厂 360 是否在前台（后台线程调用）。 */
+    private boolean queryAvmForeground() {
         String target = appConfig.getAvmAvoidanceActivity();
         if (target == null || target.isEmpty()) return false;
         if ("all".equalsIgnoreCase(target)) return true;
-        String simple = target.substring(target.lastIndexOf('.') + 1);
+        // 取包名部分：ecarx.pdc.MainActivity -> ecarx.pdc
+        String pkg = target;
+        int slash = target.indexOf('/');
+        if (slash > 0) {
+            pkg = target.substring(0, slash);
+        } else {
+            int dot = target.lastIndexOf('.');
+            if (dot > 0) pkg = target.substring(0, dot);
+        }
+        if (pkg.isEmpty()) return false;
         try {
             java.lang.Process p = Runtime.getRuntime().exec(
-                    new String[]{"sh", "-c", "dumpsys activity activities"});
+                    new String[]{"dumpsys", "activity", "activities"});
+            boolean found = false;
             try (java.io.BufferedReader r = new java.io.BufferedReader(
                     new java.io.InputStreamReader(p.getInputStream()))) {
                 String line;
                 while ((line = r.readLine()) != null) {
-                    if (!line.contains("mResumedActivity")) continue;
-                    // mResumedActivity: ActivityRecord{... u0 pkg/cls t123}
-                    if (line.contains(simple) || line.contains(target)) return true;
-                    break;
+                    // 只看 resumed/focused 行，避免历史栈里的同名包误命中
+                    if (!line.contains("mResumedActivity")
+                            && !line.contains("mFocusedActivity")) continue;
+                    if (line.contains(pkg)) {
+                        found = true;
+                        break;
+                    }
                 }
             }
             p.destroy();
+            if (found) return true;
         } catch (Throwable ignored) {
         }
         return isActivityInForeground(target);

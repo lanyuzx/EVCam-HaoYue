@@ -29,28 +29,28 @@ public class AvmSpeedGateTest {
 
     @Test
     public void lowerBoundShowsBlindSpot() {
-        assertTrue(shouldShow(36, true, 35));
-        assertTrue(shouldShow(80, true, 35));
+        assertTrue(shouldShow(21, true, 20));
+        assertTrue(shouldShow(80, true, 20));
     }
 
     @Test
     public void upperBoundDefersToStockAvm() {
-        assertFalse(shouldShow(35, true, 35));
-        assertFalse(shouldShow(20, true, 35));
-        assertFalse(shouldShow(0, true, 35));
+        assertFalse(shouldShow(20, true, 20));
+        assertFalse(shouldShow(10, true, 20));
+        assertFalse(shouldShow(0, true, 20));
     }
 
     @Test
     public void unknownSpeedDoesNotBlock() {
         // 刚启动还没读到车速时不能整体失效。
-        assertTrue(shouldShow(0, false, 35));
+        assertTrue(shouldShow(0, false, 20));
     }
 
     @Test
     public void staleSpeedDoesNotBlock() {
         // 日志断流后旧值过期，按未知放行。
-        assertTrue(shouldShow(20, true, 35, 6000));
-        assertFalse(shouldShow(20, true, 35, 1000));
+        assertTrue(shouldShow(10, true, 20, 6000));
+        assertFalse(shouldShow(10, true, 20, 1000));
     }
 
     @Test

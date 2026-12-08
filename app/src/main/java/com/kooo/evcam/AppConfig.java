@@ -2671,14 +2671,19 @@ public class AppConfig {
     /**
      * 转向灯补盲的最低车速（km/h）。
      *
-     * <p>23 款改为以「原厂 360 是否在前台」为准（见 getAvmAvoidanceActivity），
-     * 不再用车速判断：实测车速日志每秒一条且滞后约 1.4 秒，加速中打灯会被误拦。
-     * 因此 23 款默认 0（不限制车速），由避让机制避免与原厂画面冲突。
+     * <p>两个门槛分工：
+     * <ul>
+     *   <li>原厂 360 是否在前台 —— 由避让机制负责，保证<b>绝不抢原车画面</b>；</li>
+     *   <li>车速 —— 只用来避免停车/挪车时打扰，不作为躲避原车 360 的手段。</li>
+     * </ul>
+     *
+     * <p>实测车速日志每秒一条且滞后约 1.4 秒，判断时取最近几秒的峰值，
+     * 所以门槛设低（20 km/h）即可：停车和挪车挡会被拦下，正常行驶一定放行。
      *
      * @return 大于 0 表示启用车速门槛；0 表示不限制车速
      */
     public int getBlindSpotMinSpeedKmh() {
-        return prefs.getInt(KEY_BLIND_SPOT_MIN_SPEED, 0);
+        return prefs.getInt(KEY_BLIND_SPOT_MIN_SPEED, 20);
     }
 
     public void setBlindSpotMinSpeedKmh(int speedKmh) {
