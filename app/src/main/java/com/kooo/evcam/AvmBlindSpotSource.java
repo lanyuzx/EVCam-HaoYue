@@ -77,8 +77,8 @@ final class AvmBlindSpotSource {
         aux = new EvsRawClient.Listener() {
             @Override public void onFrame(int cameraId, Bitmap bitmap) {
                 if (bitmap == null || sWanted == null) return;
-                if (cameraId == 2) latestLeft = bitmap;
-                else if (cameraId == 1) latestRight = bitmap;
+                if (cameraId == 2) latestLeft = copyForUi(bitmap, 0);
+                else if (cameraId == 1) latestRight = copyForUi(bitmap, 1);
                 else return;
                 frameCount++;
                 logFrames();
@@ -89,6 +89,39 @@ final class AvmBlindSpotSource {
         EvsRecordingService.setAuxPreviewListener(aux);
         AppLog.i(TAG, "subscribe aux preview, running=" + EvsRecordingService.isRunning());
         ensureServiceRunning();
+    }
+
+    /** 补盲窗自己的双缓冲，避免与录制的预览 Bitmap 互相改写导致画面卡住。 */
+    /** 2 路（左/右）× 2 缓冲 = 4 个槽位，下标用 slot*2+idx（最大 3）。 */
+    private final Bitmap[] uiBuffers = new Bitmap[4];
+    private final int[] uiToggle = new int[2];
+
+    /**
+     * 把录制侧的双缓冲 Bitmap 拷到补盲专用的缓冲里。
+     *
+     * <p>录制侧的 Bitmap 会在下一帧被 {@code copyPixelsFromBuffer} 直接改写，
+     * 补盲窗如果直接用同一对象，绘制过程中内容被替换就会卡住或撕裂。
+     */
+    private Bitmap copyForUi(Bitmap src, int slot) {
+        if (src == null || slot < 0 || slot > 1) return src;
+        int w = src.getWidth(), h = src.getHeight();
+        int idx = uiToggle[slot];
+        int pos = slot * 2 + idx;
+        if (pos < 0 || pos >= uiBuffers.length) return src;
+        Bitmap dst = uiBuffers[pos];
+        if (dst == null || dst.getWidth() != w || dst.getHeight() != h
+                || dst.getConfig() != src.getConfig()) {
+            dst = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
+            uiBuffers[pos] = dst;
+        }
+        try {
+            android.graphics.Canvas c = new android.graphics.Canvas(dst);
+            c.drawBitmap(src, 0, 0, null);
+        } catch (Throwable t) {
+            return src;
+        }
+        uiToggle[slot] = 1 - idx;
+        return dst;
     }
 
     void stop() {

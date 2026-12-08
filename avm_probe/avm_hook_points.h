@@ -29,7 +29,10 @@ constexpr uint32_t kBannerWidth = 5120;
 constexpr uint32_t kBannerHeight = 800;
 constexpr uint32_t kYuyv = 0x56595559;               // 'YUYV'
 constexpr uint32_t kYuy2 = 20;                       // HAL_PIXEL_FORMAT_YCbCr_422_I
-constexpr int kSendIntervalMs = 100;                 // 10 fps
+// 发送节流：原厂 AVM 送图约 12~15fps，这里取 66ms（约 15fps）。
+// 之前 100ms 只出 10fps，实测采集端实际只有 8.4fps，四路预览明显偏卡。
+// 66ms 仍低于原厂送图速率，不会积压；太高会丢帧，太低则浪费 CPU。
+constexpr int kSendIntervalMs = 66;                  // ~15 fps
 
 // EVCam camera id -> banner lane. 2026-11-27 机位重排：
 // 前→右、右→左、左→前，后不变。

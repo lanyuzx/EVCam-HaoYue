@@ -1774,7 +1774,10 @@ public class AppConfig {
      * @return true 表示补盲功能已启用
      */
     public boolean isBlindSpotGlobalEnabled() {
-        return prefs.getBoolean(KEY_BLIND_SPOT_GLOBAL_ENABLED, false);
+        // 23 款（VF11-A2）是专门为软件补盲适配的版本，默认开启；
+        // 其它车型保持原默认关闭，避免影响未验证的机型。
+        return prefs.getBoolean(KEY_BLIND_SPOT_GLOBAL_ENABLED,
+                isAvmHookDevice());
     }
 
     // ==================== 超视模式配置相关方法 ====================
@@ -2461,7 +2464,8 @@ public class AppConfig {
     }
 
     public boolean isTurnSignalLinkageEnabled() {
-        return prefs.getBoolean(KEY_TURN_SIGNAL_LINKAGE_ENABLED, false);
+        // 23 款默认开启转向灯联动（补盲是这个版本的核心功能）。
+        return prefs.getBoolean(KEY_TURN_SIGNAL_LINKAGE_ENABLED, isAvmHookDevice());
     }
 
     /**
@@ -2667,13 +2671,14 @@ public class AppConfig {
     /**
      * 转向灯补盲的最低车速（km/h）。
      *
-     * <p>23 款原车 360 在低速/停车时由车辆自己弹出，此时 EVCam 再弹补盲窗会和它抢画面，
-     * 所以默认 35 km/h 以下不弹补盲（车速严格大于该值才弹）。
+     * <p>23 款改为以「原厂 360 是否在前台」为准（见 getAvmAvoidanceActivity），
+     * 不再用车速判断：实测车速日志每秒一条且滞后约 1.4 秒，加速中打灯会被误拦。
+     * 因此 23 款默认 0（不限制车速），由避让机制避免与原厂画面冲突。
      *
      * @return 大于 0 表示启用车速门槛；0 表示不限制车速
      */
     public int getBlindSpotMinSpeedKmh() {
-        return prefs.getInt(KEY_BLIND_SPOT_MIN_SPEED, 35);
+        return prefs.getInt(KEY_BLIND_SPOT_MIN_SPEED, 0);
     }
 
     public void setBlindSpotMinSpeedKmh(int speedKmh) {
@@ -3379,7 +3384,9 @@ public class AppConfig {
      * 获取全景影像避让开关状态
      */
     public boolean isAvmAvoidanceEnabled() {
-        return prefs.getBoolean(KEY_AVM_AVOIDANCE_ENABLED, false);
+        // 23 款默认开启：原厂 360/泊车界面在前台时让出画面，
+        // 这样补盲就不需要靠车速门槛去躲原厂画面。
+        return prefs.getBoolean(KEY_AVM_AVOIDANCE_ENABLED, isAvmHookDevice());
     }
 
     /**
@@ -3391,10 +3398,16 @@ public class AppConfig {
     }
 
     /**
-     * 获取全景影像避让的Activity名称
+     * 获取全景影像避让的Activity名称。
+     *
+     * <p>23 款 VF11-A2 的原厂 360/泊车界面是 {@code ecarx.pdc/.MainActivity}
+     * （实车日志 START cmp=ecarx.pdc/.MainActivity 确认）；其它车型沿用吉利默认值。
      */
     public String getAvmAvoidanceActivity() {
-        return prefs.getString(KEY_AVM_AVOIDANCE_ACTIVITY, "com.geely.avm_app.AvmRenderActivity");
+        String fallback = isAvmHookDevice()
+                ? "ecarx.pdc.MainActivity"
+                : "com.geely.avm_app.AvmRenderActivity";
+        return prefs.getString(KEY_AVM_AVOIDANCE_ACTIVITY, fallback);
     }
 
     // ==================== 定制键唤醒配置相关方法 ====================

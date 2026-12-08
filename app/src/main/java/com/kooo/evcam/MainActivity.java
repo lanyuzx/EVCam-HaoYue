@@ -103,6 +103,10 @@ public class MainActivity extends AppCompatActivity {
     /** 逐路刷新：同步限制每路最多刷新一次，避免同一帧多路串行排队丢帧。 */
     private final Object evsPaintLock = new Object();
     private final Runnable[] evsPaintRunners = new Runnable[4];
+    /** 每路上次接收预览帧的时间，用于入口限频（源约 10fps）。 */
+    private final long[] evsLastAcceptedAt = new long[4];
+    /** 预览最小接收间隔：85ms 略小于源的 100ms，避免抖动导致丢帧。 */
+    private static final long EVS_PAINT_INTERVAL_MS = 85;
     private final android.os.Handler evsPaintHandler =
             new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean nativeAvmRequested = false;
@@ -1110,6 +1114,14 @@ public class MainActivity extends AppCompatActivity {
                 if (cameraId < 0 || cameraId > 3) return;
                 ImageView view = evsOverlays[cameraId];
                 if (view == null) return;
+
+                // 在入口限频：daemon 每路约 10fps，UI 再快也只是白占主线程。
+                // 低于间隔的帧直接丢弃，不进入 UI 队列。
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now - evsLastAcceptedAt[cameraId] < EVS_PAINT_INTERVAL_MS) {
+                    return;
+                }
+                evsLastAcceptedAt[cameraId] = now;
 
                 // 只保留最新一帧：UI 忙的时候丢掉旧帧，不再排队。
                 evsPendingBitmaps[cameraId].set(bitmap);

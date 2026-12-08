@@ -94,6 +94,12 @@ public class BlindSpotService extends Service {
     private volatile long lastSpeedAtUptime;
     /** 车速超过这么久没更新就视为未知，避免日志断流后一直用旧值。 */
     private static final long SPEED_STALE_MS = 5000;
+    /** 车速峰值窗口：覆盖日志每秒一条 + 管道延迟（实测约 1.4 秒）。 */
+    private static final long SPEED_PEAK_WINDOW_MS = 4000;
+    /** 最近若干次车速样本，用于取窗口内峰值。 */
+    private final int[] speedSamples = new int[8];
+    private final long[] speedSampleAt = new long[8];
+    private int speedSamplePos;
     private final Handler hideHandler = new Handler(Looper.getMainLooper());
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Runnable hideRunnable;
@@ -782,6 +788,7 @@ public class BlindSpotService extends Service {
                 lastVehicleSpeedKmh = kmh;
                 lastSpeedAtUptime = android.os.SystemClock.elapsedRealtime();
                 speedKnown = true;
+                recordSpeedSample(kmh);
             }
         });
         turnLightLogObserver.start();
@@ -841,13 +848,75 @@ public class BlindSpotService extends Service {
             AppLog.d(TAG, "车速已 " + ageMs + "ms 未更新，按未知放行: " + cameraPos);
             return true;
         }
-        int kmh = lastVehicleSpeedKmh;
-        if (kmh > minKmh) return true;
+        // 车速日志每秒一条、还带管道延迟，打灯瞬间读到的常是上一秒的值
+        // （实测滞后约 1.4 秒：打灯时报 25，1.4 秒后真实车速 49）。
+        // 所以取最近几秒的峰值判断，避免加速中打灯被误拦。
+        int kmh = recentPeakSpeed();
+        if (kmh > minKmh) {
+            if (kmh != lastVehicleSpeedKmh) {
+                AppLog.i(TAG, "车速门限放行（近期峰值 " + kmh + "，当前 " + lastVehicleSpeedKmh
+                        + " > " + minKmh + "）: " + cameraPos);
+            }
+            return true;
+        }
         AppLog.i(TAG, "车速 " + kmh + " km/h ≤ " + minKmh
                 + " km/h，交给原车 360，不弹补盲窗: " + cameraPos);
         // 当前不弹，但转向灯仍在亮：清掉记录，等车速上来再打灯才能重新触发。
         currentSignalCamera = null;
         return false;
+    }
+
+    /** 最近 SPEED_PEAK_WINDOW_MS 内记录过的最大车速（含当前值）。 */
+    private int recentPeakSpeed() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        int peak = lastVehicleSpeedKmh;
+        synchronized (speedSamples) {
+            for (int i = 0; i < speedSamples.length; i++) {
+                if (now - speedSampleAt[i] > SPEED_PEAK_WINDOW_MS) continue;
+                if (speedSamples[i] > peak) peak = speedSamples[i];
+            }
+        }
+        return peak;
+    }
+
+    /** 记录一次车速样本（保留最近几秒的峰值用于门限判断）。 */
+    private void recordSpeedSample(int kmh) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        synchronized (speedSamples) {
+            speedSamples[speedSamplePos] = kmh;
+            speedSampleAt[speedSamplePos] = now;
+            speedSamplePos = (speedSamplePos + 1) % speedSamples.length;
+        }
+    }
+
+    /**
+     * 实时判断原厂 360 是否在前台。
+     *
+     * <p>优先读 {@code dumpsys activity} 的 mResumedActivity，避免 UsageStats 的落库延迟；
+     * 读不到再退回 UsageStats 检测。
+     */
+    private boolean isAvmAvoidanceTargetInForegroundNow() {
+        String target = appConfig.getAvmAvoidanceActivity();
+        if (target == null || target.isEmpty()) return false;
+        if ("all".equalsIgnoreCase(target)) return true;
+        String simple = target.substring(target.lastIndexOf('.') + 1);
+        try {
+            java.lang.Process p = Runtime.getRuntime().exec(
+                    new String[]{"sh", "-c", "dumpsys activity activities"});
+            try (java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(p.getInputStream()))) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    if (!line.contains("mResumedActivity")) continue;
+                    // mResumedActivity: ActivityRecord{... u0 pkg/cls t123}
+                    if (line.contains(simple) || line.contains(target)) return true;
+                    break;
+                }
+            }
+            p.destroy();
+        } catch (Throwable ignored) {
+        }
+        return isActivityInForeground(target);
     }
 
     /**
@@ -856,9 +925,14 @@ public class BlindSpotService extends Service {
     private void showBlindSpotCamera(String cameraPos) {
         AppLog.i(TAG, "showBlindSpotCamera(" + cameraPos + ") avoid=" + isAvmAvoidanceActive
                 + " supervision=" + isSupervisionModeActive + " current=" + currentSignalCamera);
-        // 全景影像避让：目标Activity在前台时不弹出补盲窗口
+        // 全景影像避让：目标Activity在前台时不弹出补盲窗口。
+        // 轮询有间隔，这里再实时查一次，避免原厂 360 刚弹出时误弹补盲窗。
         if (isAvmAvoidanceActive) {
             AppLog.d(TAG, "全景影像避让中，忽略CarSignalManager转向灯信号: " + cameraPos);
+            return;
+        }
+        if (appConfig.isAvmAvoidanceEnabled() && isAvmAvoidanceTargetInForegroundNow()) {
+            AppLog.i(TAG, "原厂影像当前在前台，跳过补盲: " + cameraPos);
             return;
         }
 
@@ -2482,7 +2556,9 @@ public class BlindSpotService extends Service {
                 || isActivityInForeground(targetActivity);
 
         // EVCam 自身前台检测（基于 Activity 生命周期，即时准确，不依赖 UsageEvents）
-        boolean selfFg = isSelfInForeground;
+        // 23 款例外：补盲是独立悬浮窗，与 EVCam 界面不冲突，
+        // 且用户就在 EVCam 界面上看预览，若把自身前台也算作避让，补盲将永远不弹。
+        boolean selfFg = !AppConfig.isAvmHookDevice() && isSelfInForeground;
 
         if (isAvmForeground || selfFg) {
             if (isAvmForeground) {
