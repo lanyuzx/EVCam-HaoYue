@@ -46,9 +46,10 @@ public class EvsVideoRecorder {
     private static final int COLOR_I420 = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar;     // 19
 
     // 画质参数在 applyQualityConfig() 中按设置刷新，下个分段生效。
-    private int bitrate = 4_000_000;
-    private int effectiveBitrate = 4_000_000;
+    private int bitrate = 2_500_000;
+    private int effectiveBitrate = 2_500_000;
     private String mime = MIME_AVC;
+    private String bitrateMode = "default";
     private int frameRate = 10;
     private int iFrameIntervalSec = 2;
     private long minFrameIntervalNs = 100_000_000L;
@@ -103,10 +104,16 @@ public class EvsVideoRecorder {
     }
 
     /**
-     * 读取当前 EVS 画质设置（v113 保守模式，daemon 10fps）：
-     *   标准：2Mbps/路，10fps，2 秒 I 帧
-     *   清晰：4Mbps/路，10fps，1 秒 I 帧（默认）
-     *   证据：6Mbps/路，10fps，1 秒 I 帧
+     * 读取当前 EVS 画质设置（v113 保守模式，daemon 10fps）。
+     *
+     * <p>省存储策略（2026-12-08）：23 款只能走 AVC，且大量时间是停车/低速的静止画面。
+     * 用 VBR 而不是固定码率，静止时码率会自动降到很低；下面的数值是<b>上限</b>。
+     * <pre>
+     *   标准：1.5Mbps 上限，10fps，2 秒 I 帧  —— 日常够看，最省空间
+     *   清晰：2.5Mbps 上限，10fps，2 秒 I 帧  —— 默认，平衡画质与体积
+     *   证据：4Mbps  上限，10fps，1 秒 I 帧  —— 要看清车牌/细节时用
+     * </pre>
+     * 相比原来 4/6Mbps 的固定码率，静止画面上限不再被占满，实际体积可降一半以上。
      * 分段切换时会重新调用，设置改完下个分段生效。
      */
     private void applyQualityConfig() {
@@ -115,19 +122,19 @@ public class EvsVideoRecorder {
         timestampWatermarkEnabled = config.isTimestampWatermarkEnabled();
         switch (quality) {
             case AppConfig.EVS_QUALITY_EVIDENCE:
-                bitrate = 6_000_000;
+                bitrate = 4_000_000;
                 frameRate = 10;
                 iFrameIntervalSec = 1;
                 break;
             case AppConfig.EVS_QUALITY_CLEAR:
-                bitrate = 4_000_000;
+                bitrate = 2_500_000;
                 frameRate = 10;
                 // GOP 2s：减少关键帧开销，同码率下画面更稳。
                 iFrameIntervalSec = 2;
                 break;
             case AppConfig.EVS_QUALITY_STANDARD:
             default:
-                bitrate = 2_000_000;
+                bitrate = 1_500_000;
                 frameRate = 10;
                 iFrameIntervalSec = 2;
                 break;
@@ -237,7 +244,7 @@ public class EvsVideoRecorder {
             AppLog.i(TAG, "segment open " + currentFile.getAbsolutePath()
                     + " fmt=" + colorFormat + " codec=" + mime
                     + " bitrate=" + effectiveBitrate
-                    + " fps=" + frameRate + " gop=" + iFrameIntervalSec + "s"
+                    + " fps=" + frameRate + " gop=" + iFrameIntervalSec + "s" + " mode=" + bitrateMode
                     + " timestampWatermark=" + timestampWatermarkEnabled);
 
             if (handler != null) {
@@ -328,14 +335,24 @@ public class EvsVideoRecorder {
                 } catch (Throwable ignored) {
                 }
                 applyCodecProfileIfSupported(enc, format, candidate);
-                // 低光/运动下 VBR 容易把码率压得太低，优先用 CBR 保住画面细节。
+                // 省存储：优先用 VBR，静止/低速画面码率会自动降到很低，
+                // 长时间停车监控能省一半以上空间。CBR 会把上限固定占满，只作兜底。
                 try {
                     MediaCodecInfo.CodecCapabilities caps =
                             enc.getCodecInfo().getCapabilitiesForType(candidate);
                     MediaCodecInfo.EncoderCapabilities ec = caps.getEncoderCapabilities();
-                    int cbr = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR;
-                    if (ec != null && ec.isBitrateModeSupported(cbr)) {
-                        format.setInteger(MediaFormat.KEY_BITRATE_MODE, cbr);
+                    if (ec != null) {
+                        int vbr = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR;
+                        int cbr = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR;
+                        if (ec.isBitrateModeSupported(vbr)) {
+                            format.setInteger(MediaFormat.KEY_BITRATE_MODE, vbr);
+                            bitrateMode = "VBR";
+                            AppLog.i(TAG, "bitrate mode=VBR (upper bound " + target + ")");
+                        } else if (ec.isBitrateModeSupported(cbr)) {
+                            format.setInteger(MediaFormat.KEY_BITRATE_MODE, cbr);
+                            bitrateMode = "CBR";
+                            AppLog.i(TAG, "bitrate mode=CBR (VBR unsupported)");
+                        }
                     }
                 } catch (Throwable ignored) {
                 }
