@@ -23,6 +23,8 @@ public final class EvsHookShareController {
 
     private static final String SOCKET = EvsRawClient.HOOK_SOCKET_NAME;
     private static final long WATCHDOG_INTERVAL_MS = 5000;
+    /** 标记“上一次可能接管过 stock 引擎”，用于进程被杀后的恢复判断。 */
+    private static final String TAKEOVER_MARKER = "evs_hook_takeover.marker";
 
     private final Context context;
     private final AppConfig config;
@@ -60,6 +62,33 @@ public final class EvsHookShareController {
         quiet = value;
     }
 
+    /** 记录一次 hook 接管，供下次启动判断是否需要恢复 stock。 */
+    private void markTakeover() {
+        try {
+            File marker = takeoverMarker();
+            if (marker != null) marker.createNewFile();
+        } catch (Throwable t) {
+            AppLog.w(TAG, "write hook marker failed: " + t.getMessage());
+        }
+    }
+
+    private void clearTakeover() {
+        try {
+            File marker = takeoverMarker();
+            if (marker != null && marker.exists()) marker.delete();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private File takeoverMarker() {
+        try {
+            File dir = context.getCacheDir();
+            return dir == null ? null : new File(dir, TAKEOVER_MARKER);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     /**
      * 清理上一次运行残留的 hooked 引擎（例如用户关闭实验开关后重启服务）。
      * 360 正在前台时不动，避免把倒车影像停掉。
@@ -71,12 +100,18 @@ public final class EvsHookShareController {
                 return;
             }
             try {
+                File marker = takeoverMarker();
+                boolean marked = marker != null && marker.isFile();
                 String socket = runPriv(
                         "grep -c '@" + SOCKET + "' /proc/net/unix 2>/dev/null || true").trim();
                 String init = runPriv(
                         "getprop init.svc.evsrenderengine").trim();
-                if ((!socket.isEmpty() && !"0".equals(socket))
-                        || "stopped".equals(init)) {
+                // 只有“确实接管过”或 hook socket 还在时才恢复 stock。
+                // 冷启动时 init.svc.evsrenderengine=stopped 是正常状态，
+                // 不能据此启动 stock，否则会抢占 avm 摄像头，导致 daemon 永远打不开。
+                if (marked || (!socket.isEmpty() && !"0".equals(socket))) {
+                    AppLog.w(TAG, "stale hook takeover detected (marker=" + marked
+                            + ", socket=" + socket + ", init=" + init + "), restoring stock");
                     needsRestore = true;
                     restoreStockLocked();
                 }
@@ -107,6 +142,7 @@ public final class EvsHookShareController {
                 failed = false;
                 running = true;
                 needsRestore = true;
+                markTakeover();
                 startWatchdogLocked();
                 AppLog.i(TAG, "hook share already running");
                 return true;
@@ -137,6 +173,7 @@ public final class EvsHookShareController {
                 }
                 failed = false;
                 running = true;
+                markTakeover();
                 startWatchdogLocked();
                 AppLog.i(TAG, "hook share started");
                 return true;
@@ -225,6 +262,7 @@ public final class EvsHookShareController {
                     "sh " + writeStopScript());
             AppLog.i(TAG, "stock restore: " + out.trim());
             needsRestore = false;
+            clearTakeover();
         } catch (Throwable t) {
             AppLog.w(TAG, "stock restore failed: " + t.getMessage());
         }

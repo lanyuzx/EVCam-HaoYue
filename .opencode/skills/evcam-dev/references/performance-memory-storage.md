@@ -79,6 +79,7 @@
 - **v163 360 稳定优先**：旁路 hook 默认关闭并一次性迁移关闭；360/倒车一出现就停 hook 录制、杀 daemon、退出 hooked engine 恢复 stock；退出静默 4 秒再恢复。
 - **v163 无画面自愈**：已连接无首帧 5 秒、正常出流后 8 秒断流即重启 daemon；`onResume` 主动触发一次恢复；重启冷却 15 秒。
 - **v163 首启 onPause 竞态**：Activity 已置 `isRecording=true`、服务 `sRecording` 还没置位时，权限/桌面图标弹窗触发 `onPause` 会误停服务，导致 FGS 超时；`onPause` 必须同时判断 Activity 的 `isRecording` / `isAutoRecordingPending`。
+- **首启无 360 无画面**：`restoreIfHooked()` 不能仅凭 `init.svc.evsrenderengine=stopped` 就启动 stock。冷启动时 stopped 是正常状态，误启动 stock 会抢占 `avm`，导致 daemon `openCamera` 失败。必须用 takeover marker 或 `@evcam_evs_hook` socket 判断是否真的接管过。
 
 ### 水印 / 补盲
 
