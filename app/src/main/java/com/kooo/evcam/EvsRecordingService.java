@@ -159,7 +159,9 @@ public class EvsRecordingService extends Service {
     private static final long RESTART_COOLDOWN_MS = 30000;
     private static final int STALE_CHECKS_TO_RESTART = 2;
     /** 23 款采集端自动恢复：服务启动后先观察一段时间，避免和开机挂钩竞争。 */
-    private static final long AVM_RECOVERY_SETTLE_MS = 15000;
+    private static final long AVM_RECOVERY_SETTLE_MS = 3000;
+    /** 启动时的那次恢复是否已尝试过（只放宽一次挡位/车速要求）。 */
+    private volatile boolean startupRecoveryDone;
     /** 最近一次自动恢复的结论，供界面解释“为什么还没出流”。 */
     private static volatile String sLastAvmRecoveryNote;
     private final java.util.concurrent.atomic.AtomicBoolean avmRecoveryRunning =
@@ -534,21 +536,31 @@ public class EvsRecordingService extends Service {
     }
 
     /**
-     * 23 款：采集端缺失时自动恢复一次。
+     * 23 款：采集端缺失时自动恢复。
      *
-     * <p>{@link AvmColdStartRecovery} 只在 P 挡、零车速、倒车和原厂影像均空闲时
-     * 才请求 init 重启 AVM，并且自带上限，所以这里可以放心由看门狗发起。
+     * <p>App 刚启动后的第一次恢复用<b>启动模式</b>：不再等 P 挡和零车速，
+     * 只要原厂 360/倒车/工厂模式没在用就尝试重启 AVM，避免行驶中长时间没画面。
+     * 启动模式只放宽「挡位和车速」，原厂影像占用的检查一条都不放松——
+     * 原车 360 或倒车正在用相机时依然绝不动作。
+     *
+     * <p>启动模式只尝试一次；失败后回到严格模式，等停车时再恢复。
      * 采集端已在监听时不动作，交给 EvsRawClient 自己重连。
      */
     private void checkAvmCapture() {
         if (avmPaused || EvsCaptureStarter.isSocketAvailable()) return;
         if (SystemClock.uptimeMillis() - serviceStartedAt < AVM_RECOVERY_SETTLE_MS) return;
         if (!avmRecoveryRunning.compareAndSet(false, true)) return;
+        final boolean startupAttempt = !startupRecoveryDone;
         new Thread(() -> {
             try {
                 AvmColdStartRecovery.Result r =
-                        AvmColdStartRecovery.tryRecover(this, false);
-                AppLog.i(TAG, "AVM auto recovery: " + r);
+                        AvmColdStartRecovery.tryRecover(this, false, startupAttempt);
+                if (startupAttempt) {
+                    // 启动这次机会用掉就不再放宽，避免反复在行驶中重启 AVM。
+                    startupRecoveryDone = true;
+                }
+                AppLog.i(TAG, "AVM auto recovery" + (startupAttempt ? "(startup)" : "")
+                        + ": " + r);
                 sLastAvmRecoveryNote = explainRecovery(r);
                 if (r.performed && r.ok) {
                     lastRestartAt = SystemClock.uptimeMillis();

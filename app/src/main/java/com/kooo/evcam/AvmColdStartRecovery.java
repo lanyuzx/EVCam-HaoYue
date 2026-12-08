@@ -61,10 +61,21 @@ public final class AvmColdStartRecovery {
             this.speed = speed;
         }
 
-        /** 所有安全条件都满足才允许停车重启。 */
+        /** 所有安全条件都满足才允许停车重启（最严格，看门狗用）。 */
         public boolean safe() {
             return parked && stopped && reverseOff && softAvmOff
                     && avmHidden && cameraClosed && factoryOff;
+        }
+
+        /**
+         * 启动恢复用的放宽条件：不要求 P 挡和零车速，但原厂影像占用的检查全部保留。
+         *
+         * <p>实测这台车经常在 D 挡低速甚至行驶中 AVM 未就绪，等 P 挡才恢复会一直没画面。
+         * 真正必须守住的是「原厂 360/倒车/工厂模式正在用相机时绝不重启」，
+         * 否则会把原车影像拆掉；挡位和车速只影响操作是否方便，不影响安全性。
+         */
+        public boolean safeForStartup() {
+            return reverseOff && softAvmOff && avmHidden && cameraClosed && factoryOff;
         }
 
         @Override
@@ -104,6 +115,19 @@ public final class AvmColdStartRecovery {
      *              但停车/影像检查仍然照做，不能绕过。
      */
     public static Result tryRecover(Context context, boolean force) {
+        return tryRecover(context, force, false);
+    }
+
+    /**
+     * 尝试一次冷启动恢复。
+     *
+     * @param force      true 表示忽略重试间隔（界面上的“立即恢复”按钮），
+     *                   但安全检查仍然照做，不能绕过
+     * @param startupMode true 用于 App 启动时的恢复：不要求 P 挡和零车速，
+     *                    只要原厂影像没在用就允许重启。行驶中 AVM 未就绪
+     *                    也能立刻恢复出画面。
+     */
+    public static Result tryRecover(Context context, boolean force, boolean startupMode) {
         if (!AppConfig.isAvmHookDevice()) {
             return new Result(false, false, "not a VF11 unit");
         }
@@ -140,7 +164,8 @@ public final class AvmColdStartRecovery {
         if (first == null) {
             return new Result(false, false, "probe unavailable");
         }
-        if (!first.safe()) {
+        boolean firstOk = startupMode ? first.safeForStartup() : first.safe();
+        if (!firstOk) {
             AppLog.i(TAG, "keep stock AVM: " + first);
             return new Result(false, false, "unsafe state: " + first);
         }
@@ -151,13 +176,16 @@ public final class AvmColdStartRecovery {
             return new Result(false, false, "interrupted");
         }
         Probe second = probe(context);
-        if (second == null || !second.safe()) {
+        boolean secondOk = second != null
+                && (startupMode ? second.safeForStartup() : second.safe());
+        if (!secondOk) {
             AppLog.i(TAG, "state changed before restart: " + second);
             return new Result(false, false, "state changed: " + second);
         }
 
         sLastAttemptAt = now;
-        AppLog.w(TAG, "cold start: requesting safe AVM restart (" + second + ")");
+        AppLog.w(TAG, "cold start" + (startupMode ? "(startup)" : "")
+                + ": requesting safe AVM restart (" + second + ")");
         EvsCaptureStarter.Result r = EvsCaptureStarter.reloadAvmHook(context);
         String message = r.ok ? "restarted: " + r.message : "restart failed: " + r.message;
         AppLog.w(TAG, message);
