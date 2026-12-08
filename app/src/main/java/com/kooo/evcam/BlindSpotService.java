@@ -110,7 +110,8 @@ public class BlindSpotService extends Service {
     private Runnable hideRunnable;
     private Runnable signalKeepAliveRunnable; // 信号保活计时器（debounce）
     private static final long SIGNAL_KEEPALIVE_MS = 1200; // 1.2秒无信号视为转向灯已关闭（约3个闪烁周期）
-    private String currentSignalCamera = null; // 当前转向灯触发的摄像头
+    // volatile：采样线程要读它判断是否撤窗，主线程会频繁改写。
+    private volatile String currentSignalCamera = null; // 当前转向灯触发的摄像头
     private Runnable secondaryRetryRunnable;
     private int secondaryRetryCount = 0;
     private String previewCameraPos = null;
@@ -911,9 +912,26 @@ public class BlindSpotService extends Service {
         if (avmSampleRunning) return;
         avmSampleRunning = true;
         Thread t = new Thread(() -> {
+            boolean lastState = false;
             while (avmSampleRunning) {
                 try {
-                    avmForegroundSample = queryAvmForeground();
+                    boolean cur = queryAvmForeground();
+                    if (cur != lastState) {
+                        AppLog.i(TAG, "原厂影像占用状态: " + cur
+                                + "（补盲将" + (cur ? "让开" : "恢复可用") + "）");
+                        lastState = cur;
+                    }
+                    avmForegroundSample = cur;
+                    // 原车 360 占用了画面时，撤掉正在显示的补盲窗。
+                    // 放在采样线程里做，不依赖 postDelayed，避免时序错过。
+                    // currentSignalCamera 是 volatile，跨线程可见。
+                    if (cur) {
+                        String sig = currentSignalCamera;
+                        if (sig != null) {
+                            AppLog.i(TAG, "原车 360 接管，准备撤窗 signal=" + sig);
+                            mainHandler.post(this::dismissBlindSpotForStockAvm);
+                        }
+                    }
                 } catch (Throwable ignored) {
                 }
                 try {
@@ -927,8 +945,121 @@ public class BlindSpotService extends Service {
         t.start();
     }
 
+    /** 原厂 AVM 运行时状态（dumpsys ecarx_avm 的原始字段）。 */
+    private static final class AvmRuntimeState {
+        final boolean showing;
+        final boolean cameraOpen;
+
+        AvmRuntimeState(boolean showing, boolean cameraOpen) {
+            this.showing = showing;
+            this.cameraOpen = cameraOpen;
+        }
+    }
+
+    /**
+     * 读取原厂 AVM 服务状态。
+     *
+     * <p>这是判断「360 是否正在占用画面」最可靠的来源：
+     * <pre>
+     *   AVM isAVMShowIng: 1   360 正在显示
+     *   AVM isCameraOpen: 1   原厂已打开摄像头
+     * </pre>
+     * 两者任一为 1 都说明原厂在用相机，补盲必须让开。
+     *
+     * @return null 表示读不到
+     */
+    private AvmRuntimeState readAvmRuntimeState() {
+        try {
+            java.lang.Process p = Runtime.getRuntime().exec(
+                    new String[]{"dumpsys", "ecarx_avm"});
+            boolean showing = false;
+            boolean camOpen = false;
+            boolean sawAny = false;
+            try (java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(p.getInputStream()))) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    String t = line.trim();
+                    if (t.startsWith("AVM isAVMShowIng:")) {
+                        sawAny = true;
+                        showing = valueIsOne(t);
+                    } else if (t.startsWith("AVM isCameraOpen:")) {
+                        sawAny = true;
+                        camOpen = valueIsOne(t);
+                    }
+                }
+            }
+            p.destroy();
+            return sawAny ? new AvmRuntimeState(showing, camOpen) : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 原车 360 占用画面时撤掉补盲窗（主线程调用）。 */
+    private void dismissBlindSpotForStockAvm() {
+        if (currentSignalCamera == null) return;
+        AppLog.i(TAG, "原车 360 已接管画面，撤掉补盲窗: " + currentSignalCamera);
+        if (dedicatedBlindSpotWindow != null) {
+            dedicatedBlindSpotWindow.dismiss();
+            dedicatedBlindSpotWindow = null;
+        }
+        if (mainFloatingWindowView != null) {
+            mainFloatingWindowView.dismiss();
+            mainFloatingWindowView = null;
+        }
+        currentSignalCamera = null;
+    }
+
+    /** 延迟复查原车 360 是否起来；起来了就撤掉补盲窗。 */
+    private void scheduleStockAvmRecheck(String cameraPos) {
+        if (!appConfig.isAvmAvoidanceEnabled()) return;
+        if (stockRecheckRunnable != null) {
+            mainHandler.removeCallbacks(stockRecheckRunnable);
+        }
+        stockRecheckRunnable = () -> {
+            stockRecheckRunnable = null;
+            if (!cameraPos.equals(currentSignalCamera)) return;
+            new Thread(() -> {
+                boolean stockOn = readAvmRuntimeStateShowing()
+                        || isAvmAvoidanceTargetInForegroundNow();
+                AppLog.d(TAG, "补盲复查: stockOn=" + stockOn);
+                if (stockOn) mainHandler.post(this::dismissBlindSpotForStockAvm);
+            }, "StockAvmRecheck").start();
+        };
+        mainHandler.postDelayed(stockRecheckRunnable, STOCK_AVM_RECHECK_MS);
+    }
+
+    /** 原车 360 从转向灯触发到真正打开相机约 0.8 秒，这里留足余量。 */
+    private static final long STOCK_AVM_RECHECK_MS = 1200;
+    private Runnable stockRecheckRunnable;
+
+    /** 实时读一次原厂是否已占用相机（不复用采样缓存）。 */
+    private boolean readAvmRuntimeStateShowing() {
+        AvmRuntimeState st = readAvmRuntimeState();
+        return st != null && (st.showing || st.cameraOpen);
+    }
+
+    /** 解析 "AVM isAVMShowIng: 1" 这类行，取最后一个 token 是否为 1。 */
+    private static boolean valueIsOne(String line) {
+        int i = line.lastIndexOf(':');
+        if (i < 0) return false;
+        String v = line.substring(i + 1).trim();
+        return "1".equals(v);
+    }
+
     /** 真正查询原厂 360 是否在前台（后台线程调用）。 */
     private boolean queryAvmForeground() {
+        // 优先用原厂 AVM 服务自己的状态：isAVMShowIng=1 表示 360 正在显示，
+        // isCameraOpen=1 表示原厂已经打开摄像头。
+        // 这两项比 Activity 更可靠——实测 ecarx.pdc/.MainActivity 启动后
+        // 没有车辆信号就会立刻退出，前台检测永远匹配不到。
+        AvmRuntimeState st = readAvmRuntimeState();
+        if (st != null && (st.showing || st.cameraOpen)) {
+            return true;
+        }
+
+        // 状态读不到时再退回 Activity 检测。
         String target = appConfig.getAvmAvoidanceActivity();
         if (target == null || target.isEmpty()) return false;
         if ("all".equalsIgnoreCase(target)) return true;
@@ -982,6 +1113,10 @@ public class BlindSpotService extends Service {
             AppLog.i(TAG, "原厂影像当前在前台，跳过补盲: " + cameraPos);
             return;
         }
+        // 原车 360 比转向灯晚约 0.8 秒才真正打开相机（实测 22:27:15.07 打灯，
+        // 22:27:15.89 才 isCameraOpen=1）。这里延迟复查一次，若原车画面起来了
+        // 就立刻撤掉补盲窗，保证两个画面不会同时存在。
+        scheduleStockAvmRecheck(cameraPos);
 
         // 超视模式激活时，不显示转向灯补盲窗口（避免干扰超视模式）
         if (isSupervisionModeActive) {

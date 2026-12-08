@@ -2671,19 +2671,16 @@ public class AppConfig {
     /**
      * 转向灯补盲的最低车速（km/h）。
      *
-     * <p>两个门槛分工：
-     * <ul>
-     *   <li>原厂 360 是否在前台 —— 由避让机制负责，保证<b>绝不抢原车画面</b>；</li>
-     *   <li>车速 —— 只用来避免停车/挪车时打扰，不作为躲避原车 360 的手段。</li>
-     * </ul>
+     * <p>23 款原车 360 在低速/停车时由车辆自己弹出，此时 EVCam 再弹补盲窗会和它抢画面。
+     * 因此只有车速严格大于该值时才弹补盲；30 km/h 及以下一律交给原车 360。
      *
      * <p>实测车速日志每秒一条且滞后约 1.4 秒，判断时取最近几秒的峰值，
-     * 所以门槛设低（20 km/h）即可：停车和挪车挡会被拦下，正常行驶一定放行。
+     * 避免加速过程中打灯被旧值误拦。
      *
      * @return 大于 0 表示启用车速门槛；0 表示不限制车速
      */
     public int getBlindSpotMinSpeedKmh() {
-        return prefs.getInt(KEY_BLIND_SPOT_MIN_SPEED, 20);
+        return prefs.getInt(KEY_BLIND_SPOT_MIN_SPEED, 30);
     }
 
     public void setBlindSpotMinSpeedKmh(int speedKmh) {
@@ -3389,9 +3386,9 @@ public class AppConfig {
      * 获取全景影像避让开关状态
      */
     public boolean isAvmAvoidanceEnabled() {
-        // 23 款默认开启：原厂 360/泊车界面在前台时让出画面，
-        // 这样补盲就不需要靠车速门槛去躲原厂画面。
-        return prefs.getBoolean(KEY_AVM_AVOIDANCE_ENABLED, isAvmHookDevice());
+        // 23 款改用「车速 > 30 才弹补盲」这一个条件，
+        // 避让检测依赖前台 Activity / AVM 状态，实测不可靠且易误判，因此默认关闭。
+        return prefs.getBoolean(KEY_AVM_AVOIDANCE_ENABLED, false);
     }
 
     /**
