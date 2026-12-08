@@ -35,6 +35,13 @@ public final class AvmColdStartRecovery {
     /** 上次尝试时间，避免重复触发把 AVM 反复重启。 */
     private static volatile long sLastAttemptAt;
     private static final long MIN_RETRY_GAP_MS = 10 * 60 * 1000L;
+    /**
+     * 启动恢复允许的最高车速（km/h）。
+     *
+     * <p>行驶中重启 AVM 会把原厂相机拆掉（历史事故），所以启动恢复也要求低速：
+     * 停车或缓行时才有必要立刻恢复画面，正常行驶时等停车再说。
+     */
+    private static final int STARTUP_MAX_SPEED = 10;
 
     public static final class Probe {
         public final boolean parked;
@@ -68,14 +75,40 @@ public final class AvmColdStartRecovery {
         }
 
         /**
-         * 启动恢复用的放宽条件：不要求 P 挡和零车速，但原厂影像占用的检查全部保留。
+         * 启动恢复用的条件：比停车恢复宽松，但仍然避开行驶中重启。
          *
-         * <p>实测这台车经常在 D 挡低速甚至行驶中 AVM 未就绪，等 P 挡才恢复会一直没画面。
-         * 真正必须守住的是「原厂 360/倒车/工厂模式正在用相机时绝不重启」，
-         * 否则会把原车影像拆掉；挡位和车速只影响操作是否方便，不影响安全性。
+         * <p>放宽的是「必须 P 挡」——实测这台车经常在 D 挡低速或刚上电时 AVM 未就绪，
+         * 死等 P 挡会长时间没画面。但<b>车速必须很低</b>（≤ 10 km/h，接近停车或缓行），
+         * 以及原厂影像占用的检查全部保留。
+         *
+         * <p>行驶中重启 AVM 会把原厂相机拆掉（历史事故），因此这里宁可保守：
+         * 车速只认「低速」而不是「任意速度」，调用方还会连采两次取交集。
          */
         public boolean safeForStartup() {
-            return reverseOff && softAvmOff && avmHidden && cameraClosed && factoryOff;
+            return reverseOff && softAvmOff && avmHidden && cameraClosed && factoryOff
+                    && speedAtMost(STARTUP_MAX_SPEED);
+        }
+
+        /** 车速是否不高于给定值；读不到车速时按“不确定”处理，视为不安全。 */
+        public boolean speedAtMost(int maxKmh) {
+            Integer kmh = parseSpeedValue(speed);
+            return kmh != null && kmh <= maxKmh;
+        }
+
+        /** 原厂日志里的车速是 value=0x.. 十六进制字节，取不到返回 null。 */
+        private static Integer parseSpeedValue(String raw) {
+            if (raw == null) return null;
+            String s = raw.trim();
+            if (s.isEmpty()) return null;
+            try {
+                if (s.startsWith("value=")) s = s.substring(6);
+                if (s.startsWith("0x") || s.startsWith("0X")) {
+                    return Integer.parseInt(s.substring(2), 16);
+                }
+                return Integer.parseInt(s);
+            } catch (NumberFormatException e) {
+                return null;
+            }
         }
 
         @Override
@@ -170,22 +203,27 @@ public final class AvmColdStartRecovery {
             return new Result(false, false, "unsafe state: " + first);
         }
         // 采样与操作之间间隔 1 秒再确认一次。
-        try {
-            Thread.sleep(1000);
-        } catch (InterruptedException ie) {
-            return new Result(false, false, "interrupted");
-        }
-        Probe second = probe(context);
-        boolean secondOk = second != null
-                && (startupMode ? second.safeForStartup() : second.safe());
-        if (!secondOk) {
-            AppLog.i(TAG, "state changed before restart: " + second);
-            return new Result(false, false, "state changed: " + second);
+        // 启动模式多确认一轮：车速日志每秒一条且滞后约 1.4 秒，
+        // 两次采样都在低速才算真的没在动，避免刚起步时误判。
+        int confirmRounds = startupMode ? 2 : 1;
+        for (int round = 1; round <= confirmRounds; round++) {
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException ie) {
+                return new Result(false, false, "interrupted");
+            }
+            Probe again = probe(context);
+            boolean ok = again != null
+                    && (startupMode ? again.safeForStartup() : again.safe());
+            if (!ok) {
+                AppLog.i(TAG, "state changed before restart (round " + round + "): " + again);
+                return new Result(false, false, "state changed: " + again);
+            }
         }
 
         sLastAttemptAt = now;
         AppLog.w(TAG, "cold start" + (startupMode ? "(startup)" : "")
-                + ": requesting safe AVM restart (" + second + ")");
+                + ": requesting safe AVM restart (" + first + ")");
         EvsCaptureStarter.Result r = EvsCaptureStarter.reloadAvmHook(context);
         if (!r.ok) {
             String message = "restart failed: " + r.message;
