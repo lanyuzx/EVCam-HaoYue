@@ -440,9 +440,15 @@ public class EvsRecordingService extends Service {
 
             if (connected && !stale) {
                 staleChecks = 0;
-                if (!lastHealthy) {
+                EvsRecordingManager currentManager = manager;
+                String issue = currentManager == null ? null : currentManager.getRecordingIssue();
+                if (issue != null) {
+                    showingRecordingIssue = true;
+                    updateNotification(issue);
+                } else if (!lastHealthy || showingRecordingIssue) {
                     lastHealthy = true;
-                    updateNotification(NOTIF_OK);
+                    showingRecordingIssue = false;
+                    updateNotification(EvsCaptureStarter.wasForceUsed() ? NOTIF_FORCE : NOTIF_OK);
                 }
                 return;
             }
@@ -474,6 +480,8 @@ public class EvsRecordingService extends Service {
 
     // ---------------- 通知 ----------------
 
+    private boolean showingRecordingIssue;
+
     private void createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
@@ -498,7 +506,7 @@ public class EvsRecordingService extends Service {
                         : PendingIntent.FLAG_UPDATE_CURRENT);
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setContentTitle("豪越L四眼卫士 EVS 录制中")
+                .setContentTitle("豪越L四眼卫士 EVS 录制")
                 .setContentText(status)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setOngoing(true)

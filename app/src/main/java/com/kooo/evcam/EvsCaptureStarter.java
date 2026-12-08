@@ -240,7 +240,7 @@ public class EvsCaptureStarter {
     public static final boolean HOOK_MODE = true;
 
     /** hook 二进制版本标记，替换 assets/evs_hook/evs9_hook.so 时递增。 */
-    public static final String HOOK_VERSION = "v6-serialized-bind-retry";
+    public static final String HOOK_VERSION = "v8-verified-hook-upgrade";
     private static final String HOOK_ASSET = "evs_hook/evs9_hook.so";
     private static final String HOOK_TMP = "/data/local/tmp/evs9_hook.so";
     /**
@@ -259,9 +259,13 @@ public class EvsCaptureStarter {
     }
 
     private static Result ensureHookLocked(Context context) {
+        return ensureHookLocked(context, false);
+    }
+
+    private static Result ensureHookLocked(Context context, boolean replaceRunningHook) {
         sLastStatus = "hook: starting";
         try {
-            if (isSocketAvailable()) {
+            if (!replaceRunningHook && isSocketAvailable()) {
                 sLastStatus = "hook: already running";
                 return new Result(true, "hook already running");
             }
@@ -274,19 +278,64 @@ public class EvsCaptureStarter {
             File script = new File(dir, "start_evs9_hook.sh");
             writeHookScript(script, dir.getAbsolutePath());
 
-            String output = runRootScript(context, script);
-            AppLog.i(TAG, "hook start output: " + output);
-            if (!waitSocket(15000)) {
-                sLastStatus = "hook: socket timeout " + output.trim();
-                return new Result(false, "hook socket timeout: " + output.trim());
+            try {
+                AppLog.i(TAG, "hook start output: " + runRootScript(context, script));
+            } catch (Exception e) {
+                AppLog.w(TAG, "hook start response unavailable: " + e);
             }
-            sLastStatus = "hook: ok " + output.trim();
-            return new Result(true, output.trim());
+            HookState state = probeHook(context);
+            if (state != HookState.MATCH || !waitSocket(5000)) {
+                sLastStatus = "hook: start not verified (" + state + ")";
+                return new Result(false, sLastStatus);
+            }
+            return markHookVerified(context);
         } catch (Throwable t) {
             sLastStatus = "hook: error " + t;
             AppLog.e(TAG, "ensureHook failed", t);
             return new Result(false, t.toString());
         }
+    }
+
+    private enum HookState { MATCH, REPLACE, UNKNOWN }
+
+    private static HookState probeHook(Context context) throws Exception {
+        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+        try (InputStream in = context.getAssets().open(HOOK_ASSET)) {
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) != -1) digest.update(buffer, 0, read);
+        }
+        StringBuilder expected = new StringBuilder(64);
+        for (byte b : digest.digest()) {
+            expected.append(Character.forDigit((b & 0xff) >>> 4, 16));
+            expected.append(Character.forDigit(b & 0xf, 16));
+        }
+        String command = "[ \"$(id -u)\" = 0 ] || exit 1; "
+                + "pids=$(pidof evsengine); set -- $pids; "
+                + "if [ \"$#\" = 0 ]; then echo HOOK_ABSENT; exit; fi; "
+                + "[ \"$#\" = 1 ] || exit 1; maps=/proc/$1/maps; "
+                + "inode=$(stat -c %i " + HOOK_TMP + " 2>/dev/null) || inode=0; "
+                + "mapped=$(awk -v ino=\"$inode\" -v path=" + HOOK_TMP
+                + " '$5 == ino && $6 == path && NF == 6 { found=1 } END { print found+0 }' \"$maps\") || exit 1; "
+                + "if [ \"$mapped\" = 0 ]; then echo HOOK_MISMATCH; exit; fi; "
+                + "hash=$(sha256sum " + HOOK_TMP + ") || exit 1; "
+                + "[ \"$(stat -c %i " + HOOK_TMP + ")\" = \"$inode\" ] || exit 1; "
+                + "[ \"$(pidof evsengine)\" = \"$1\" ] || exit 1; "
+                + "echo HOOK_HASH=${hash%% *}";
+        String output = runRootCommand(context, command).trim();
+        AppLog.i(TAG, "hook runtime probe: " + output);
+        if (output.equals("HOOK_HASH=" + expected)) return HookState.MATCH;
+        if (output.equals("HOOK_ABSENT") || output.equals("HOOK_MISMATCH")
+                || output.matches("HOOK_HASH=[0-9a-f]{64}")) return HookState.REPLACE;
+        return HookState.UNKNOWN;
+    }
+
+    private static Result markHookVerified(Context context) {
+        context.getSharedPreferences(PREF_DAEMON, Context.MODE_PRIVATE)
+                .edit().putString(KEY_DAEMON_VERSION, HOOK_VERSION).apply();
+        sLastStatus = "hook runtime verified " + HOOK_VERSION;
+        AppLog.i(TAG, sLastStatus);
+        return new Result(true, sLastStatus);
     }
 
     /** 停掉 hook 注入，恢复原生 evsengine / evsapp。 */
@@ -352,12 +401,10 @@ public class EvsCaptureStarter {
             try {
                 // 只停不恢复 stock，随后 ensureHook 启动带 hook 的引擎，避免中间
                 // 拉起原生引擎又被立刻杀掉。
-                stopHookLocked(context, false);
-                if (!waitSocketGone(3000)) {
-                    AppLog.w(TAG, "old hook socket still present before restart");
+                if (AvmForegroundMonitor.isAvmConfirmed(context)) {
+                    return new Result(false, "AVM active; hook replacement deferred");
                 }
-                Thread.sleep(300);
-                return ensureHookLocked(context);
+                return ensureHookLocked(context, true);
             } catch (Throwable t) {
                 sLastStatus = "hook: restart error " + t;
                 AppLog.e(TAG, "restartHook failed", t);
@@ -391,8 +438,9 @@ public class EvsCaptureStarter {
         String text =
                 "#!/system/bin/sh\n" +
                 "D=" + dir + "\n" +
-                "cp $D/evs9_hook.so " + HOOK_TMP + "\n" +
-                "chmod 755 " + HOOK_TMP + "\n" +
+                "stage=" + HOOK_TMP + ".next.$$\n" +
+                "trap 'rm -f \"$stage\"' EXIT\n" +
+                "cp \"$D/evs9_hook.so\" \"$stage\" && chmod 755 \"$stage\" || exit 1\n" +
                 "rm -f " + HOOK_PAUSE_FILE + "\n" +
                 "stop evsapp\n" +
                 "stop evsengine\n" +
@@ -405,17 +453,33 @@ public class EvsCaptureStarter {
                 "done\n" +
                 "killall -9 evsengine evsapp 2>/dev/null\n" +
                 "sleep 0.5\n" +
+                "restore_stock() { start evsengine; start evsapp; }\n" +
+                "if pidof evsengine >/dev/null 2>&1 || grep -q ' @evcam_evs$' /proc/net/unix; then\n" +
+                "  restore_stock; echo HOOK_OLD_INSTANCE_PRESENT; exit 2\n" +
+                "fi\n" +
+                "mv -f \"$stage\" " + HOOK_TMP + " || { restore_stock; exit 3; }\n" +
+                "inode=$(ls -i " + HOOK_TMP + " | awk '{print $1}')\n" +
                 "cd /data/local/tmp\n" +
                 "setsid env LD_PRELOAD=" + HOOK_TMP + " /system/bin/evsengine " +
                 ">/data/local/tmp/evs9_engine.log 2>&1 </dev/null &\n" +
+                "pid=$!\n" +
+                "start evsapp\n" +
                 "i=0\n" +
                 "while [ $i -lt 50 ]; do\n" +
-                "  grep -q evcam_evs /proc/net/unix 2>/dev/null && break\n" +
+                "  if [ -n \"$inode\" ] && awk -v ino=\"$inode\" -v path=" + HOOK_TMP +
+                " '$5 == ino && $6 == path { found=1 } END { exit !found }' /proc/$pid/maps 2>/dev/null &&\n" +
+                "      grep -q ' @evcam_evs$' /proc/net/unix; then\n" +
+                "    echo HOOK_VERIFIED_PID=$pid; exit 0\n" +
+                "  fi\n" +
+                "  kill -0 \"$pid\" 2>/dev/null || break\n" +
                 "  sleep 0.1\n" +
                 "  i=$((i+1))\n" +
                 "done\n" +
-                "start evsapp\n" +
-                "echo HOOK_OK\n";
+                "stop evsapp\n" +
+                "kill -9 \"$pid\" 2>/dev/null\n" +
+                "restore_stock\n" +
+                "echo HOOK_START_NOT_VERIFIED\n" +
+                "exit 4\n";
         try (FileOutputStream out = new FileOutputStream(script)) {
             out.write(text.getBytes("UTF-8"));
         }
@@ -462,18 +526,22 @@ public class EvsCaptureStarter {
      */
     public static Result ensureOrUpgrade(Context context) {
         if (HOOK_MODE) {
-            String hv = context.getSharedPreferences(PREF_DAEMON, Context.MODE_PRIVATE)
-                    .getString(KEY_DAEMON_VERSION, "");
-            if (HOOK_VERSION.equals(hv) && isSocketAvailable()) {
-                sLastStatus = "hook up to date " + HOOK_VERSION;
-                return new Result(true, "hook up to date");
+            synchronized (HOOK_LOCK) {
+                try {
+                    HookState state = probeHook(context);
+                    if (state == HookState.MATCH && waitSocket(5000)) {
+                        return markHookVerified(context);
+                    }
+                    if (state == HookState.REPLACE && !AvmForegroundMonitor.isAvmConfirmed(context)) {
+                        return ensureHookLocked(context, true);
+                    }
+                    sLastStatus = "hook: upgrade deferred (" + state + ")";
+                    return new Result(false, sLastStatus);
+                } catch (Exception e) {
+                    AppLog.w(TAG, "hook runtime verification unavailable: " + e);
+                    return new Result(false, "hook runtime verification unavailable");
+                }
             }
-            Result r = restartHook(context);
-            if (r.ok) {
-                context.getSharedPreferences(PREF_DAEMON, Context.MODE_PRIVATE)
-                        .edit().putString(KEY_DAEMON_VERSION, HOOK_VERSION).apply();
-            }
-            return r;
         }
         String installed = context.getSharedPreferences(PREF_DAEMON, Context.MODE_PRIVATE)
                 .getString(KEY_DAEMON_VERSION, "");
@@ -579,7 +647,7 @@ public class EvsCaptureStarter {
             if (canExecuteSu()) {
                 return runDirectSu(command, 8000);
             }
-            return AdbLocalShell.runRoot(context, "su 0 sh -c '" + command + "'");
+            return AdbLocalShell.runRoot(context, "su 0 sh -c '" + command.replace("'", "'\\''") + "'");
         } catch (Throwable t) {
             return "(failed: " + t + ")";
         }

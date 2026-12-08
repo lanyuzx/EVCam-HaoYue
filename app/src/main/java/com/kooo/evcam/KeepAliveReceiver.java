@@ -64,6 +64,15 @@ public class KeepAliveReceiver extends BroadcastReceiver {
         }
         
         String action = intent.getAction();
+
+        if (Intent.ACTION_MEDIA_MOUNTED.equals(action)
+                || Intent.ACTION_MEDIA_UNMOUNTED.equals(action)
+                || Intent.ACTION_MEDIA_REMOVED.equals(action)
+                || Intent.ACTION_MEDIA_EJECT.equals(action)
+                || "android.hardware.usb.action.USB_DEVICE_ATTACHED".equals(action)
+                || "android.hardware.usb.action.USB_DEVICE_DETACHED".equals(action)) {
+            StorageHelper.refreshExternalStorageDetection();
+        }
         
         // 保活功能已改为始终开启（车机必需）
         

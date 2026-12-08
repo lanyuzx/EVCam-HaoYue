@@ -6,10 +6,14 @@ import android.os.Looper;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -39,6 +43,8 @@ public class StorageCleanupManager {
 
     private static final java.util.concurrent.ExecutorService NOW_EXECUTOR =
             Executors.newSingleThreadExecutor();
+    private static final Object CLEANUP_LOCK = new Object();
+    private static final Set<File> ACTIVE_FILES = new HashSet<>();
     
     // 内部存储低空间阈值（3GB）
     private static final long LOW_SPACE_THRESHOLD_BYTES = 3L * GB_TO_BYTES;
@@ -58,30 +64,91 @@ public class StorageCleanupManager {
         this.mainHandler = new Handler(Looper.getMainLooper());
     }
 
-    /**
-     * 立即触发一次清理（供 EVS 分段录制在换段时调用）。
-     * 只清视频目录、静默执行（不弹 Toast），放到后台线程避免阻塞调用方。
-     */
-    public void cleanupNow() {
-        cleanupNow(null);
+    void prepareEvsSegment(boolean useUsb, File previousDirectory, long requiredBytes,
+                           BiConsumer<File, String> completion) {
+        NOW_EXECUTOR.execute(() -> {
+            File directory = null;
+            String error = useUsb ? "U 盘不可用或不可写，录像暂停" : "内置存储不可写，录像暂停";
+            try {
+                synchronized (CLEANUP_LOCK) {
+                    directory = StorageHelper.getEvsVideoDir(context, useUsb);
+                    if (previousDirectory != null && !previousDirectory.equals(directory)) {
+                        applyEvsVideoLimit(previousDirectory);
+                    }
+                    if (directory != null) {
+                        applyEvsVideoLimit(directory);
+                        File parent = directory.getParentFile();
+                        if (useUsb && (parent == null
+                                || !"DCIM".equals(parent.getName())
+                                || !StorageHelper.canWriteProbe(parent))) {
+                            directory = null;
+                        }
+                    }
+                    if (directory != null) {
+                        long available = StorageHelper.getAvailableSpace(directory);
+                        if (available >= 0 && available < requiredBytes) {
+                            long target = getEvsVideoSize(directory) - (requiredBytes - available);
+                            deleteSegments(directory, target, "视频", true, true);
+                            available = StorageHelper.getAvailableSpace(directory);
+                        }
+                        AppLog.i(TAG, "EVS storage preflight: path=" + directory
+                                + " available=" + available + " required=" + requiredBytes);
+                        if (available >= requiredBytes) {
+                            error = null;
+                        } else if (available >= 0) {
+                            error = (useUsb ? "U 盘" : "内置存储") + "空间不足，录像暂停";
+                        }
+                    }
+                }
+            } catch (RuntimeException e) {
+                AppLog.e(TAG, "EVS storage preflight failed", e);
+            }
+            completion.accept(directory, error);
+        });
     }
 
-    /**
-     * 换段清理：只清视频、静默，并显式保护当前正在写的分段。
-     * @param protectedSegment 当前正在写的时间戳，例如 20261121_193000
-     */
-    public void cleanupNow(final String protectedSegment) {
-        NOW_EXECUTOR.execute(() -> performVideoCleanupQuiet(protectedSegment));
+    static File reserveVideoFile(File directory, String timestamp, String position) throws IOException {
+        synchronized (CLEANUP_LOCK) {
+            File dest = new File(directory, timestamp + "_" + position + ".mp4");
+            File temp = new File(directory, dest.getName() + ".tmp");
+            if (dest.exists() || !temp.createNewFile()) {
+                throw new IOException("EVS segment filename collision: " + temp);
+            }
+            ACTIVE_FILES.add(temp);
+            return temp;
+        }
     }
 
-    private void performVideoCleanupQuiet(String protectedSegment) {
-        try {
-            int limitGb = appConfig.getVideoStorageLimitGb();
-            if (limitGb <= 0) return;
-            cleanupDirectory(StorageHelper.getVideoDir(context),
-                    limitGb * GB_TO_BYTES, "视频", protectedSegment);
-        } catch (Throwable t) {
-            AppLog.w(TAG, "静默视频清理失败: " + t.getMessage());
+    static File finishVideoFile(File temp, boolean publish) {
+        synchronized (CLEANUP_LOCK) {
+            try {
+                String name = temp.getName();
+                File dest = new File(temp.getParentFile(), name.substring(0, name.length() - 4));
+                return publish && !dest.exists() && temp.renameTo(dest) ? dest : null;
+            } finally {
+                ACTIVE_FILES.remove(temp);
+            }
+        }
+    }
+
+    private void applyEvsVideoLimit(File directory) {
+        File[] stale = directory.listFiles((dir, name) -> isEvsVideoFile(name)
+                && name.endsWith(".mp4.tmp"));
+        if (stale != null) {
+            long cutoff = System.currentTimeMillis() - 10 * 60_000L;
+            for (File file : stale) {
+                if (file.isFile() && !ACTIVE_FILES.contains(file) && file.lastModified() < cutoff
+                        && file.delete()) {
+                    AppLog.w(TAG, "delete stale temp " + file);
+                }
+            }
+        }
+        int limitGb = appConfig.getVideoStorageLimitGb();
+        if (limitGb > 0) {
+            long videoSize = getEvsVideoSize(directory);
+            if (videoSize > limitGb * GB_TO_BYTES) {
+                cleanupDirectory(directory, limitGb * GB_TO_BYTES, "视频", true);
+            }
         }
     }
     
@@ -130,21 +197,29 @@ public class StorageCleanupManager {
      * 执行清理任务
      */
     private void performCleanup() {
+        synchronized (CLEANUP_LOCK) {
+            performCleanupLocked();
+        }
+    }
+
+    private void performCleanupLocked() {
         AppLog.d(TAG, "开始执行存储清理检测...");
         
         // 首先检测内部存储低空间情况（强制清理）
-        performLowSpaceCleanupIfNeeded();
+        boolean evs = appConfig.isEvsModeEnabled() || !ACTIVE_FILES.isEmpty();
+        performLowSpaceCleanupIfNeeded(evs);
         
         int videoLimitGb = appConfig.getVideoStorageLimitGb();
         int photoLimitGb = appConfig.getPhotoStorageLimitGb();
         
         // 检测并清理视频
-        if (videoLimitGb > 0) {
+        // EVS 在实际落盘的卷上执行配额清理，避免设置切换时清到别的卷。
+        if (videoLimitGb > 0 && !evs) {
             CleanupResult videoResult = cleanupDirectory(
                 StorageHelper.getVideoDir(context),
                 videoLimitGb * GB_TO_BYTES,
                 "视频",
-                null
+                false
             );
             if (videoResult.deletedCount > 0) {
                 showCleanupNotification(videoResult, "视频");
@@ -157,7 +232,7 @@ public class StorageCleanupManager {
                 StorageHelper.getPhotoDir(context),
                 photoLimitGb * GB_TO_BYTES,
                 "图片",
-                null
+                false
             );
             if (photoResult.deletedCount > 0) {
                 showCleanupNotification(photoResult, "图片");
@@ -171,7 +246,7 @@ public class StorageCleanupManager {
      * 内部存储低空间时强制清理
      * 当使用内部存储且可用空间低于3GB时，强制清理20%的已用空间
      */
-    private void performLowSpaceCleanupIfNeeded() {
+    private void performLowSpaceCleanupIfNeeded(boolean evs) {
         // 检测当前是否使用内部存储
         boolean usingInternal = !appConfig.isUsingExternalSdCard() || StorageHelper.isSdCardFallback(context);
         
@@ -194,10 +269,12 @@ public class StorageCleanupManager {
         AppLog.w(TAG, "内部存储空间不足（<3GB），开始强制清理...");
         
         // 强制清理视频（删除20%的已用空间）
-        File videoDir = StorageHelper.getVideoDir(context, false);
-        CleanupResult videoResult = cleanupByPercentage(videoDir, LOW_SPACE_CLEANUP_RATIO, "视频");
-        if (videoResult.deletedCount > 0) {
-            showLowSpaceCleanupNotification(videoResult, "视频");
+        if (!evs) {
+            File videoDir = StorageHelper.getVideoDir(context, false);
+            CleanupResult videoResult = cleanupByPercentage(videoDir, LOW_SPACE_CLEANUP_RATIO, "视频");
+            if (videoResult.deletedCount > 0) {
+                showLowSpaceCleanupNotification(videoResult, "视频");
+            }
         }
         
         // 强制清理图片（删除20%的已用空间）
@@ -229,7 +306,7 @@ public class StorageCleanupManager {
         long targetSize = totalSize - (long) (totalSize * deleteRatio);
         AppLog.d(TAG, typeName + "强制清理：当前占用 " + StorageHelper.formatSize(totalSize)
                 + "，目标 " + StorageHelper.formatSize(targetSize));
-        return deleteSegments(directory, targetSize, typeName, null);
+        return deleteSegments(directory, targetSize, typeName, false, false);
     }
     
     /**
@@ -251,7 +328,7 @@ public class StorageCleanupManager {
      * @return 清理结果
      */
     private CleanupResult cleanupDirectory(File directory, long limitBytes,
-                                            String typeName, String protectedSegment) {
+                                            String typeName, boolean evs) {
         CleanupResult result = new CleanupResult();
         if (directory == null || !directory.exists() || !directory.isDirectory()) {
             AppLog.w(TAG, typeName + "目录不存在: " + (directory != null ? directory.getAbsolutePath() : "null"));
@@ -274,7 +351,7 @@ public class StorageCleanupManager {
         }
         long targetSize = (long) (limitBytes * (1 - EXTRA_DELETE_RATIO));
         AppLog.d(TAG, typeName + "超过限制，目标大小: " + StorageHelper.formatSize(targetSize));
-        return deleteSegments(directory, targetSize, typeName, protectedSegment);
+        return deleteSegments(directory, targetSize, typeName, evs, false);
     }
 
     /**
@@ -282,23 +359,26 @@ public class StorageCleanupManager {
      * 避免只删掉某一路导致回放缺通道。
      *
      * 保护规则：
-     *  - protectedSegment（当前正在写）永不删除；
-     *  - 至少保留最近 MIN_KEEP_SEGMENTS 段；
-     *  - 按时间戳字符串升序（即时间顺序）删除，遇到最近 60 秒仍在写的段就停止。
+     * EVS 跳过整个活动段及未封片文件；配额清理保留最近两段。
      */
     private CleanupResult deleteSegments(File directory, long targetBytes,
-                                         String typeName, String protectedSegment) {
-        final int MIN_KEEP_SEGMENTS = 2;
+                                          String typeName, boolean evs, boolean emergency) {
         CleanupResult result = new CleanupResult();
         File[] files = directory.listFiles(File::isFile);
         if (files == null || files.length == 0) return result;
 
         long current = 0;
-        for (File file : files) current += file.length();
+        for (File file : files) {
+            if (!evs || (isEvsVideoFile(file.getName()) && file.getName().endsWith(".mp4"))) {
+                current += file.length();
+            }
+        }
         result.originalSize = current;
+        result.finalSize = current;
 
         java.util.LinkedHashMap<String, List<File>> groups = new java.util.LinkedHashMap<>();
         for (File file : files) {
+            if (evs && (!isEvsVideoFile(file.getName()) || !file.getName().endsWith(".mp4"))) continue;
             String key = segmentKey(file.getName());
             List<File> group = groups.get(key);
             if (group == null) {
@@ -312,35 +392,59 @@ public class StorageCleanupManager {
         // 时间戳文件名按字典序就是时间顺序，比 mtime 更稳定（避免时钟回拨）。
         keys.sort(Comparator.naturalOrder());
 
-        long now = System.currentTimeMillis();
+        Set<String> activeSegments = new HashSet<>();
+        for (File active : ACTIVE_FILES) {
+            if (directory.equals(active.getParentFile())) activeSegments.add(segmentKey(active.getName()));
+        }
+        int eligibleCount = Math.max(0, keys.size() - 2);
+        if (emergency) {
+            long reclaimable = 0;
+            for (String key : keys.subList(0, eligibleCount)) {
+                if (activeSegments.contains(key)) continue;
+                List<File> group = groups.get(key);
+                if (evs && !isCompleteEvsSegment(group)) continue;
+                for (File file : group) reclaimable += file.length();
+            }
+            // 删除所有完整旧段仍达不到空间目标时，保留现有录像。
+            if (current - reclaimable > targetBytes) return result;
+        }
         long deletedSize = 0;
         int deletedCount = 0;
-        int remainingAllowed = keys.size() - MIN_KEEP_SEGMENTS;
-        for (String key : keys) {
+        for (int index = 0; index < eligibleCount; index++) {
             if (current <= targetBytes) break;
-            if (remainingAllowed <= 0) break;
-            if (key.equals(protectedSegment)) continue;
+            String key = keys.get(index);
+            if (activeSegments.contains(key)) continue;
 
             List<File> group = groups.get(key);
-            boolean active = false;
-            for (File f : group) {
-                if (now - f.lastModified() < 60_000L) {
-                    active = true;
-                    break;
+            if (evs && !isCompleteEvsSegment(group)) continue;
+            boolean recentlyModified = false;
+            if (!evs) {
+                long now = System.currentTimeMillis();
+                for (File file : group) {
+                    if (now - file.lastModified() < 60_000L) {
+                        recentlyModified = true;
+                        break;
+                    }
                 }
             }
-            // 已经到最近正在写的段，继续删会删到更新的录像。
-            if (active) break;
+            if (recentlyModified) break;
 
+            boolean deletedWholeGroup = true;
             for (File f : group) {
                 long size = f.length();
                 if (f.delete()) {
                     current -= size;
                     deletedSize += size;
                     deletedCount++;
+                } else {
+                    deletedWholeGroup = false;
                 }
             }
-            remainingAllowed--;
+            if (evs && !deletedWholeGroup) {
+                AppLog.e(TAG, "incomplete EVS segment deletion: " + key);
+                break;
+            }
+            if (emergency && current <= targetBytes) break;
         }
 
         result.deletedSize = deletedSize;
@@ -350,6 +454,35 @@ public class StorageCleanupManager {
                 + StorageHelper.formatSize(deletedSize) + "，剩余 "
                 + StorageHelper.formatSize(current));
         return result;
+    }
+
+    private static long getEvsVideoSize(File directory) {
+        File[] files = directory.listFiles(File::isFile);
+        if (files == null) return 0;
+        long size = 0;
+        for (File file : files) {
+            if (isEvsVideoFile(file.getName()) && file.getName().endsWith(".mp4")) {
+                size += file.length();
+            }
+        }
+        return size;
+    }
+
+    private static boolean isEvsVideoFile(String name) {
+        return name.matches("[0-9]{8}_[0-9]{6}_(front|back|left|right)\\.mp4(\\.tmp)?");
+    }
+
+    private static boolean isCompleteEvsSegment(List<File> files) {
+        if (files.size() != 4) return false;
+        Set<String> positions = new HashSet<>();
+        for (File file : files) {
+            if (!file.getName().endsWith(".mp4") || !isEvsVideoFile(file.getName())) return false;
+            String key = segmentKey(file.getName());
+            String position = file.getName().substring(key.length() + 1,
+                    file.getName().length() - ".mp4".length());
+            positions.add(position);
+        }
+        return positions.size() == 4;
     }
 
     /**
@@ -398,7 +531,11 @@ public class StorageCleanupManager {
      * @return 占用大小（字节）
      */
     public long getVideoUsedSize() {
-        return getDirectorySize(StorageHelper.getVideoDir(context));
+        File directory = appConfig.isEvsModeEnabled()
+                ? StorageHelper.getEvsVideoDir(context, appConfig.isUsingExternalSdCard())
+                : StorageHelper.getVideoDir(context);
+        if (directory == null) directory = StorageHelper.getVideoDir(context, false);
+        return getDirectorySize(directory);
     }
     
     /**
@@ -413,21 +550,11 @@ public class StorageCleanupManager {
      * 获取目录中所有文件的总大小
      */
     private long getDirectorySize(File directory) {
-        if (directory == null || !directory.exists() || !directory.isDirectory()) {
-            return 0;
-        }
-        
-        File[] files = directory.listFiles(File::isFile);
-        
-        if (files == null) {
-            return 0;
-        }
-        
-        long totalSize = 0;
-        for (File file : files) {
-            totalSize += file.length();
-        }
-        return totalSize;
+        File[] files = directory == null ? null : directory.listFiles(File::isFile);
+        if (files == null) return 0;
+        long total = 0;
+        for (File file : files) total += file.length();
+        return total;
     }
     
     /**

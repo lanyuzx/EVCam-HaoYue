@@ -208,6 +208,11 @@ public class EvsRawClient {
                     if (size < 0 || size > MAX_FRAME_BYTES) {
                         throw new IOException("bad frame size " + size);
                     }
+                    if (format == 0x56595559 && (width <= 0 || height <= 0
+                            || stride < 2L * width || size < (long) stride * height)) {
+                        throw new IOException("invalid YUYV frame: size=" + size
+                                + " width=" + width + " height=" + height + " stride=" + stride);
+                    }
                     if (size > 0) {
                         EvsFrame frame = framePool.obtain(size);
                         if (frame != null) {

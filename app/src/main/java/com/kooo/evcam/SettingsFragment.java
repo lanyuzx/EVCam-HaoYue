@@ -1240,7 +1240,10 @@ public class SettingsFragment extends Fragment {
                     locationName = "U盘";
                     // 如果U盘不可用，显示警告但仍然允许用户选择
                     if (!hasExternalSdCard && !isInitializingStorageLocation && getContext() != null) {
-                        Toast.makeText(getContext(), "当前未检测到U盘，录制将临时使用内部存储", Toast.LENGTH_LONG).show();
+                        String message = appConfig.isEvsModeEnabled()
+                                ? "当前未检测到 U 盘，下一段录像将暂停等待 U 盘"
+                                : "当前未检测到U盘，录制将临时使用内部存储";
+                        Toast.makeText(getContext(), message, Toast.LENGTH_LONG).show();
                     }
                 }
                 
@@ -1261,7 +1264,10 @@ public class SettingsFragment extends Fragment {
                 updateRelayWriteVisibility();
                 
                 if (getContext() != null) {
-                    Toast.makeText(getContext(), "存储位置已切换为「" + locationName + "」", Toast.LENGTH_SHORT).show();
+                    String message = appConfig.isEvsModeEnabled()
+                            ? "录像存储位置设为「" + locationName + "」，下一段生效"
+                            : "存储位置已切换为「" + locationName + "」";
+                    Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show();
                     // 异步获取路径描述
                     new Thread(() -> {
                         String pathDesc = StorageHelper.getCurrentStoragePathDesc(getContext());
@@ -1293,6 +1299,7 @@ public class SettingsFragment extends Fragment {
         final int finalSelectedIndex = selectedIndex;
         new Thread(() -> {
             // 在后台线程执行耗时的 I/O 操作
+            StorageHelper.refreshExternalStorageDetection();
             boolean detected = StorageHelper.hasExternalSdCard(getContext());
             
             // 回到主线程更新 UI
@@ -1436,13 +1443,26 @@ public class SettingsFragment extends Fragment {
         
         final Context context = getContext();
         final boolean useExternal = AppConfig.STORAGE_EXTERNAL_SD.equals(location);
-        final boolean isFallback = useExternal && !hasExternalSdCard;
+        final boolean evs = appConfig.isEvsModeEnabled();
+        final boolean isFallback = !evs && useExternal && !hasExternalSdCard;
         
         new Thread(() -> {
             // 在后台线程执行耗时的 I/O 操作
-            java.io.File videoDir = useExternal ? 
-                    StorageHelper.getVideoDir(context, true) :
-                    StorageHelper.getVideoDir(context, false);
+            java.io.File videoDir = evs
+                    ? (useExternal ? StorageHelper.getEvsVideoDir(context, true)
+                            : StorageHelper.getVideoDir(context, false))
+                    : StorageHelper.getVideoDir(context, useExternal);
+            if (videoDir == null) {
+                if (getActivity() != null) {
+                    getActivity().runOnUiThread(() -> {
+                        if (storageLocationDescText != null) {
+                            storageLocationDescText.setText((useExternal ? "U 盘" : "内置存储")
+                                    + "不可用或不可写；录像不会切换到其他存储位置");
+                        }
+                    });
+                }
+                return;
+            }
             String path = videoDir.getAbsolutePath();
             
             // 获取内部存储根路径用于判断

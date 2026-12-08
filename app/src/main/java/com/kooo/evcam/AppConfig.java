@@ -1393,6 +1393,7 @@ public class AppConfig {
      */
     public void setStorageLocation(String location) {
         prefs.edit().putString(KEY_STORAGE_LOCATION, location).apply();
+        StorageHelper.refreshExternalStorageDetection();
         AppLog.d(TAG, "存储位置设置: " + location);
     }
     

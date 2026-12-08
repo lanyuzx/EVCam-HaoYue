@@ -290,6 +290,13 @@ static void* queue_sender_thread(void*) {
         g_q_count--;
         pthread_mutex_unlock(&g_queue_mutex);
 
+        if (frame.data == nullptr || frame.header.size == 0 ||
+            (frame.header.format == YUYV_FOURCC &&
+             (uint64_t)frame.header.stride * frame.header.height > frame.header.size)) {
+            free(frame.data);
+            continue;
+        }
+
         pthread_mutex_lock(&g_client_mutex);
         for (int i = 0; i < g_client_count; ) {
             int fd = g_clients[i];
@@ -406,6 +413,7 @@ static void enqueue_quarter(uint32_t cam_id, const uint8_t* banner,
     frame.header.flags = 0;
     frame.header.timestamp_ns = (uint64_t)timestamp_ns;
     frame.data = (uint8_t*)malloc((size_t)CAM_W * 2 * BANNER_H);
+    if (frame.data == nullptr) return;
     uint8_t* dst = frame.data;
     for (size_t y = 0; y < rows; y++) {
         const uint8_t* src =

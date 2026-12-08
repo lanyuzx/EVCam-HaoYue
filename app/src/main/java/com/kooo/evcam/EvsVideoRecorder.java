@@ -79,6 +79,9 @@ public class EvsVideoRecorder {
     private int trackIndex = -1;
     private boolean muxerStarted = false;
     private File currentFile;
+    private File outputDirectory;
+    private int writtenSamples;
+    private volatile boolean recording;
     private long segmentStartNs;
     /** 分段开始时的墙钟时间，用于把帧的 monotonic 时间换算成录制时间。 */
     private long segmentWallStartMs;
@@ -96,6 +99,8 @@ public class EvsVideoRecorder {
     private long lastYuvMismatchLogAt = 0;
     private int colorFormat = COLOR_NV12;
     private volatile boolean running;
+    private boolean segmentWriteFailed;
+    private boolean restartRequested;
     /** 固定 PTS：把每个编码帧量化到 1/frameRate 的时间槽，消除输入抖动。 */
     private long lastPtsSlot = -1;
     private long firstPtsSlot = -1;
@@ -107,7 +112,6 @@ public class EvsVideoRecorder {
         this.height = height;
         hevc = isHevcSupported();
         mime = hevc ? MIME_HEVC : MIME_AVC;
-        applyQualityConfig();
         nv12 = new byte[width * height * 3 / 2];
         if (new AppConfig(context).isTimestampWatermarkEnabled()) {
             timestampOverlay = new EvsTimestampOverlay(width, height);
@@ -123,24 +127,27 @@ public class EvsVideoRecorder {
      *   证据：6Mbps/路，10fps，1 秒 I 帧
      * 分段切换时会重新调用，设置改完下个分段生效。
      */
-    private void applyQualityConfig() {
-        int quality = new AppConfig(context).getEvsQuality();
+    static int bitrateForQuality(int quality) {
+        switch (quality) {
+            case AppConfig.EVS_QUALITY_EVIDENCE: return 6_000_000;
+            case AppConfig.EVS_QUALITY_CLEAR: return 3_000_000;
+            default: return 2_000_000;
+        }
+    }
+
+    private void applyQualityConfig(int quality) {
+        bitrate = bitrateForQuality(quality);
+        frameRate = 10;
         switch (quality) {
             case AppConfig.EVS_QUALITY_EVIDENCE:
-                bitrate = 6_000_000;
-                frameRate = 10;
                 iFrameIntervalSec = 1;
                 break;
             case AppConfig.EVS_QUALITY_CLEAR:
-                bitrate = 3_000_000;
-                frameRate = 10;
                 // GOP 2s：减少关键帧开销，同码率下画面更稳。
                 iFrameIntervalSec = 2;
                 break;
             case AppConfig.EVS_QUALITY_STANDARD:
             default:
-                bitrate = 2_000_000;
-                frameRate = 10;
                 iFrameIntervalSec = 2;
                 break;
         }
@@ -173,47 +180,74 @@ public class EvsVideoRecorder {
         return sHevcSupported;
     }
 
-    public void start(String timestamp) {
+    synchronized void start() {
         if (running) return;
         running = true;
         thread = new HandlerThread("EvsRecorder-" + position,
                 Process.THREAD_PRIORITY_FOREGROUND);
         thread.start();
         handler = new Handler(thread.getLooper());
-        handler.post(() -> openSegment(timestamp));
     }
 
-    /** 切换分段：关闭当前文件并用新的时间戳重新开一段。 */
-    public void rotate(String timestamp) {
-        Handler h = handler;
-        if (h == null || !running) return;
-        h.post(() -> {
-            clearQueue();
-            closeSegment();
-            openSegment(timestamp);
+    synchronized void beginSegment(String timestamp, File directory, int quality,
+                                   long durationMs, int version) {
+        handler.post(() -> {
+            if (currentFile != null) {
+                handler.removeCallbacks(encodeTask);
+                closeSegment();
+                clearQueue();
+            }
+            segmentVersion = version;
+            openSegment(timestamp, directory, quality, durationMs, version);
         });
     }
 
-    public void stop() {
+    void finishSegment(Runnable completion) {
+        Handler h = handler;
+        if (h == null || !running) {
+            completion.run();
+            return;
+        }
+        boolean posted = h.post(() -> {
+            try {
+                h.removeCallbacks(encodeTask);
+                closeSegment();
+            } finally {
+                clearQueue();
+                completion.run();
+            }
+        });
+        if (!posted) completion.run();
+    }
+
+    boolean isRecording() {
+        return recording;
+    }
+
+    public synchronized void stop() {
         running = false;
         Handler h = handler;
         // 必须在清空字段前捕获局部引用，否则 post 执行时 thread 已经是 null，
         // HandlerThread 永远不会 quit（每停一次泄漏一个常驻线程）。
         final HandlerThread t = thread;
         if (h != null) {
-            h.post(this::closeSegment);
-            if (t != null) h.post(t::quitSafely);
+            h.removeCallbacksAndMessages(null);
+            h.post(() -> {
+                try {
+                    closeSegment();
+                } finally {
+                    clearQueue();
+                    if (t != null) t.quitSafely();
+                }
+            });
         }
-        handler = null;
-        thread = null;
-        clearQueue();
     }
 
     /**
      * 由 EvsRawClient 的读线程调用；共享帧池直接入队，不再拷贝。
      */
-    public void pushFrame(EvsFrame frame) {
-        if (!running || frame == null) return;
+    public synchronized void pushFrame(EvsFrame frame) {
+        if (!running || !recording || frame == null) return;
         // 共享帧池：队列直接持有 frame，不再拷贝 2MB。
         frame.retain();
         if (!queue.offer(frame)) {
@@ -227,18 +261,26 @@ public class EvsVideoRecorder {
         }
     }
 
-    private void clearQueue() {
+    private synchronized void clearQueue() {
         EvsFrame frame;
         while ((frame = queue.poll()) != null) {
             frame.release();
         }
     }
 
-    private void openSegment(String timestamp) {
-        if (!running) return;
+    private final Runnable encodeTask = this::encodeLoop;
+    private int segmentQuality;
+    private long segmentDurationMs;
+    private int segmentVersion;
+
+    private void openSegment(String timestamp, File dir, int quality, long durationMs, int version) {
+        if (!running || version != segmentVersion) return;
         try {
             // 用户可能在上个分段修改了画质，这里重新读取。
-            applyQualityConfig();
+            segmentQuality = quality;
+            segmentDurationMs = durationMs;
+            restartRequested = false;
+            applyQualityConfig(quality);
             // 时间角标开关允许在下个分段生效。
             if (new AppConfig(context).isTimestampWatermarkEnabled()) {
                 if (timestampOverlay == null) {
@@ -248,23 +290,26 @@ public class EvsVideoRecorder {
                 timestampOverlay = null;
             }
 
-            File dir = StorageHelper.getFinalVideoDir(context);
-            if (dir == null || (!dir.exists() && !dir.mkdirs())) {
-                AppLog.e(TAG, "no video dir");
-                return;
-            }
+            outputDirectory = dir;
+            long estimatedBytes = (long) bitrate * segmentDurationMs / 8_000L;
+            AppLog.i(TAG, "segment estimate position=" + position
+                    + " durationMs=" + segmentDurationMs
+                    + " perCamera=" + StorageHelper.formatSize(estimatedBytes)
+                    + " fourCamera=" + StorageHelper.formatSize(estimatedBytes * 4));
             // 先写 .mp4.tmp，close 时再改名。这样回放列表不会看到
             // 正在写入、没有 moov 的半成品 mp4。
-            cleanupStaleTemp(dir);
-            currentFile = new File(dir, timestamp + "_" + position + ".mp4.tmp");
+            currentFile = StorageCleanupManager.reserveVideoFile(dir, timestamp, position);
+            segmentWriteFailed = false;
+            writtenSamples = 0;
 
             try {
                 encoder = MediaCodec.createEncoderByType(mime);
             } catch (Throwable t) {
                 if (hevc && !codecFallbackTried) {
                     AppLog.w(TAG, "HEVC encoder unavailable, fallback AVC: " + t.getMessage());
+                    closeSegment();
                     fallbackToAvc();
-                    openSegment(timestamp);
+                    openSegment(timestamp, dir, quality, durationMs, version);
                     return;
                 }
                 throw t;
@@ -272,11 +317,10 @@ public class EvsVideoRecorder {
             colorFormat = chooseColorFormat(encoder.getCodecInfo(), width, height, mime);
             if (colorFormat < 0) {
                 AppLog.e(TAG, "no supported YUV color format for " + mime);
-                encoder.release();
-                encoder = null;
+                closeSegment();
                 if (hevc && !codecFallbackTried) {
                     fallbackToAvc();
-                    openSegment(timestamp);
+                    openSegment(timestamp, dir, quality, durationMs, version);
                 }
                 return;
             }
@@ -318,6 +362,7 @@ public class EvsVideoRecorder {
             segmentWallStartMs = System.currentTimeMillis();
             lastPtsSlot = -1;
             firstPtsSlot = -1;
+            recording = true;
 
             AppLog.i(TAG, "segment open " + currentFile.getAbsolutePath()
                     + " codec=" + (hevc ? "HEVC" : "AVC")
@@ -325,7 +370,7 @@ public class EvsVideoRecorder {
                     + " fps=" + frameRate + " gop=" + iFrameIntervalSec + "s");
 
             if (handler != null) {
-                handler.post(this::encodeLoop);
+                handler.post(encodeTask);
             }
         } catch (Throwable t) {
             AppLog.e(TAG, "openSegment failed: " + t, t);
@@ -333,13 +378,14 @@ public class EvsVideoRecorder {
             if (hevc && !codecFallbackTried) {
                 AppLog.w(TAG, "HEVC segment failed, fallback AVC and retry");
                 fallbackToAvc();
-                openSegment(timestamp);
+                openSegment(timestamp, dir, quality, durationMs, version);
             }
         }
     }
 
     private void encodeLoop() {
         if (!running || encoder == null) return;
+        if (segmentWriteFailed || restartRequested) return;
         try {
             drainEncoder(false);
 
@@ -364,14 +410,28 @@ public class EvsVideoRecorder {
 
             drainEncoder(false);
             if (handler != null) {
-                handler.post(this::encodeLoop);
+                handler.post(encodeTask);
             }
         } catch (InterruptedException ie) {
             Thread.currentThread().interrupt();
         } catch (Throwable t) {
             AppLog.e(TAG, "encodeLoop failed: " + t, t);
-            if (handler != null) handler.postDelayed(this::encodeLoop, 100);
+            if (segmentWriteFailed) {
+                if (!restartRequested) requestStopAfterWriteFailure();
+                return;
+            }
+            if (handler != null) handler.postDelayed(encodeTask, 100);
         }
+    }
+
+    private void requestStopAfterWriteFailure() {
+        restartRequested = true;
+        Handler currentHandler = handler;
+        if (currentHandler != null) currentHandler.removeCallbacks(encodeTask);
+        if (currentHandler != null) currentHandler.post(() -> {
+            closeSegment();
+            clearQueue();
+        });
     }
 
     /**
@@ -381,18 +441,26 @@ public class EvsVideoRecorder {
      */
     private void restartStalledSegment() {
         encodeFailStreak = 0;
+        if (segmentWriteFailed || restartRequested) return;
         long now = android.os.SystemClock.uptimeMillis();
         if (now - lastStallRestartAt < STALL_RESTART_COOLDOWN_MS) {
             // 重开过一次还是卡：继续丢帧等冷却，避免每 5 秒建一个空分段。
+            handler.post(encodeTask);
             return;
         }
         lastStallRestartAt = now;
         AppLog.w(TAG, position + " encoder stalled for "
                 + STALL_FRAMES_TO_RESTART + " frames, restart segment");
-        closeSegment();
-        String ts = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+        String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
                 .format(new Date());
-        openSegment(ts);
+        int version = segmentVersion;
+        File directory = outputDirectory;
+        int quality = segmentQuality;
+        long durationMs = segmentDurationMs;
+        closeSegment();
+        if (handler != null && running && directory != null) {
+            openSegment(timestamp, directory, quality, durationMs, version);
+        }
     }
 
     /**
@@ -428,7 +496,6 @@ public class EvsVideoRecorder {
         hevc = false;
         mime = MIME_AVC;
         codecFallbackTried = true;
-        applyQualityConfig();
     }
 
     /**
@@ -527,9 +594,14 @@ public class EvsVideoRecorder {
             }
             if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 if (muxer != null && !muxerStarted) {
-                    trackIndex = muxer.addTrack(encoder.getOutputFormat());
-                    muxer.start();
-                    muxerStarted = true;
+                    try {
+                        trackIndex = muxer.addTrack(encoder.getOutputFormat());
+                        muxer.start();
+                        muxerStarted = true;
+                    } catch (RuntimeException e) {
+                        segmentWriteFailed = true;
+                        throw e;
+                    }
                 }
                 continue;
             }
@@ -543,7 +615,15 @@ public class EvsVideoRecorder {
                 if (bufferInfo.size > 0 && muxerStarted && trackIndex >= 0) {
                     out.position(bufferInfo.offset);
                     out.limit(bufferInfo.offset + bufferInfo.size);
-                    muxer.writeSampleData(trackIndex, out, bufferInfo);
+                    try {
+                        muxer.writeSampleData(trackIndex, out, bufferInfo);
+                        writtenSamples++;
+                    } catch (RuntimeException t) {
+                        segmentWriteFailed = true;
+                        AppLog.e(TAG, position + " muxer write failed; closing segment", t);
+                        encoder.releaseOutputBuffer(outIndex, false);
+                        throw t;
+                    }
                 }
             }
             encoder.releaseOutputBuffer(outIndex, false);
@@ -554,12 +634,14 @@ public class EvsVideoRecorder {
     }
 
     private void closeSegment() {
+        recording = false;
+        boolean muxerFinalized = false;
         try {
             if (encoder != null) {
                 // 不能再走 EOS 循环（ByteBuffer 输入没有 signalEndOfInputStream），
                 // 只把当前可取的输出 drain 掉，然后 stop 让 muxer 写 moov。
                 try {
-                    drainEncoder(false);
+                    if (!segmentWriteFailed) drainEncoder(false);
                 } catch (Throwable ignored) {
                 }
                 try {
@@ -578,12 +660,23 @@ public class EvsVideoRecorder {
                 if (muxerStarted) {
                     try {
                         muxer.stop();
-                    } catch (Throwable ignored) {
+                        muxerFinalized = true;
+                    } catch (Throwable failure) {
+                        AppLog.e(TAG, position + " muxer stop failed", failure);
                     }
+                } else {
+                    AppLog.w(TAG, position + " muxer never started; segment will be quarantined");
                 }
-                muxer.release();
+                try {
+                    muxer.release();
+                } catch (Throwable failure) {
+                    muxerFinalized = false;
+                    AppLog.e(TAG, position + " muxer release failed", failure);
+                }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable failure) {
+            muxerFinalized = false;
+            AppLog.e(TAG, position + " muxer release failed", failure);
         } finally {
             muxer = null;
             muxerStarted = false;
@@ -591,38 +684,28 @@ public class EvsVideoRecorder {
         }
 
         if (currentFile != null) {
-            if (currentFile.length() < MIN_VALID_FILE_SIZE) {
-                currentFile.delete();
-                AppLog.w(TAG, "drop empty segment " + currentFile.getName());
+            File finishedFile = currentFile;
+            File dest = StorageCleanupManager.finishVideoFile(finishedFile,
+                    muxerFinalized && !segmentWriteFailed && writtenSamples > 0
+                            && finishedFile.length() >= MIN_VALID_FILE_SIZE);
+            if (dest != null) {
+                long durationMs = segmentWallStartMs > 0
+                        ? Math.max(0, System.currentTimeMillis() - segmentWallStartMs) : 0;
+                long averageBitrate = durationMs > 0
+                        ? dest.length() * 8_000L / durationMs : 0;
+                AppLog.i(TAG, "segment close " + dest.getAbsolutePath()
+                        + " size=" + dest.length()
+                        + " durationMs=" + durationMs
+                        + " avgBitrate=" + averageBitrate);
             } else {
-                File dest = new File(currentFile.getParentFile(),
-                        currentFile.getName().replace(".mp4.tmp", ".mp4"));
-                if (dest.exists()) dest.delete();
-                if (currentFile.renameTo(dest)) {
-                    AppLog.i(TAG, "segment close " + dest.getAbsolutePath()
-                            + " size=" + dest.length());
-                } else {
-                    AppLog.w(TAG, "segment rename failed " + currentFile.getName());
-                }
+                AppLog.w(TAG, "segment not published; retaining temp file "
+                        + finishedFile.getAbsolutePath());
             }
         }
         currentFile = null;
+        outputDirectory = null;
     }
 
-    /** 清掉上次崩溃/断电留下的半成品 .mp4.tmp（超过 10 分钟）。 */
-    private static void cleanupStaleTemp(File dir) {
-        try {
-            File[] files = dir.listFiles((d, name) -> name.endsWith(".mp4.tmp"));
-            if (files == null) return;
-            long now = System.currentTimeMillis();
-            for (File f : files) {
-                if (now - f.lastModified() > 10 * 60_000L) {
-                    if (f.delete()) AppLog.w(TAG, "delete stale temp " + f.getName());
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-    }
 
     /**
      * YUYV -> NV12 (semi-planar) 或 I420 (planar)。

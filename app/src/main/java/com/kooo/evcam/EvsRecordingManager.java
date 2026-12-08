@@ -4,9 +4,11 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 
+import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 四路 EVS 录制总控。
@@ -40,8 +42,10 @@ public class EvsRecordingManager {
     private volatile boolean recordersStarted = false;
     private volatile boolean startingRecorders = false;
     private volatile long lastInitAttemptAt = 0;
-    private long segmentStartAt = 0;
-    private String currentTimestamp;
+    private volatile String storageIssue;
+    private File segmentDirectory;
+    private final java.util.concurrent.atomic.AtomicInteger sessionVersion =
+            new java.util.concurrent.atomic.AtomicInteger();
 
     private final Runnable rotateRunnable = this::rotateSegment;
 
@@ -55,12 +59,24 @@ public class EvsRecordingManager {
         return running;
     }
 
+    String getRecordingIssue() {
+        String issue = storageIssue;
+        if (issue != null || !recordersStarted) return issue;
+        int active = 0;
+        for (EvsVideoRecorder recorder : recorders) {
+            if (recorder != null && recorder.isRecording()) active++;
+        }
+        return active == recorders.length ? null : "录像异常：" + active + "/4 路正在写入";
+    }
+
     public synchronized void start(EvsRawClient rawClient) {
         if (running) return;
         client = rawClient;
+        sessionVersion.incrementAndGet();
         running = true;
         recordersStarted = false;
         startingRecorders = false;
+        storageIssue = null;
         if (client != null) {
             client.setRawListener(this::onRawFrame);
         }
@@ -68,6 +84,7 @@ public class EvsRecordingManager {
     }
 
     public synchronized void stop() {
+        sessionVersion.incrementAndGet();
         running = false;
         if (client != null) {
             client.setRawListener(null);
@@ -103,8 +120,6 @@ public class EvsRecordingManager {
     private synchronized void startRecorders() {
         try {
             if (!running) return;
-            currentTimestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
-                    .format(new Date());
             for (int cam = 0; cam < 4; cam++) {
                 if (!running) {
                     stopRecorders();
@@ -112,7 +127,7 @@ public class EvsRecordingManager {
                 }
                 EvsVideoRecorder recorder = new EvsVideoRecorder(
                         context, POSITIONS[cam], CAM_WIDTH, CAM_HEIGHT);
-                recorder.start(currentTimestamp);
+                recorder.start();
                 recorders[cam] = recorder;
             }
             if (!running) {
@@ -120,12 +135,8 @@ public class EvsRecordingManager {
                 return;
             }
             recordersStarted = true;
-            segmentStartAt = System.currentTimeMillis();
-            long duration = appConfig.getSegmentDurationMs();
-            handler.removeCallbacks(rotateRunnable);
-            handler.postDelayed(rotateRunnable, duration);
-            AppLog.i(TAG, "EVS recorders started, segment=" + currentTimestamp
-                    + " durationMs=" + duration);
+            EvsVideoRecorder session = recorders[0];
+            handler.post(() -> prepareSegment(session));
         } catch (Throwable t) {
             AppLog.e(TAG, "startRecorders failed", t);
             stopRecorders();
@@ -134,26 +145,65 @@ public class EvsRecordingManager {
         }
     }
 
-    private void rotateSegment() {
-        if (!running) return;
-        currentTimestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
-                .format(new Date());
-        for (EvsVideoRecorder recorder : recorders) {
-            if (recorder != null) {
-                recorder.rotate(currentTimestamp);
+    private synchronized void rotateSegment() {
+        if (!running || !recordersStarted) return;
+        int version = sessionVersion.get();
+        EvsVideoRecorder session = recorders[0];
+        AtomicInteger remaining = new AtomicInteger(recorders.length);
+        Runnable finished = () -> {
+            if (remaining.decrementAndGet() == 0) {
+                handler.post(() -> {
+                    if (sessionVersion.get() == version) prepareSegment(session);
+                });
             }
+        };
+        for (EvsVideoRecorder recorder : recorders) {
+            recorder.finishSegment(finished);
         }
-        AppLog.i(TAG, "EVS segment rotate -> " + currentTimestamp);
+    }
 
-        // 复用同一个存储清理实例，按整段删除；显式保护当前正在写的段。
-        try {
-            storageCleanup.cleanupNow(currentTimestamp);
-        } catch (Throwable t) {
-            AppLog.w(TAG, "cleanupNow failed: " + t.getMessage());
-        }
-
+    private synchronized void prepareSegment(EvsVideoRecorder session) {
+        if (!running || recorders[0] != session) return;
+        int version = sessionVersion.get();
         long duration = appConfig.getSegmentDurationMs();
+        int quality = appConfig.getEvsQuality();
+        boolean useUsb = appConfig.isUsingExternalSdCard();
+        long segmentBytes = (long) EvsVideoRecorder.bitrateForQuality(quality)
+                * recorders.length * duration / 8_000L;
+        // 为码率浮动、MP4 封装及少量并发写入预留空间。
+        long requiredBytes = segmentBytes + segmentBytes / 10 + 32L * 1024 * 1024;
+        File previousDirectory = segmentDirectory;
+        storageCleanup.prepareEvsSegment(useUsb, previousDirectory, requiredBytes,
+                (directory, error) -> {
+                    handler.post(() -> {
+                        if (sessionVersion.get() != version) return;
+                        if (appConfig.isUsingExternalSdCard() != useUsb
+                                || appConfig.getEvsQuality() != quality
+                                || appConfig.getSegmentDurationMs() != duration) {
+                            prepareSegment(session);
+                            return;
+                        }
+                        beginSegment(session, directory, error, quality, duration);
+                    });
+                });
+    }
+
+    private synchronized void beginSegment(EvsVideoRecorder session, File directory,
+                                           String error, int quality, long duration) {
+        if (!running || recorders[0] != session) return;
+        int version = sessionVersion.get();
         handler.removeCallbacks(rotateRunnable);
+        storageIssue = error;
+        if (error != null) {
+            AppLog.w(TAG, error);
+            handler.postDelayed(rotateRunnable, 15_000L);
+            return;
+        }
+        segmentDirectory = directory;
+        String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+        for (EvsVideoRecorder recorder : recorders) {
+            recorder.beginSegment(timestamp, directory, quality, duration, version);
+        }
         handler.postDelayed(rotateRunnable, duration);
     }
 
@@ -166,6 +216,6 @@ public class EvsRecordingManager {
             }
         }
         recordersStarted = false;
-        segmentStartAt = 0;
+        segmentDirectory = null;
     }
 }
