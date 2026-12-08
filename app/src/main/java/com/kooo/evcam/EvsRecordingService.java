@@ -483,6 +483,17 @@ public class EvsRecordingService extends Service {
                     // ensureOrUpgrade：覆盖安装后如果旧 daemon 还在跑，会自动替换成
                     // 当前 APK 自带的新版本（v113 为 10fps daemon）。
                     EvsCaptureStarter.Result result = EvsCaptureStarter.ensureOrUpgrade(this);
+                    // 兜底：如果 daemon 起来了但 socket 一直不可用（常见于
+                    // stock evsapp/evsrenderengine 占着 avm），且没有开 hook，
+                    // 走 ensure() 的强制路径停掉 stock，把摄像头让给 daemon。
+                    // 首启无 360 时 restoreIfHooked 误启动 stock 也靠这里兜底。
+                    if (!result.ok && !hookShareEnabled
+                            && !AvmForegroundMonitor.isAvmActive(this)) {
+                        AppLog.w(TAG, "ensureOrUpgrade failed, try force ensure: "
+                                + result.message);
+                        EvsCaptureStarter.Result force = EvsCaptureStarter.ensure(this);
+                        if (force.ok) result = force;
+                    }
                     if (!result.ok) {
                         AppLog.w(TAG, "daemon start/upgrade failed: " + result.message);
                     }

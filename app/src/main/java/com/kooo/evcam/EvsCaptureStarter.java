@@ -336,6 +336,13 @@ public class EvsCaptureStarter {
         if (normal.ok) return normal;
         if (isSocketAvailable()) return new Result(true, "daemon already running");
 
+        // 强制路径会停 stock 服务；360/倒车已经出现时绝不能再做。
+        if (AvmForegroundMonitor.isAvmActive(context)) {
+            sLastStatus = "ensure: AVM active before force, skipped";
+            AppLog.w(TAG, "skip force ensure: AVM active/settling");
+            return new Result(false, "AVM active");
+        }
+
         AppLog.w(TAG, "normal ensure failed, try force: " + normal.message);
         Result force = ensureInternal(context, true);
         if (force.ok) {
