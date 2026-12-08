@@ -21,8 +21,15 @@ public class AvmRotationTest {
 
     @Test
     public void mapsDirectionToRotation() {
-        assertEquals(90, AvmRotation.forDirection("right"));
-        assertEquals(-90, AvmRotation.forDirection("left"));
+        // 当前配置不旋转（横向小窗，参考画像样式），左右都返回 0。
+        // 若把 AvmRotation.ROTATE_BLIND_SPOT 改回 true，则应恢复 90 / -90。
+        if (AvmRotation.ROTATE_BLIND_SPOT) {
+            assertEquals(90, AvmRotation.forDirection("right"));
+            assertEquals(-90, AvmRotation.forDirection("left"));
+        } else {
+            assertEquals(0, AvmRotation.forDirection("right"));
+            assertEquals(0, AvmRotation.forDirection("left"));
+        }
         assertEquals(0, AvmRotation.forDirection(null));
         assertEquals(0, AvmRotation.forDirection("front"));
     }

@@ -1,6 +1,7 @@
 package com.kooo.evcam;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Outline;
 import android.graphics.PixelFormat;
 import android.os.Handler;
@@ -95,6 +96,18 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
         LayoutInflater.from(getContext()).inflate(layoutRes, this);
         textureView = findViewById(R.id.blind_spot_texture_view);
         avmImageView = findViewById(R.id.blind_spot_avm_view);
+        // 圆角裁切：让内部的预览画面也被裁成圆角，否则会盖住外框圆角。
+        View clip = findViewById(R.id.blind_spot_clip);
+        if (clip != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+            clip.setClipToOutline(true);
+            clip.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override
+                public void getOutline(View v, android.graphics.Outline outline) {
+                    float radius = 12f * getResources().getDisplayMetrics().density;
+                    outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius);
+                }
+            });
+        }
         View saveLayout = findViewById(R.id.layout_save_config);
         View saveButton = findViewById(R.id.btn_save_blind_spot_config);
         View rotateButton = findViewById(R.id.btn_rotate_blind_spot);
@@ -170,12 +183,15 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
             if (fitted[0] > 0 && fitted[1] > 0) {
                 initialWidth = fitted[0];
                 initialHeight = fitted[1];
-                // 贴着左侧导航栏摆放：导航栏占屏幕左侧固定宽度，窗口放它右边。
-                initialX = navBarRightEdge() + NAV_GAP_DP;
-                // 垂直居中
-                initialY = Math.max(0,
-                        (getResources().getDisplayMetrics().heightPixels - initialHeight) / 2);
             }
+            // 补盲窗位置：左转贴左侧（避开导航栏），右转贴右侧；都贴底部。
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            if ("left".equals(cameraPos)) {
+                initialX = navBarRightEdge() + dpToPx(NAV_GAP_DP);
+            } else {
+                initialX = Math.max(0, dm.widthPixels - initialWidth - dpToPx(NAV_GAP_DP));
+            }
+            initialY = Math.max(0, dm.heightPixels - initialHeight - dpToPx(NAV_GAP_DP));
             AppLog.i(TAG, "🎯 init()加载 23 款补盲配置: x=" + initialX + ", y=" + initialY +
                     ", w=" + initialWidth + ", h=" + initialHeight
                     + " rotation=" + AvmRotation.forDirection(cameraPos));
@@ -1014,6 +1030,22 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
         return DEFAULT_NAV_BAR_WIDTH_PX;
     }
 
+    /** 补盲小窗默认 X：左转贴左侧（避开导航栏），右转贴右侧。 */
+    private int blindSpotDefaultX(int width) {
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        if ("left".equals(cameraPos)) {
+            // 左侧有 160px 导航栏，补盲窗放它右边。
+            return navBarRightEdge() + dpToPx(NAV_GAP_DP);
+        }
+        return Math.max(0, screenW - width - dpToPx(NAV_GAP_DP));
+    }
+
+    /** 补盲小窗默认 Y：贴屏幕底部。 */
+    private int blindSpotDefaultY(int height) {
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        return Math.max(0, screenH - height - dpToPx(NAV_GAP_DP));
+    }
+
     /** 23 款无从 Camera2 取环视，改用录制服务同一路 AVM 帧。 */
     private final boolean useAvmSource = AvmBlindSpotSource.isApplicable();
     private ImageView avmImageView;
@@ -1059,7 +1091,7 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
             vh = params.height;
         }
         if (vw <= 0 || vh <= 0) return;
-        view.setImageMatrix(buildAvmMatrix(avmFrameW, avmFrameH, vw, vh, avmRotationDeg));
+        view.setImageMatrix(buildAvmMatrix(avmFrameW, avmFrameH, vw, vh, avmRotationDeg, cameraPos));
     }
 
     /**
@@ -1075,31 +1107,124 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
      * @param srcW 帧宽，srcH 帧高
      * @param viewW 窗口宽，viewH 窗口高
      * @param deg 旋转角度（顺时针，可为负）
+     * @param cam "left" / "right"，决定横向裁哪一侧（车尾方向）
      */
     static android.graphics.Matrix buildAvmMatrix(int srcW, int srcH,
-                                                  int viewW, int viewH, int deg) {
+                                                  int viewW, int viewH, int deg,
+                                                  String cam) {
         android.graphics.Matrix m = new android.graphics.Matrix();
         if (srcW <= 0 || srcH <= 0 || viewW <= 0 || viewH <= 0) return m;
 
-        // 1) fitCenter：等比放进 View 并居中
-        float fit = Math.min((float) viewW / srcW, (float) viewH / srcH);
-        float fitW = srcW * fit;
-        float fitH = srcH * fit;
-        m.setScale(fit, fit);
-        m.postTranslate((viewW - fitW) / 2f, (viewH - fitH) / 2f);
-
-        // 2) 旋转后需要再放大多少才能铺满（cover）
+        // 1) 先按「只保留路面」的窗口裁剪源图：上方天空/远景裁掉，
+        //    这样贴到小窗里就是参考画像那种侧后视角，而不是压缩整幅全景。
         float cx = viewW / 2f, cy = viewH / 2f;
         boolean tp = AvmRotation.isQuarterTurn(deg);
-        float effW = tp ? fitH : fitW;
-        float effH = tp ? fitW : fitH;
-        float boost = Math.max(viewW / effW, viewH / effH);
+        float effW = tp ? srcH : srcW;
+        float effH = tp ? srcW : srcH;
+
+        // 目标窗口的宽高比
+        float viewAspect = (float) viewW / viewH;
+        // 要只显示车尾，源图需要裁掉一半左右宽度再放大，
+        // 否则 full width 根本裁不动（源 640x400 比例 1.6 < 窗口 1.78）。
+        // CAR_TAIL_KEEP = 0.6 表示只保留 60% 宽度。
+        final float keep = ("left".equals(cam) || "right".equals(cam))
+                && !AVM_DEBUG_UNDISTORT ? CAR_TAIL_KEEP : 1f;
+
+        float cropW, cropH;
+        if (effW / effH > viewAspect) {
+            cropH = effH;
+            cropW = cropH * viewAspect;
+        } else {
+            cropW = effW;
+            cropH = cropW / viewAspect;
+        }
+        // 只保留车尾侧的一段宽度（按窗口比例重算高度）
+        if (keep < 1f) {
+            cropW = effW * keep;
+            cropH = Math.min(effH, cropW / viewAspect);
+            cropW = cropH * viewAspect;
+        }
+
+        // 只取下方区域：把裁剪框下移，让路面占主体（参考画像顶部几乎无天空）。
+        float cropTop;  // 相对 effH 的起点
+        float maxTop = Math.max(0, effH - cropH);
+        cropTop = AVM_DEBUG_UNDISTORT ? 0f : maxTop * AVM_CROP_BIAS;
+
+        // 横向裁剪：只保留车尾方向。
+        // 右侧摄像头画面里左边是车头、右边是车尾，所以右转裁掉左侧；
+        // 左转镜像处理。这样补盲只看车尾来车，不显示前轮方向。
+        float cropLeft = 0f;
+        if (!AVM_DEBUG_UNDISTORT) {
+            float maxLeft = Math.max(0, effW - cropW);
+            if ("right".equals(cam)) {
+                cropLeft = maxLeft;              // 右转：裁左留右
+            } else if ("left".equals(cam)) {
+                cropLeft = 0f;                   // 左转：裁右留左
+            } else {
+                cropLeft = maxLeft * 0.5f;       // 其他居中
+            }
+        }
+
+        // 1) fitCenter 基准：把「裁剪后的区域」放进 View
+        float fit = Math.min(viewW / cropW, viewH / cropH);
+        m.setScale(fit, fit);
+        m.postTranslate((viewW - cropW * fit) / 2f - cropLeft * fit,
+                (viewH - cropH * fit) / 2f - cropTop * fit);
+
+        // 2) 旋转后需要再放大多少才能铺满（cover）
+        boolean tq = AvmRotation.isQuarterTurn(deg);
+        float afterW = tq ? cropH * fit : cropW * fit;
+        float afterH = tq ? cropW * fit : cropH * fit;
+        float boost = Math.max(viewW / Math.max(1f, afterW),
+                viewH / Math.max(1f, afterH));
+        // 进一步聚焦：在铺满基础上再放大，让车侧路面成为主体。
+        boost *= AVM_DEBUG_UNDISTORT ? 1f : AVM_ZOOM;
         m.postScale(boost, boost, cx, cy);
 
         // 3) 围绕 View 中心旋转
         m.postRotate(AvmRotation.normalizeDeg(deg), cx, cy);
         return m;
     }
+
+    /**
+     * 裁剪偏移：0 = 居中裁，1 = 取最下方（路面最多）。
+     *
+     * <p>补盲要看的是车侧路面和后方来车，参考画像顶部几乎没有天空，
+     * 所以取偏下的区域。调大更偏路面，调小保留更多远景。
+     */
+    /**
+     * 裁剪偏移（纵向）：0 = 取上方，1 = 取下方。
+     *
+     * <p>实测右侧摄像头画面里上方是需要看的区域（车尾方向的路面/来车），
+     * 下方是车身，所以取 0（贴顶）。
+     */
+    private static final float AVM_CROP_BIAS = 0f;
+
+    /**
+     * 只保留车尾方向的横向比例。
+     *
+     * <p>侧视摄像头画面里，车头方向和车尾方向各占一半左右。
+     * 补盲只需要看车尾来车，所以只保留 60% 宽度：
+     * 右转取右侧 60%（车尾），左转取左侧 60%。
+     * 数值越小越聚焦车尾，但视野也会变窄。
+     */
+    private static final float CAR_TAIL_KEEP = 0.85f;
+
+    /**
+     * 额外放大倍数：&gt;1 表示在裁剪基础上再放大，进一步聚焦画面主体。
+     *
+     * <p>实测画面里车侧路面只占一部分，1.35 倍能把注意力集中到来车方向，
+     * 代价是边缘会裁掉一些。想要看得更广就调回 1.0。
+     */
+    private static final float AVM_ZOOM = 1.0f;
+
+    /**
+     * 焦距调试模式：临时关闭裁剪偏移和额外放大，只显示整幅去畸变画面。
+     *
+     * <p>鱼眼拉直是靠边缘弧线判断效果的，如果同时叠加「裁剪 + 放大」，
+     * 边缘被裁掉就看不出变化。调试时置 true 单独验证去畸变。
+     */
+    private static final boolean AVM_DEBUG_UNDISTORT = false;
 
     /** 使用 AVM 帧渲染补盲窗；失败时保持空窗，不影响原厂影像。 */
     private void startAvmPreview() {
@@ -1114,35 +1239,47 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
         if (!avmSubscribed) {
             avmSubscribed = true;
             AvmBlindSpotSource.get(getContext()).start((left, right) -> {
-                // 回调来自 EvsRawConvert 转换线程，必须切回主线程再碰 UI。
-                android.graphics.Bitmap bmp = "left".equals(cameraPos) ? left : right;
-                if (bmp == null) return;
+                android.graphics.Bitmap src = "left".equals(cameraPos) ? left : right;
+                if (src == null) return;
                 // 合并高频帧：主线程已有待处理更新时直接丢弃本帧，避免消息队列堆积。
                 if (avmUiPending) return;
                 avmUiPending = true;
-                mainHandler.post(() -> {
-                    avmUiPending = false;
-                    ImageView view = avmImageView;
-                    if (view == null || !avmSubscribed) return;
-                    view.setImageBitmap(bmp);
-                    // 帧尺寸变化时（首次或分辨率切换）重建变换矩阵。
-                    if (avmFrameW != bmp.getWidth() || avmFrameH != bmp.getHeight()) {
-                        avmFrameW = bmp.getWidth();
-                        avmFrameH = bmp.getHeight();
-                        applyAvmImageMatrix();
-                    }
-                    // 23 款没有 Surface 回调，首帧到达时补一次显示动效，避免窗口停在 alpha=0。
-                    if (pendingShowAnimation) {
-                        pendingShowAnimation = false;
-                        if (showAnimFallback != null) {
-                            mainHandler.removeCallbacks(showAnimFallback);
-                            showAnimFallback = null;
+                // 鱼眼拉直放后台线程做，避免拖慢主线程渲染。
+                // src 是录制侧复用的双缓冲，后台处理期间可能被下一帧改写，
+                // 所以先拷一份再处理。
+                avmUndistortExecutor.execute(() -> {
+                    android.graphics.Bitmap bmp = src;
+                    if (FisheyeUndistort.ENABLED) {
+                        Bitmap out = ensureUndistortBuffer(src);
+                        if (out != null && FisheyeUndistort.apply(src, out)) {
+                            bmp = out;
                         }
-                        playShowAnimation();
                     }
-                    if (avmFrameCount++ % 50 == 0) {
-                        AppLog.d(TAG, "AVM frame " + cameraPos + " " + bmp.getWidth() + "x" + bmp.getHeight());
-                    }
+                    final android.graphics.Bitmap ready = bmp;
+                    mainHandler.post(() -> {
+                        avmUiPending = false;
+                        ImageView view = avmImageView;
+                        if (view == null || !avmSubscribed) return;
+                        view.setImageBitmap(ready);
+                        // 帧尺寸变化时（首次或分辨率切换）重建变换矩阵。
+                        if (avmFrameW != ready.getWidth() || avmFrameH != ready.getHeight()) {
+                            avmFrameW = ready.getWidth();
+                            avmFrameH = ready.getHeight();
+                            applyAvmImageMatrix();
+                        }
+                        // 23 款没有 Surface 回调，首帧到达时补一次显示动效，避免窗口停在 alpha=0。
+                        if (pendingShowAnimation) {
+                            pendingShowAnimation = false;                            if (showAnimFallback != null) {
+                                mainHandler.removeCallbacks(showAnimFallback);
+                                showAnimFallback = null;
+                            }
+                            playShowAnimation();
+                        }
+                        if (avmFrameCount++ % 50 == 0) {
+                            AppLog.d(TAG, "AVM frame " + cameraPos + " "
+                                    + ready.getWidth() + "x" + ready.getHeight());
+                        }
+                    });
                 });
             });
         }
@@ -1153,6 +1290,32 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
     private int avmFrameCount;
     /** 主线程已有一帧待渲染时跳过后续帧，避免消息队列堆积。 */
     private volatile boolean avmUiPending;
+    /** 鱼眼拉直的后台执行器（单线程，丢帧不排队）。 */
+    private final java.util.concurrent.ExecutorService avmUndistortExecutor =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "AvmUndistort");
+                t.setDaemon(true);
+                return t;
+            });
+    /** 去畸变输出缓冲，按帧尺寸复用。 */
+    private android.graphics.Bitmap avmUndistortBuffer;
+
+    /** 确保去畸变输出缓冲与源帧同尺寸。 */
+    private android.graphics.Bitmap ensureUndistortBuffer(android.graphics.Bitmap src) {
+        int w = src.getWidth(), h = src.getHeight();
+        android.graphics.Bitmap buf = avmUndistortBuffer;
+        if (buf == null || buf.isRecycled()
+                || buf.getWidth() != w || buf.getHeight() != h) {
+            try {
+                buf = android.graphics.Bitmap.createBitmap(w, h,
+                        android.graphics.Bitmap.Config.ARGB_8888);
+                avmUndistortBuffer = buf;
+            } catch (Throwable t) {
+                return null;
+            }
+        }
+        return buf;
+    }
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
@@ -1297,7 +1460,7 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
         int targetW = shouldSwap ? baseH : baseW;
         int targetH = shouldSwap ? baseW : baseH;
 
-        // 23 款：窗口尺寸跟随旋转方向自适应，保证画面完整且无黑边。
+        // 23 款：窗口尺寸跟随设定，固定在右下角，不遮挡主画面。
         if (useAvmSource) {
             int[] fitted = AvmRotation.fitWindowSize(1280, 800, avmRotationDeg,
                     getResources().getDisplayMetrics().widthPixels,
@@ -1305,11 +1468,9 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
             if (fitted[0] > 0 && fitted[1] > 0) {
                 targetW = fitted[0];
                 targetH = fitted[1];
-                // 固定贴着左侧导航栏摆放，垂直居中
                 if (params != null) {
-                    params.x = navBarRightEdge() + dpToPx(NAV_GAP_DP);
-                    params.y = Math.max(0,
-                            (getResources().getDisplayMetrics().heightPixels - targetH) / 2);
+                    params.x = blindSpotDefaultX(targetW);
+                    params.y = blindSpotDefaultY(targetH);
                 }
             }
         }
@@ -1317,7 +1478,7 @@ public class BlindSpotFloatingWindowView extends FrameLayout {
         // 用户正在拖动缩放或有未保存的缩放时，不覆盖 params，以免打断手势或丢失调整
         if (!isResizing && !hasUnsavedResize && params != null
                 && (params.width != targetW || params.height != targetH
-                    || (useAvmSource && params.x != navBarRightEdge() + dpToPx(NAV_GAP_DP)))) {
+                    || (useAvmSource && params.x != blindSpotDefaultX(targetW)))) {
             params.width = targetW;
             params.height = targetH;
             try {

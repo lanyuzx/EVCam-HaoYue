@@ -16,11 +16,20 @@ final class AvmRotation {
     /** 左转：画面左旋 90°（即 270°）。 */
     static final int LEFT_DEG = -90;
 
+    /**
+     * 补盲画面是否旋转 90°。
+     *
+     * <p>23 款的补盲参考画像是横向的小窗（像车辆侧后视镜视野），
+     * 不是竖长条，所以默认不旋转；需要竖版时把这里改成 true。
+     */
+    static final boolean ROTATE_BLIND_SPOT = false;
+
     private AvmRotation() {
     }
 
     /** 按补盲方向返回旋转角：right → 90，left → -90，其它 → 0。 */
     static int forDirection(String cameraPos) {
+        if (!ROTATE_BLIND_SPOT) return 0;
         if ("right".equals(cameraPos)) return RIGHT_DEG;
         if ("left".equals(cameraPos)) return LEFT_DEG;
         return 0;
@@ -66,6 +75,17 @@ final class AvmRotation {
         int effH = tp ? frameW : frameH;
         if (effW <= 0 || effH <= 0) return new int[]{0, 0};
 
+        // 不旋转时按参考画像做成固定小窗：720×405（16:9），右下角浮起。
+        if (!tp) {
+            int w = Math.min(BLIND_SPOT_WINDOW_W, Math.max(1, screenW - 20));
+            int h = Math.round(w * 9f / 16f);
+            if (h > screenH - 20) {
+                h = Math.max(1, screenH - 20);
+                w = Math.round(h * 16f / 9f);
+            }
+            return new int[]{w, h};
+        }
+
         // 留出上下边距，避免贴边
         final int margin = 10;
         int maxH = Math.max(1, screenH - margin * 2);
@@ -86,4 +106,7 @@ final class AvmRotation {
         }
         return new int[]{w, h};
     }
+
+    /** 不旋转时补盲小窗的宽度（px）。高度按 16:9 计算。 */
+    static final int BLIND_SPOT_WINDOW_W = 720;
 }

@@ -2,7 +2,15 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@android:color/black">
+    android:background="@drawable/bg_blind_spot_rounded"
+    android:padding="2dp">
+
+    <!-- 圆角裁切容器：让内部的 TextureView / ImageView 也被裁成圆角 -->
+    <FrameLayout
+        android:id="@+id/blind_spot_clip"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_blind_spot_inner">
 
     <!-- 摄像头预览 -->
     <TextureView
@@ -20,6 +28,7 @@
         android:layout_gravity="center"
         android:scaleType="matrix"
         android:visibility="gone" />
+    </FrameLayout>
 
     <!-- 设置模式下的保存按钮容器 -->
     <LinearLayout
