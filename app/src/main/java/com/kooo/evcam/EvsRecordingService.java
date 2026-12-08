@@ -109,6 +109,13 @@ public class EvsRecordingService extends Service {
         return sPreviewCardListener != null;
     }
 
+    /** 是否有补盲窗、桌面卡片或小部件在订阅（这些需要更高的出帧优先级）。 */
+    public static boolean hasExtraPreviewConsumers() {
+        return sAuxPreviewListener != null
+                || sPreviewCardListener != null
+                || sWidgetListener != null;
+    }
+
     /** 桌面小部件订阅者：低频刷新用，和卡片共用同一帧源。 */
     private static volatile EvsRawClient.Listener sWidgetListener = null;
 

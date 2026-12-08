@@ -329,6 +329,19 @@ public class EvsRawClient {
         return mask == 0 || (mask & (1 << cameraId)) != 0;
     }
 
+    /**
+     * 是否有「对实时性有要求」的额外订阅者（补盲窗、桌面卡片、小部件）。
+     *
+     * <p>这些都有持续查看的需求，转换线程需要更高的优先级才能稳定出帧。
+     */
+    private boolean hasExtraSubscribers() {
+        try {
+            return EvsRecordingService.hasExtraPreviewConsumers();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** 独立转换线程：逐个机位把最新待转换帧做成 Bitmap 回调。 */
     private void convertLoop() {
         // 纯录制时用低优先级让位给 socket 读；有预览/补盲订阅时需要及时出帧，
@@ -362,10 +375,10 @@ public class EvsRawClient {
                 if (bitmap != null && sink != null) {
                     sink.onFrame(cam, bitmap);
                 }
-                // 补盲期间需要稳定出帧：优先级提到 FOREGROUND，
+                // 补盲/小部件订阅时需要稳定出帧：优先级提到 FOREGROUND，
                 // 否则 BACKGROUND 会被系统压到 7fps 左右。
                 android.os.Process.setThreadPriority(
-                        wantedCameraMask != 0
+                        (wantedCameraMask != 0 || hasExtraSubscribers())
                                 ? android.os.Process.THREAD_PRIORITY_FOREGROUND
                                 : android.os.Process.THREAD_PRIORITY_BACKGROUND);
                 long now = SystemClock.uptimeMillis();

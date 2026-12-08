@@ -211,7 +211,7 @@ public class PreviewCardWidgetProvider extends AppWidgetProvider {
                 anyFrame = true;
                 // 同一帧已推送过就不重复推，这是主要的 Binder 开销来源。
                 if (sPushedFrameAt[cam] == sFrameAt[cam]) continue;
-                Bitmap scaled = scaleForWidget(bmp);
+                Bitmap scaled = scaleForWidget(cam, bmp);
                 if (scaled != null) {
                     rv.setImageViewBitmap(imageIdFor(cam), scaled);
                     sPushedFrameAt[cam] = sFrameAt[cam];
@@ -257,19 +257,33 @@ public class PreviewCardWidgetProvider extends AppWidgetProvider {
     /**
      * 小部件格子通常只有 100~200dp，缩到 200px 宽足够清晰，
      * 同时把跨进程传输量降到原来的 1/4 左右。
+     *
+     * <p>复用固定尺寸的缓冲 Bitmap，避免每次刷新都 createScaledBitmap 分配新对象——
+     * 2.5fps × 4 路下每秒会额外产生 10 个位图，GC 压力不小。
      */
-    private static Bitmap scaleForWidget(Bitmap src) {
+    private static Bitmap scaleForWidget(int cam, Bitmap src) {
         try {
             int sw = src.getWidth(), sh = src.getHeight();
             if (sw <= 0 || sh <= 0) return null;
             int w = Math.min(WIDGET_BITMAP_MAX_W, sw);
             if (w == sw) return src;
             int h = Math.max(1, sh * w / sw);
-            return Bitmap.createScaledBitmap(src, w, h, false);
+            Bitmap dst = sScaled[cam];
+            if (dst == null || dst.getWidth() != w || dst.getHeight() != h) {
+                dst = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
+                sScaled[cam] = dst;
+            }
+            android.graphics.Canvas c = new android.graphics.Canvas(dst);
+            c.drawBitmap(src, null,
+                    new android.graphics.Rect(0, 0, w, h), null);
+            return dst;
         } catch (Throwable t) {
             return null;
         }
     }
+
+    /** 每路复用的缩放缓冲。 */
+    private static final Bitmap[] sScaled = new Bitmap[4];
 
     /** 推给小部件的单路位图最大宽度（px）。 */
     private static final int WIDGET_BITMAP_MAX_W = 200;
