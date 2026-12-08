@@ -589,6 +589,16 @@ public class MainActivity extends AppCompatActivity {
             AppLog.d(TAG, "录制悬浮按钮服务已启动");
         }
 
+        // 启动桌面四路预览卡片（如果上次是开启状态）
+        if (appConfig.isPreviewCardEnabled() && WakeUpHelper.hasOverlayPermission(this)) {
+            try {
+                com.kooo.evcam.service.PreviewCardService.show(this);
+                AppLog.d(TAG, "桌面预览卡片服务已启动");
+            } catch (Throwable t) {
+                AppLog.w(TAG, "启动预览卡片失败: " + t);
+            }
+        }
+
         // 启动补盲选项服务 (副屏/主屏悬浮窗/转向灯联动/模拟按钮/全景避让)
         // 定制键唤醒独立于补盲全局开关，单独判断
         if ((appConfig.isBlindSpotGlobalEnabled()

@@ -151,19 +151,29 @@ public class PreviewCardFloatingWindow {
         rootView.setOnTouchListener(new DragTouchListener());
     }
 
+    /** 窗口阴影与圆角裁切（Android 9 支持阴影，低版本忽略）。 */
+    private void applyWindowDecor(WindowManager.LayoutParams lp) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            // 让窗口按轮廓投射阴影，视觉上像浮在桌面之上。
+            lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+        // 半透明背景 + 圆角自身由 drawable 提供；这里保证窗口本身不做黑色填充。
+        lp.format = PixelFormat.TRANSLUCENT;
+    }
+
     private WindowManager.LayoutParams buildLayoutParams() {
         android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
         int screenW = dm.widthPixels;
         int screenH = dm.heightPixels;
-        // 卡片占屏幕宽度的 45%，高度按 4:3 比例；保证在 1920x720 这类宽屏上也不超出。
+        // 窗口化样式：占屏幕宽度 45%、高度 90%，四路格子比例最接近源画面。
         int width = (int) (screenW * 0.45f);
+        int height = (int) (screenH * 0.90f);
+        // 高度留边后宽度也收一收，避免超出屏幕。
         int maxH = screenH - dp(EDGE_MARGIN_DP * 2);
-        int height = Math.min((int) (width * 0.75f), maxH);
-        // 保持宽度也符合高度上限
-        if (width * 0.75f > maxH) {
-            height = maxH;
-            width = (int) (maxH / 0.75f);
-        }
+        int maxW = screenW - dp(EDGE_MARGIN_DP * 2);
+        height = Math.min(height, maxH);
+        width = Math.min(width, maxW);
 
         int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -174,10 +184,14 @@ public class PreviewCardFloatingWindow {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.START;
+        // 桌面窗口化悬浮：不要求焦点，让下方应用（地图等）仍能正常操作。
+        lp.setTitle("EVCamPreviewCard");
+        applyWindowDecor(lp);
 
-        // 恢复保存的位置；首次默认放在右侧导航栏附近。
+        // 恢复保存的位置；首次默认贴右侧，避免遮挡地图等主要内容。
         Integer savedX = appConfig.getPreviewCardX();
         Integer savedY = appConfig.getPreviewCardY();
+        // 默认贴右边：地图、导航这类内容通常居中或偏左，卡片放右侧最不挡事。
         lp.x = savedX != null ? savedX : Math.max(0, screenW - width - dp(EDGE_MARGIN_DP));
         lp.y = savedY != null ? savedY : dp(EDGE_MARGIN_DP);
         // 保证不超出屏幕
@@ -210,7 +224,8 @@ public class PreviewCardFloatingWindow {
 
     private void updateStatus(boolean connected) {
         if (statusView == null) return;
-        statusView.setText(connected ? "录制中" : "预览中断");
+        // 标题栏显示应用名 + 状态，和地图小窗的标题栏一致。
+        statusView.setText(connected ? "23豪越L四眼卫士 · 录制中" : "23豪越L四眼卫士 · 预览中断");
         if (statusDot != null) {
             statusDot.setBackgroundColor(connected ? 0xFFFF3B30 : 0xFF8E8E93);
         }

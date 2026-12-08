@@ -1,54 +1,52 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  桌面四路预览悬浮卡片。
+  桌面四路预览卡片（窗口化悬浮，样式参考车机地图小窗）。
+  外层圆角卡片 + 标题栏 + 2x2 四路预览。
   布局顺序与主界面一致：左上前、右上左、左下后、右下右。
-  四块 ImageView 直接显示 AVM 帧，MVP 不需要 TextureView。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/preview_card_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#CC000000"
-    android:padding="6dp">
+    android:background="@drawable/bg_preview_card"
+    android:padding="10dp">
 
-    <!-- 顶部状态条：录制状态 + 占位（时间在 App 内已有水印） -->
+    <!-- 标题栏：状态点 + 名称 + 关闭 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingBottom="4dp">
+        android:paddingBottom="8dp">
 
         <View
             android:id="@+id/preview_card_dot"
-            android:layout_width="8dp"
-            android:layout_height="8dp"
-            android:layout_marginEnd="6dp"
-            android:background="#FF3B30" />
+            android:layout_width="10dp"
+            android:layout_height="10dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_preview_card_dot" />
 
         <TextView
             android:id="@+id/preview_card_status"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="录制中"
+            android:text="23豪越L四眼卫士"
             android:textColor="#FFFFFF"
-            android:textSize="12sp"
+            android:textSize="15sp"
+            android:textStyle="bold"
             android:singleLine="true"
             android:ellipsize="end" />
 
         <TextView
             android:id="@+id/preview_card_close"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingStart="10dp"
-            android:paddingEnd="6dp"
-            android:paddingTop="2dp"
-            android:paddingBottom="2dp"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:gravity="center"
             android:text="✕"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp" />
+            android:textColor="#CCFFFFFF"
+            android:textSize="16sp" />
     </LinearLayout>
 
     <!-- 2x2 四路预览 -->
@@ -68,51 +66,57 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_marginEnd="2dp"
-                android:layout_marginBottom="2dp">
+                android:layout_marginEnd="3dp"
+                android:layout_marginBottom="3dp"
+                android:background="@drawable/bg_preview_card_cell">
 
                 <ImageView
                     android:id="@+id/preview_card_front"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:scaleType="centerCrop"
-                    android:background="#000000" />
+                    android:scaleType="centerCrop" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="start|top"
+                    android:layout_margin="4dp"
                     android:background="#66000000"
-                    android:paddingStart="4dp"
-                    android:paddingEnd="4dp"
+                    android:paddingStart="5dp"
+                    android:paddingEnd="5dp"
+                    android:paddingTop="1dp"
+                    android:paddingBottom="1dp"
                     android:text="前"
                     android:textColor="#FFFFFF"
-                    android:textSize="10sp" />
+                    android:textSize="11sp" />
             </FrameLayout>
 
             <FrameLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_marginBottom="2dp">
+                android:layout_marginBottom="3dp"
+                android:background="@drawable/bg_preview_card_cell">
 
                 <ImageView
                     android:id="@+id/preview_card_left"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:scaleType="centerCrop"
-                    android:background="#000000" />
+                    android:scaleType="centerCrop" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="start|top"
+                    android:layout_margin="4dp"
                     android:background="#66000000"
-                    android:paddingStart="4dp"
-                    android:paddingEnd="4dp"
+                    android:paddingStart="5dp"
+                    android:paddingEnd="5dp"
+                    android:paddingTop="1dp"
+                    android:paddingBottom="1dp"
                     android:text="左"
                     android:textColor="#FFFFFF"
-                    android:textSize="10sp" />
+                    android:textSize="11sp" />
             </FrameLayout>
         </LinearLayout>
 
@@ -126,49 +130,55 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_marginEnd="2dp">
+                android:layout_marginEnd="3dp"
+                android:background="@drawable/bg_preview_card_cell">
 
                 <ImageView
                     android:id="@+id/preview_card_back"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:scaleType="centerCrop"
-                    android:background="#000000" />
+                    android:scaleType="centerCrop" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="start|top"
+                    android:layout_margin="4dp"
                     android:background="#66000000"
-                    android:paddingStart="4dp"
-                    android:paddingEnd="4dp"
+                    android:paddingStart="5dp"
+                    android:paddingEnd="5dp"
+                    android:paddingTop="1dp"
+                    android:paddingBottom="1dp"
                     android:text="后"
                     android:textColor="#FFFFFF"
-                    android:textSize="10sp" />
+                    android:textSize="11sp" />
             </FrameLayout>
 
             <FrameLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1">
+                android:layout_weight="1"
+                android:background="@drawable/bg_preview_card_cell">
 
                 <ImageView
                     android:id="@+id/preview_card_right"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:scaleType="centerCrop"
-                    android:background="#000000" />
+                    android:scaleType="centerCrop" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="start|top"
+                    android:layout_margin="4dp"
                     android:background="#66000000"
-                    android:paddingStart="4dp"
-                    android:paddingEnd="4dp"
+                    android:paddingStart="5dp"
+                    android:paddingEnd="5dp"
+                    android:paddingTop="1dp"
+                    android:paddingBottom="1dp"
                     android:text="右"
                     android:textColor="#FFFFFF"
-                    android:textSize="10sp" />
+                    android:textSize="11sp" />
             </FrameLayout>
         </LinearLayout>
     </LinearLayout>

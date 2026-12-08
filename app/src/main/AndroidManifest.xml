@@ -172,7 +172,8 @@
         <service
             android:name=".service.PreviewCardService"
             android:enabled="true"
-            android:exported="false" />
+            android:exported="false"
+            android:foregroundServiceType="camera" />
 
         <activity
             android:name=".LogcatViewerActivity"

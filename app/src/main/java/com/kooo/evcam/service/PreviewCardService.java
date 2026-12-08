@@ -3,6 +3,7 @@ package com.kooo.evcam.service;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 import android.os.IBinder;
 
 import com.kooo.evcam.AppLog;
@@ -27,6 +28,9 @@ public class PreviewCardService extends Service {
 
     private PreviewCardFloatingWindow card;
     private static volatile boolean sRunning;
+    private boolean foregroundStarted;
+    /** 前台服务通知 id，与录制服务的通知区分开。 */
+    private static final int LEVEL_CARD_NOTIFICATION_ID = 13828;
 
     public static boolean isRunning() {
         return sRunning;
@@ -76,12 +80,41 @@ public class PreviewCardService extends Service {
         }
 
         // SHOW / TOGGLE（当前未显示）/ 系统重启后恢复：都走显示流程。
+        // 卡片要在任意界面常驻，必须以前台服务运行，否则切到后台会被系统回收。
+        startForegroundWithNotification();
         showCard(config);
         config.setPreviewCardEnabled(true);
         // 被系统杀掉后重启：需要预览帧，确保录制服务在跑。
         EvsRecordingService.start(this);
         sRunning = true;
         return START_STICKY;
+    }
+
+    /** 前台服务通知：保持卡片在后台存活。 */
+    private void startForegroundWithNotification() {
+        if (foregroundStarted) return;
+        String channelId = "preview_card_channel";
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                    channelId, "桌面预览卡片", android.app.NotificationManager.IMPORTANCE_MIN);
+            ch.setShowBadge(false);
+            android.app.NotificationManager nm =
+                    (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.createNotificationChannel(ch);
+        }
+        android.app.Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new android.app.Notification.Builder(this, channelId)
+                : new android.app.Notification.Builder(this);
+        b.setContentTitle("EVCam 桌面预览")
+                .setContentText("四路预览卡片显示中")
+                .setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setOngoing(true);
+        try {
+            startForeground(LEVEL_CARD_NOTIFICATION_ID, b.build());
+            foregroundStarted = true;
+        } catch (Throwable t) {
+            AppLog.w(TAG, "startForeground failed: " + t);
+        }
     }
 
     private void showCard(AppConfig config) {
@@ -109,6 +142,13 @@ public class PreviewCardService extends Service {
         hideCard();
         card = null;
         sRunning = false;
+        if (foregroundStarted) {
+            try {
+                stopForeground(true);
+            } catch (Throwable ignored) {
+            }
+            foregroundStarted = false;
+        }
         AppLog.i(TAG, "预览卡片服务已停止");
     }
 }
