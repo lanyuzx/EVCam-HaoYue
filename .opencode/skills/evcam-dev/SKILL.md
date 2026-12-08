@@ -1,11 +1,11 @@
 ---
 name: EVCam 开发规范（豪越 L EVS）
-description: EVCam 是吉利豪越 L（ECARX VX11_A3）的四路环视行车记录仪 Android/Java 项目，通过 root EVS HAL daemon 取流。修改代码、加功能、排查取流/录制/回放/补盲/360/授权/性能/内存/存储/分支问题时，先加载本技能获取当前分支、架构、编码规范、性能经验与验证流程。
+description: EVCam 是吉利豪越 L（ECARX VX11_A3）的四路环视行车记录仪 Android/Java 项目，通过 root EVS HAL daemon 取流。修改代码、加功能、排查取流/录制/回放/补盲/360/授权/性能/内存/存储/分支问题前，先加载本技能获取当前分支、架构、编码规范、排障流程（先方案/后代码、ADB 取证）与验证清单。
 ---
 
 # EVCam 开发规范
 
-> 快照：2026-12-06｜versionCode **162**｜`1.7.3`（线上包）｜当前分支 `feature/avm-hook-share`｜固定适配 24/25 款豪越 L（VX11_A3，Android 11，EVS 四路）。
+> 快照：2026-12-08｜versionCode **164**（测试包）｜`1.7.3-test-12082150`｜线上 v163｜当前分支 `feature/avm-hook-share`｜固定适配 24/25 款豪越 L（VX11_A3，Android 11，EVS 四路）。
 
 单模块 Android 项目：`app/`，包名 `com.kooo.evcam`，Java 11，约 **171 个 Java 文件 / 8.2 万行**（以 `references/file-index.md` 为准）。
 Camera2 仅内部兜底；实车 Camera2 摄像头数为 0，正式路径是 EVS/VHAL。
@@ -27,7 +27,7 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 - `platform` 版：`sharedUserId=android.uid.shell`，uid=2000；`directSu=false`，EVS daemon/360 hook 依赖车机**本地 ADB key**（`evcam_setup.sh` 一次性授权），不需要外部 PC。
 - 车机 ADB：`172.20.10.2:5555`；模拟器：`emulator-5554`。
 
-## 当前状态（2026-12-07，v163 修复版）
+## 当前状态（2026-12-08，v164 测试 / v163 线上）
 
 已落地：
 
@@ -43,6 +43,7 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 - **360/倒车稳定优先**：旁路 hook 默认关闭并做一次性安全迁移；360 一出现就停 hook 录制、杀 daemon、退出 hooked engine 恢复 stock；360 期间不再启动 hook；退出静默期 4 秒。
 - **偶发无画面自愈**：已连接但 5 秒无首帧、或正常出流后 8 秒断流，看门狗直接重启 daemon；`onResume` 也会主动做一次断流恢复，不用杀 App 重进。
 - **首启无 360 无画面**：hook 关闭且无 `evs_hook_takeover.marker` 时，完全不跑 `restoreIfHooked()`/ADB/stock，启动路径与 master 一致；有 marker 时先恢复 stock，等 3 秒再起 daemon，避免 stock 抢占 `avm`。
+- **v164 测试包**：已按 A/B 方案实现，待实车冷启动 5 次验证；验证通过后再改回 `1.7.3` 发正式包。
 - **桌面图标兜底**：Manifest 增加 `CAR_LAUNCHER` 分类；首次启动尝试 `requestPinShortcut` 固定桌面快捷方式（Launcher 支持时）。
 - 补盲代码完整，但**实车触发未验证**（CarSignalManager / VHAL / Logcat）；v163 先隐藏侧边栏「补盲选项 / 超视模式」入口，验证后再放开。
 - 无副屏时隐藏“副屏补盲/调整副屏位置”，服务层也跳过。
@@ -79,10 +80,60 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 
 详细排查/移植见 `references/branch-strategy.md`。
 
-## 改动前必守的 10 条
+## 排障与实施工作流（强制）
+
+> 用户要求：**先出方案，再按最大可实施性/成功率执行；不要一上来就改代码。**
+> 详细模板、命令、证据目录见 `references/debug-workflow.md`。
+
+### 1. 先方案
+
+任何 bug / 需求 / 回归，先输出：
+
+- 现象、影响、复现条件；
+- 当前分支与 master 的差异（`git diff master..HEAD` / `git log`）；
+- 证据（ADB 日志、截图、dumpsys、历史文档）；
+- 假设排序（高/中/低）；
+- 候选方案 A/B：成功率、风险、回滚；
+- 推荐方案与验收标准。
+
+用户确认后再改代码；用户明确说“直接改”才跳过方案。
+
+### 2. 最大可实施性
+
+- 优先复用已验证路径（master / 上一稳定版 / 现有模式）；
+- 小改优先，不动系统分区、不改 init/wrapper；
+- 多方案先 A/B，不直接合并；
+- 兜底可以有，但不能用兜底掩盖根因；
+- 360/倒车永远原厂优先，任何改动必须能恢复 stock。
+
+### 3. ADB 可用：先取证
+
+- 证据先落到 Mac：`docs/evidence/YYYYMMDD_<topic>/`；
+- 保存 logcat、dumpsys、getprop、ps、文件列表、daemon log、截图；
+- 产出 `docs/排障记录_YYYYMMDD_<topic>.md`，写时间线、命令、原始输出、结论、待验证项；
+- 不允许只在终端看一眼就下结论。
+
+### 4. ADB 不可用：经验取证
+
+- 读 `docs/项目调研记忆.md`、历史测试/修复文档、`git log/diff`；
+- 对照 master 的已知良好路径做 A/B 推演；
+- 本地能跑的模拟器/静态检查/单测先跑；
+- 结论必须标注：**已实测 / 代码走查高置信 / 经验判定待实车 / 未验证**；
+- 禁止把“经验判定”写成“已通过”。
+
+### 5. Bug 闭环
+
+```text
+复现 → 取证 → 假设 → 方案 → 用户确认 → 最小改动
+→ L0/L1 → 实车 → 文档 → 提交/版本
+```
+
+每个 bug 一份文档；修复提交与文档互相引用。
+
+## 改动前必守的 12 条
 
 1. **业务逻辑不进 `MainActivity`**（6000+ 行）；新增能力放 `Manager`/`Handler`/`Helper`，Activity 只做 UI/生命周期。
-2. **改完代码更新 `app/build.gradle.kts` 的 `versionName`**：`"1.7.3-test-MMddHHmm"`；正式发布才 +1 `versionCode`（当前 162，线上版 `1.7.3`）。
+2. **改完代码更新 `app/build.gradle.kts` 的 `versionName`**：`"1.7.3-test-MMddHHmm"`；正式发布才 +1 `versionCode`（当前测试 164，线上 163）。
 3. **Windows 上 shell 参数只用英文**；中文放代码注释/文档；提交格式仍是 `[修复] 中文描述`。
 4. **EVS 与 Camera2 互斥**：EVS 模式不要再开 Camera2，避免和原厂 360 抢 `avm` 摄像头。
 5. **录制不依赖 Activity**：预览归 `MainActivity`，录制归 `EvsRecordingService`。
@@ -91,6 +142,8 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 8. **画质/分段/存储参数走 `AppConfig`**，不要在录制器里写魔法数。
 9. **系统 API/线程边界用 `catch (Throwable)` 兜底**，业务分支才用 `Exception`。
 10. **注释用中文写“为什么”**；长文件用 `// ==================== 分区 ====================`。
+11. **先方案后代码**：没出方案/没确认前，不直接改；修复前先对照 master 与历史记录。
+12. **ADB 可用先取证**：日志/截图/文件先落盘并写文档；ADB 不可用必须标注“经验判定/待实车”。
 
 ## 按任务定位代码
 
@@ -130,11 +183,13 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 
 ## 标准工作流
 
+0. **先出方案**：按上节“排障与实施工作流”，写清现象/证据/假设/A-B/验收；用户确认后再动代码。
 1. **确认分支**：`git branch --show-current`；按 `references/branch-strategy.md` 确认功能是否在该分支。
-2. **定位**：按上表读对应类；跨模块先读 `references/architecture.md`。
-3. **写码**：遵守 `references/conventions.md`/`code-style.md`；复用现有模式。
-4. **版本号**：更新 `versionName` 时间戳。
-5. **构建/测试**：
+2. **取证**：ADB 可用先落盘到 `docs/evidence/...`；不可用则读历史文档 + 代码走查，标注置信度。
+3. **定位**：按上表读对应类；跨模块先读 `references/architecture.md`。
+4. **写码**：只做确认过的最小改动；遵守 `references/conventions.md`/`code-style.md`。
+5. **版本号**：测试包更新 `versionName` 时间戳；正式发布才 +1 `versionCode`。
+6. **构建/测试**：
 
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
@@ -142,7 +197,7 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ./gradlew test
 ```
 
-6. **实车验证**（可用 ADB）：
+7. **实车验证**（可用 ADB）：
 
 ```bash
 adb devices -l
@@ -152,8 +207,8 @@ adb shell 'ps -A | grep -E "kooo|evsrender"'
 adb shell 'su 0 ls -lt /storage/emulated/0/DCIM/EVCam_Video | head'
 ```
 
-7. **收尾**：`git diff --check`、`git status`、提交、更新相关 docs/更新文案。
-8. **不要**把 `build/`、`local.properties`、个人 keystore 提交进仓库。
+8. **收尾**：`git diff --check`、`git status`、提交、更新 `docs/排障记录_...md` / 测试记录 / 更新文案。
+9. **不要**把 `build/`、`local.properties`、个人 keystore 提交进仓库。
 
 ## 关键事实速查
 
@@ -177,7 +232,7 @@ adb shell 'su 0 ls -lt /storage/emulated/0/DCIM/EVCam_Video | head'
 | EVS 启动失败/相机未连接 | `ps -A \| grep evs_camera_daemon`；`directSu`/本地 ADB key | diagnostics §3 |
 | 停录后预览断流 | 确认走 `stopRecording()` 而非 `stop()`；看 `recording stopped only, preview kept` | 本页“当前状态” |
 | 首启崩溃 FGS 超时 | `onPause` 是否只看 `sRecording`；权限/图标弹窗误停服务 | performance-memory-storage §2 |
-| 首启无 360 无画面 | `restoreIfHooked()` 是否误判 `init.svc=stopped` 启动 stock；看 takeover marker / hook socket | performance-memory-storage §2 |
+| 首启无 360 无画面 | 无 marker 时不应跑 `restoreIfHooked`/ADB/stock；有 marker 才恢复 stock 并等 3 秒 | debug-workflow §8、performance-memory-storage §2 |
 | 录像 0 字节/不可播 | `EvsVideoRecorder` 的 `segment close size=`；`muxer.stop()` 是否成功 | performance-memory-storage §3 |
 | 录像频繁换段 | 看 `STALL`/`segment rotate` 日志；检查 hook/360 是否触发重启 | architecture §2.4 |
 | 孤儿 `.tmp` | `ls .../*.tmp`；启动后看 `Recovered/` | performance-memory-storage §4 |
@@ -196,6 +251,7 @@ adb shell 'su 0 ls -lt /storage/emulated/0/DCIM/EVCam_Video | head'
 
 | 文件 | 内容 |
 |---|---|
+| `references/debug-workflow.md` | **强制排障流程：先方案、后代码；ADB 取证目录/命令；离线经验判定；A/B 与 Bug 文档模板** |
 | `references/architecture.md` | 运行模型、EVS 链路、服务/保活、配置、存储、远程、补盲、线程、授权、已知缺陷 |
 | `references/performance-memory-storage.md` | **2026-12-06 实测性能、内存泄漏、封片竞态、存储/U 盘、采样命令、回归单** |
 | `references/branch-strategy.md` | **分支地图、merge-base、代码丢失案例、worktree/cherry-pick 规则、移植方案** |
