@@ -187,9 +187,32 @@ public final class AvmColdStartRecovery {
         AppLog.w(TAG, "cold start" + (startupMode ? "(startup)" : "")
                 + ": requesting safe AVM restart (" + second + ")");
         EvsCaptureStarter.Result r = EvsCaptureStarter.reloadAvmHook(context);
-        String message = r.ok ? "restarted: " + r.message : "restart failed: " + r.message;
-        AppLog.w(TAG, message);
-        return new Result(true, r.ok, message);
+        if (!r.ok) {
+            String message = "restart failed: " + r.message;
+            AppLog.e(TAG, message);
+            return new Result(true, false, message);
+        }
+        // 重启后立刻验证原厂 AVM 是否健康：这是「不影响原车 360」的最后一道检查。
+        // 只要 dumpsys 能正常读回状态、相机状态字段存在，就认为原厂链路完好。
+        Probe after = probe(context);
+        if (after == null) {
+            String message = "restarted but probe unavailable - stock AVM may be unhealthy";
+            AppLog.e(TAG, message);
+            return new Result(true, false, message);
+        }
+        AppLog.w(TAG, "cold start ok, stock AVM healthy: " + after);
+        return new Result(true, true, "restarted: " + r.message);
+    }
+
+    /**
+     * 检查原厂 AVM 是否处于健康状态（供界面和恢复流程判断）。
+     *
+     * @return null 表示正常；否则返回可读的问题描述
+     */
+    public static String checkStockAvmHealth(Context context) {
+        Probe p = probe(context);
+        if (p == null) return "原厂 AVM 状态不可读";
+        return null;
     }
 
     /** 读取一次原厂 AVM 状态；任何一步失败都返回 null。 */
