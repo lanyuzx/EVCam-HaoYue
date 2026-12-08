@@ -58,7 +58,8 @@ public class EvsRecordingService extends Service {
     }
 
     private static boolean hasAnyPreviewListener() {
-        return sPreviewListener != null || sAuxPreviewListener != null;
+        return sPreviewListener != null || sAuxPreviewListener != null
+                || sPreviewCardListener != null;
     }
 
     /** 补盲等辅助模块订阅预览帧（与 Activity 预览共用同一路采集）。 */
@@ -69,9 +70,11 @@ public class EvsRecordingService extends Service {
         EvsRecordingService service = sInstance;
         EvsRawClient c = service != null ? service.client : null;
         if (c != null) {
-            // 补盲只显示左/右两路（cam1 右、cam2 左），订阅期间只转换这两路，
-            // 省掉一半转换开销；关闭补盲后恢复全部机位。
-            c.setWantedCameraMask(listener != null ? AUX_CAMERA_MASK : 0);
+            // 补盲只显示左/右两路（cam1 右、cam2 左），订阅期间只转换这两路；
+            // 但桌面卡片需要四路，卡片在显示时保持全量转换。
+            int mask = (listener != null && sPreviewCardListener == null)
+                    ? AUX_CAMERA_MASK : 0;
+            c.setWantedCameraMask(mask);
             c.setPreviewListener(hasAnyPreviewListener() ? dispatchListener() : null);
         }
     }
@@ -79,7 +82,34 @@ public class EvsRecordingService extends Service {
     /** 补盲需要的机位：cam1 右、cam2 左。 */
     private static final int AUX_CAMERA_MASK = (1 << 1) | (1 << 2);
 
-    /** 把同一帧同时分发给 Activity 预览和辅助订阅者，避免多开一路采集。 */
+    /** 桌面四路预览卡片的订阅者；需要全部四路。 */
+    private static volatile EvsRawClient.Listener sPreviewCardListener = null;
+
+    /**
+     * 桌面预览卡片订阅四路帧。
+     *
+     * <p>卡片需要全部四路，所以订阅时把机位掩码放开（补盲在时应以补盲为准）。
+     */
+    public static void setPreviewCardListener(EvsRawClient.Listener listener) {
+        sPreviewCardListener = listener;
+        EvsRecordingService service = sInstance;
+        EvsRawClient c = service != null ? service.client : null;
+        if (c != null) {
+            // 卡片要四路；补盲同时存在时仍只要左右两路，避免抢带宽。
+            int mask = 0;
+            if (sAuxPreviewListener != null) {
+                mask = AUX_CAMERA_MASK;
+            }
+            c.setWantedCameraMask(mask);
+            c.setPreviewListener(hasAnyPreviewListener() ? dispatchListener() : null);
+        }
+    }
+
+    public static boolean hasPreviewCard() {
+        return sPreviewCardListener != null;
+    }
+
+    /** 把同一帧同时分发给 Activity 预览、补盲和桌面卡片，避免多开一路采集。 */
     private static EvsRawClient.Listener dispatchListener() {
         return new EvsRawClient.Listener() {
             @Override public void onFrame(int cameraId, Bitmap bitmap) {
@@ -87,8 +117,8 @@ public class EvsRecordingService extends Service {
                 if (a != null) a.onFrame(cameraId, bitmap);
                 EvsRawClient.Listener b = sAuxPreviewListener;
                 if (b != null) b.onFrame(cameraId, bitmap);
-                // 无人订阅时保持客户端预览转换开启，补盲窗随时接入都有帧可用。
-                if (a == null && b == null) return;
+                EvsRawClient.Listener c = sPreviewCardListener;
+                if (c != null) c.onFrame(cameraId, bitmap);
             }
 
             @Override public void onConnectionChanged(boolean connected) {
@@ -96,6 +126,8 @@ public class EvsRecordingService extends Service {
                 if (a != null) a.onConnectionChanged(connected);
                 EvsRawClient.Listener b = sAuxPreviewListener;
                 if (b != null) b.onConnectionChanged(connected);
+                EvsRawClient.Listener c = sPreviewCardListener;
+                if (c != null) c.onConnectionChanged(connected);
             }
         };
     }

@@ -183,6 +183,11 @@ public class AppConfig {
 
     // 转向灯补盲车速门槛：低于该车速时不弹补盲，避免和原车 360 抢画面
     private static final String KEY_BLIND_SPOT_MIN_SPEED = "blind_spot_min_speed_kmh";
+
+    // 桌面四路预览卡片
+    private static final String KEY_PREVIEW_CARD_ENABLED = "preview_card_enabled";
+    private static final String KEY_PREVIEW_CARD_X = "preview_card_x";
+    private static final String KEY_PREVIEW_CARD_Y = "preview_card_y";
     private static final String KEY_BLIND_SPOT_STATUS_BAR_STYLE = "blind_spot_status_bar_style";             // 状态栏动效样式 (0=关, 1-5=五种动效)
     private static final String KEY_BLIND_SPOT_STATUS_BAR_COLOR = "blind_spot_status_bar_color";             // 状态栏动效颜色 (ARGB int)
     private static final String KEY_BLIND_SPOT_STATUS_BAR_BG_OPACITY = "blind_spot_status_bar_bg_opacity";   // 状态栏底色不透明度 0-100
@@ -2685,6 +2690,30 @@ public class AppConfig {
 
     public void setBlindSpotMinSpeedKmh(int speedKmh) {
         prefs.edit().putInt(KEY_BLIND_SPOT_MIN_SPEED, Math.max(0, speedKmh)).apply();
+    }
+
+    // ==================== 桌面四路预览卡片 ====================
+
+    /** 预览卡片开关；未保存时返回 null 表示“跟随上次使用状态”。 */
+    public boolean isPreviewCardEnabled() {
+        return prefs.getBoolean(KEY_PREVIEW_CARD_ENABLED, false);
+    }
+
+    public void setPreviewCardEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_PREVIEW_CARD_ENABLED, enabled).apply();
+    }
+
+    /** 保存预览卡片位置；返回 null 表示从未保存过（用默认位置）。 */
+    public Integer getPreviewCardX() {
+        return prefs.contains(KEY_PREVIEW_CARD_X) ? prefs.getInt(KEY_PREVIEW_CARD_X, 0) : null;
+    }
+
+    public Integer getPreviewCardY() {
+        return prefs.contains(KEY_PREVIEW_CARD_Y) ? prefs.getInt(KEY_PREVIEW_CARD_Y, 0) : null;
+    }
+
+    public void setPreviewCardPosition(int x, int y) {
+        prefs.edit().putInt(KEY_PREVIEW_CARD_X, x).putInt(KEY_PREVIEW_CARD_Y, y).apply();
     }
 
     /**

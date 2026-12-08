@@ -168,6 +168,12 @@
             android:enabled="true"
             android:exported="false" />
 
+        <!-- 桌面四路预览卡片（独立服务，订阅录制服务的预览帧） -->
+        <service
+            android:name=".service.PreviewCardService"
+            android:enabled="true"
+            android:exported="false" />
+
         <activity
             android:name=".LogcatViewerActivity"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar"

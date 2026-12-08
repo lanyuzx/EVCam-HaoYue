@@ -953,6 +953,26 @@ public class SettingsFragment extends Fragment {
             return;
         }
 
+        // 桌面四路预览卡片开关
+        SwitchMaterial previewCardSwitch = view.findViewById(R.id.switch_preview_card);
+        if (previewCardSwitch != null) {
+            previewCardSwitch.setChecked(appConfig.isPreviewCardEnabled());
+            previewCardSwitch.setOnCheckedChangeListener((btn, checked) -> {
+                if (getContext() == null) return;
+                if (checked) {
+                    if (!WakeUpHelper.hasOverlayPermission(getContext())) {
+                        btn.setChecked(false);
+                        android.widget.Toast.makeText(getContext(),
+                                "请先授予悬浮窗权限", android.widget.Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    com.kooo.evcam.service.PreviewCardService.show(getContext());
+                } else {
+                    com.kooo.evcam.service.PreviewCardService.hide(getContext());
+                }
+            });
+        }
+
         // 初始化开关状态
         boolean isEnabled = appConfig.isRecordingFloatingEnabled();
         recordingFloatingSwitch.setChecked(isEnabled);
