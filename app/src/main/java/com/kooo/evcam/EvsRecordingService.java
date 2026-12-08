@@ -455,11 +455,24 @@ public class EvsRecordingService extends Service {
             AppConfig startupConfig = new AppConfig(this);
             hookShareEnabled = startupConfig.isHookShareEnabled();
             hookShareFailed = false;
-            if (!hookShareEnabled && startupConfig.isHookShareSupported()) {
+            boolean restoredStock = false;
+            // Plan A：只有真正接管过 hook（marker 存在）才清理 stock。
+            // 首启没有 marker 时完全不碰 ADB/stock，启动路径与主分支一致。
+            if (!hookShareEnabled && startupConfig.isHookShareSupported()
+                    && EvsHookShareController.hasTakeoverMarker(this)) {
                 try {
-                    new EvsHookShareController(this).restoreIfHooked();
+                    restoredStock = new EvsHookShareController(this).restoreIfHooked();
                 } catch (Throwable t) {
                     AppLog.w(TAG, "stale hook cleanup failed: " + t.getMessage());
+                }
+            }
+            if (restoredStock) {
+                // Plan B：刚恢复 stock 时不要立刻起 daemon，给 stock 引擎
+                // 释放 avm 的时间；下面若 360 已在前台则继续暂停。
+                AppLog.i(TAG, "stock restored from hook marker, wait before daemon start");
+                try {
+                    Thread.sleep(3000);
+                } catch (InterruptedException ignored) {
                 }
             }
             // 启动时先确认 360/倒车是否已经在前台。
@@ -480,19 +493,20 @@ public class EvsRecordingService extends Service {
             } else {
                 if (hookShareEnabled) maybeStartHookShare();
                 try {
-                    // ensureOrUpgrade：覆盖安装后如果旧 daemon 还在跑，会自动替换成
-                    // 当前 APK 自带的新版本（v113 为 10fps daemon）。
-                    EvsCaptureStarter.Result result = EvsCaptureStarter.ensureOrUpgrade(this);
-                    // 兜底：如果 daemon 起来了但 socket 一直不可用（常见于
-                    // stock evsapp/evsrenderengine 占着 avm），且没有开 hook，
-                    // 走 ensure() 的强制路径停掉 stock，把摄像头让给 daemon。
-                    // 首启无 360 时 restoreIfHooked 误启动 stock 也靠这里兜底。
-                    if (!result.ok && !hookShareEnabled
-                            && !AvmForegroundMonitor.isAvmActive(this)) {
-                        AppLog.w(TAG, "ensureOrUpgrade failed, try force ensure: "
-                                + result.message);
-                        EvsCaptureStarter.Result force = EvsCaptureStarter.ensure(this);
-                        if (force.ok) result = force;
+                    // 恢复过 stock 时直接用 ensure()：必要时强制停 stock，
+                    // 把 avm 让给 daemon；否则保持原来的 ensureOrUpgrade 路径。
+                    EvsCaptureStarter.Result result;
+                    if (restoredStock && !hookShareEnabled) {
+                        result = EvsCaptureStarter.ensure(this);
+                    } else {
+                        result = EvsCaptureStarter.ensureOrUpgrade(this);
+                        if (!result.ok && !hookShareEnabled
+                                && !AvmForegroundMonitor.isAvmActive(this)) {
+                            AppLog.w(TAG, "ensureOrUpgrade failed, try force ensure: "
+                                    + result.message);
+                            EvsCaptureStarter.Result force = EvsCaptureStarter.ensure(this);
+                            if (force.ok) result = force;
+                        }
                     }
                     if (!result.ok) {
                         AppLog.w(TAG, "daemon start/upgrade failed: " + result.message);

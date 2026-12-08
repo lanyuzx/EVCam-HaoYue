@@ -42,7 +42,7 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 - hook watchdog quiet：非 360 期间 30s 间隔、跳过 ADB 健康检查。
 - **360/倒车稳定优先**：旁路 hook 默认关闭并做一次性安全迁移；360 一出现就停 hook 录制、杀 daemon、退出 hooked engine 恢复 stock；360 期间不再启动 hook；退出静默期 4 秒。
 - **偶发无画面自愈**：已连接但 5 秒无首帧、或正常出流后 8 秒断流，看门狗直接重启 daemon；`onResume` 也会主动做一次断流恢复，不用杀 App 重进。
-- **首启无 360 无画面**：`restoreIfHooked()` 不再因为 `init.svc.evsrenderengine=stopped` 就启动 stock；改用 takeover marker / `@evcam_evs_hook` socket 判断，避免 stock 抢占 `avm` 导致 daemon 打不开。
+- **首启无 360 无画面**：hook 关闭且无 `evs_hook_takeover.marker` 时，完全不跑 `restoreIfHooked()`/ADB/stock，启动路径与 master 一致；有 marker 时先恢复 stock，等 3 秒再起 daemon，避免 stock 抢占 `avm`。
 - **桌面图标兜底**：Manifest 增加 `CAR_LAUNCHER` 分类；首次启动尝试 `requestPinShortcut` 固定桌面快捷方式（Launcher 支持时）。
 - 补盲代码完整，但**实车触发未验证**（CarSignalManager / VHAL / Logcat）；v163 先隐藏侧边栏「补盲选项 / 超视模式」入口，验证后再放开。
 - 无副屏时隐藏“副屏补盲/调整副屏位置”，服务层也跳过。

@@ -80,6 +80,17 @@ public final class EvsHookShareController {
         }
     }
 
+    /** 只读本地 marker，不碰 ADB；供启动路径快速判断是否真的需要清理 hook。 */
+    public static boolean hasTakeoverMarker(Context context) {
+        if (context == null) return false;
+        try {
+            File dir = context.getCacheDir();
+            return dir != null && new File(dir, TAKEOVER_MARKER).isFile();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private File takeoverMarker() {
         try {
             File dir = context.getCacheDir();
@@ -90,34 +101,28 @@ public final class EvsHookShareController {
     }
 
     /**
-     * 清理上一次运行残留的 hooked 引擎（例如用户关闭实验开关后重启服务）。
-     * 360 正在前台时不动，避免把倒车影像停掉。
+     * 清理上一次运行残留的 hooked 引擎。
+     *
+     * Plan A：没有 takeover marker 时完全不做任何 ADB/stock 操作，
+     * 启动路径与主分支一致。冷启动 init.svc.evsrenderengine=stopped
+     * 是正常状态，不能据此启动 stock 抢占 avm。
+     *
+     * @return true 表示确实恢复了 stock，调用方应等 stock 稳定后再起 daemon。
      */
-    public void restoreIfHooked() {
+    public boolean restoreIfHooked() {
         synchronized (lock) {
+            if (!hasTakeoverMarker(context)) {
+                AppLog.d(TAG, "no hook takeover marker, skip stock restore");
+                return false;
+            }
             if (AvmForegroundMonitor.isAvmActive(context)) {
                 AppLog.w(TAG, "AVM active, keep hooked engine");
-                return;
+                return false;
             }
-            try {
-                File marker = takeoverMarker();
-                boolean marked = marker != null && marker.isFile();
-                String socket = runPriv(
-                        "grep -c '@" + SOCKET + "' /proc/net/unix 2>/dev/null || true").trim();
-                String init = runPriv(
-                        "getprop init.svc.evsrenderengine").trim();
-                // 只有“确实接管过”或 hook socket 还在时才恢复 stock。
-                // 冷启动时 init.svc.evsrenderengine=stopped 是正常状态，
-                // 不能据此启动 stock，否则会抢占 avm 摄像头，导致 daemon 永远打不开。
-                if (marked || (!socket.isEmpty() && !"0".equals(socket))) {
-                    AppLog.w(TAG, "stale hook takeover detected (marker=" + marked
-                            + ", socket=" + socket + ", init=" + init + "), restoring stock");
-                    needsRestore = true;
-                    restoreStockLocked();
-                }
-            } catch (Throwable t) {
-                AppLog.w(TAG, "stale hook check failed: " + t.getMessage());
-            }
+            AppLog.w(TAG, "hook takeover marker found, restoring stock");
+            needsRestore = true;
+            restoreStockLocked();
+            return true;
         }
     }
 
@@ -193,7 +198,7 @@ public final class EvsHookShareController {
             running = false;
             quiet = true;
             stopWatchdogLocked();
-            if (needsRestore) restoreStockLocked();
+            if (needsRestore || hasTakeoverMarker(context)) restoreStockLocked();
         }
     }
 
