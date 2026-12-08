@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 小部件状态点：未连接时灰色。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#FF8E8E93" />
+    <size
+        android:width="10dp"
+        android:height="10dp" />
+</shape>

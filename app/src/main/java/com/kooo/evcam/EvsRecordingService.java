@@ -59,7 +59,7 @@ public class EvsRecordingService extends Service {
 
     private static boolean hasAnyPreviewListener() {
         return sPreviewListener != null || sAuxPreviewListener != null
-                || sPreviewCardListener != null;
+                || sPreviewCardListener != null || sWidgetListener != null;
     }
 
     /** 补盲等辅助模块订阅预览帧（与 Activity 预览共用同一路采集）。 */
@@ -109,6 +109,20 @@ public class EvsRecordingService extends Service {
         return sPreviewCardListener != null;
     }
 
+    /** 桌面小部件订阅者：低频刷新用，和卡片共用同一帧源。 */
+    private static volatile EvsRawClient.Listener sWidgetListener = null;
+
+    public static void setWidgetListener(EvsRawClient.Listener listener) {
+        sWidgetListener = listener;
+        EvsRecordingService service = sInstance;
+        EvsRawClient c = service != null ? service.client : null;
+        AppLog.i("PreviewCardWidget", "setWidgetListener listener=" + (listener != null)
+                + " service=" + (service != null) + " client=" + (c != null));
+        if (c != null) {
+            c.setPreviewListener(hasAnyPreviewListener() ? dispatchListener() : null);
+        }
+    }
+
     /** 把同一帧同时分发给 Activity 预览、补盲和桌面卡片，避免多开一路采集。 */
     private static EvsRawClient.Listener dispatchListener() {
         return new EvsRawClient.Listener() {
@@ -119,6 +133,8 @@ public class EvsRecordingService extends Service {
                 if (b != null) b.onFrame(cameraId, bitmap);
                 EvsRawClient.Listener c = sPreviewCardListener;
                 if (c != null) c.onFrame(cameraId, bitmap);
+                EvsRawClient.Listener w = sWidgetListener;
+                if (w != null) w.onFrame(cameraId, bitmap);
             }
 
             @Override public void onConnectionChanged(boolean connected) {

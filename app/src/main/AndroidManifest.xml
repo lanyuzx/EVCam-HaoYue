@@ -175,6 +175,19 @@
             android:exported="false"
             android:foregroundServiceType="camera" />
 
+        <!-- 桌面四路预览小部件：低频显示，点击拉起实时悬浮卡片 -->
+        <receiver
+            android:name=".PreviewCardWidgetProvider"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/preview_card_widget_info" />
+        </receiver>
+
         <activity
             android:name=".LogcatViewerActivity"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
