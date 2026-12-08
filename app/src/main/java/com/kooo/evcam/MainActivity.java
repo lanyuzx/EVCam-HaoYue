@@ -599,6 +599,14 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
+        // 如果桌面上已有预览小部件，启动时恢复订阅和刷新循环。
+        // 小部件的 onUpdate 只在添加/系统重启时触发，App 重启后需要主动接上。
+        try {
+            com.kooo.evcam.PreviewCardWidgetProvider.onAppStarted(this);
+        } catch (Throwable t) {
+            AppLog.w(TAG, "恢复预览小部件失败: " + t);
+        }
+
         // 启动补盲选项服务 (副屏/主屏悬浮窗/转向灯联动/模拟按钮/全景避让)
         // 定制键唤醒独立于补盲全局开关，单独判断
         if ((appConfig.isBlindSpotGlobalEnabled()
