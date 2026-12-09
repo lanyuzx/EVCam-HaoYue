@@ -102,6 +102,30 @@ public class AvmRecoveryGateTest {
         assertFalse(parseAndCheck("value=0x3f", 10));
     }
 
+    @Test
+    public void acceptsAnyHaoyueLFirmwareVersion() {
+        // 23 款豪越 L 不同批次的固件号不同，都应允许恢复
+        assertTrue(AvmColdStartRecovery.isSupportedFirmware(
+                "ecarx/IHU518G/IHU518G:9/PQ2A.190405.003/226:user/dev-keys"));
+        assertTrue(AvmColdStartRecovery.isSupportedFirmware(
+                "ecarx/IHU518G/IHU518G:9/PQ2A.190405.003/218:user/dev-keys"));
+        assertTrue(AvmColdStartRecovery.isSupportedFirmware(
+                "ecarx/ihu518g/ihu518g:9/PQ2A.190405.003/230:user/release-keys"));
+        // 大小写不敏感
+        assertTrue(AvmColdStartRecovery.isSupportedFirmware(
+                "ECARX/IHU518G/IHU518G:9/X/240:user/dev-keys"));
+    }
+
+    @Test
+    public void rejectsOtherCarModels() {
+        // 星越 L 等其它车型不能被这个恢复逻辑碰到
+        assertFalse(AvmColdStartRecovery.isSupportedFirmware(
+                "ecarx/VX11/VX11_A3:9/PQ2A.190405.003/150:user/dev-keys"));
+        assertFalse(AvmColdStartRecovery.isSupportedFirmware(
+                "ecarx/E5/E5:10/QKQ1.191222.002/100:user/release-keys"));
+        assertFalse(AvmColdStartRecovery.isSupportedFirmware(null));
+    }
+
     private static boolean parseAndCheck(String raw, int max) {
         String s = raw.trim();
         if (s.startsWith("value=")) s = s.substring(6);
