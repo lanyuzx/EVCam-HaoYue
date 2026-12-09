@@ -19,7 +19,6 @@ import android.view.SubMenu;
 import android.view.TextureView;
 import android.view.View;
 import android.widget.Button;
-import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -66,7 +65,7 @@ import java.util.concurrent.TimeUnit;
 public class MainActivity extends AppCompatActivity {
     private static final String TAG = "MainActivity";
     private static final int REQUEST_PERMISSIONS = 100;
-
+    
     // 静态实例引用（用于悬浮窗等外部组件访问）
     private static MainActivity instance;
 
@@ -100,19 +99,12 @@ public class MainActivity extends AppCompatActivity {
     /** 每路只保留最新预览帧，避免 UI 线程排队。 */
     private java.util.concurrent.atomic.AtomicReference<Bitmap>[] evsPendingBitmaps;
     private java.util.concurrent.atomic.AtomicBoolean[] evsPreviewScheduled;
-    /** 逐路刷新：同步限制每路最多刷新一次，避免同一帧多路串行排队丢帧。 */
-    private final Object evsPaintLock = new Object();
-    private final Runnable[] evsPaintRunners = new Runnable[4];
-    /** 每路上次接收预览帧的时间，用于入口限频（源约 10fps）。 */
-    private final long[] evsLastAcceptedAt = new long[4];
-    /** 预览最小接收间隔：85ms 略小于源的 100ms，避免抖动导致丢帧。 */
-    private static final long EVS_PAINT_INTERVAL_MS = 85;
-    private final android.os.Handler evsPaintHandler =
-            new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean nativeAvmRequested = false;
     private boolean evsAutoStartAttempted = false;
     private boolean evsSetupDialogShown = false;
-    private android.app.AlertDialog avmSetupDialog;
+    /** 23 款：本次启动是否已经弹过“安装采集模块”引导。 */
+    private boolean avmHookInstallPrompted = false;
+    private boolean avmHookInstalling = false;
     private boolean evsModePersisted = false;
     private volatile String evsLastError = null;
     private final android.widget.ImageView[] evsOverlays =
@@ -127,10 +119,20 @@ public class MainActivity extends AppCompatActivity {
     private final Runnable evsKeepAliveRunnable = new Runnable() {
         @Override public void run() {
             if (evsPreviewSubscribed) {
-                long since = android.os.SystemClock.uptimeMillis()
-                        - EvsRecordingService.getEvsLastFrameUptime();
+                long lastFrame = EvsRecordingService.getEvsLastFrameUptime();
+                long since = lastFrame > 0
+                        ? android.os.SystemClock.uptimeMillis() - lastFrame : -1;
+                boolean streaming = EvsRecordingService.isEvsConnected()
+                        && since >= 0 && since <= 3000;
                 if (EvsRecordingService.isEvsConnected() && since > 3000) {
                     AppLog.w(TAG, "EVS no frame for " + since + "ms");
+                }
+                if (!streaming) {
+                    // 未出流时每 15 秒刷新一次探测摘要，让状态条和日志能看出
+                    // 是 root/模块/socket/进程/帧哪一段卡住。
+                    CaptureProbe.getQuickLine(MainActivity.this);
+                    CaptureProbe.periodic(MainActivity.this, "no-frame",
+                            since < 0 ? "no-frame-yet" : ("since=" + since + "ms"));
                 }
                 updateEvsStatus();
                 // 同步录制按钮状态（通知栏停止录制时也能反映到界面）
@@ -144,6 +146,25 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
             evsKeepAliveHandler.postDelayed(this, 4000);
+        }
+    };
+
+    /** 试用期运行中到期检查。 */
+    private final android.os.Handler trialCheckHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean trialExpiredShown = false;
+    private final Runnable trialCheckRunnable = new Runnable() {
+        @Override public void run() {
+            if (trialExpiredShown || isFinishing() || isDestroyed()) return;
+            if (!LicenseManager.isActivated(MainActivity.this)
+                    && TrialManager.isExpired(MainActivity.this)) {
+                AppLog.w(TAG, "试用期在运行中到期，停止录制并进入注册码页");
+                showTrialExpiredPage();
+                return;
+            }
+            if (!LicenseManager.isActivated(MainActivity.this)) {
+                trialCheckHandler.postDelayed(this, TrialManager.CHECK_INTERVAL_MS);
+            }
         }
     };
 
@@ -185,33 +206,33 @@ public class MainActivity extends AppCompatActivity {
     private boolean pendingRemoteCommand = false;  // 是否有待处理的远程命令
     private boolean isRemoteWakeUp = false;  // 是否是远程命令唤醒的（用于完成后自动退回后台）
     private boolean hasBeenResumedOnce = false;  // Activity 是否已经完全恢复过一次（用于区分新创建和已存在）
-
+    
     // 防双击保护
     private long lastRecordButtonClickTime = 0;  // 上次点击录制按钮的时间
     private static final long RECORD_BUTTON_CLICK_INTERVAL = 1000;  // 最小点击间隔（1秒）
-
+    
     // 录制异常提示防抖
     private long lastRecordingErrorToastTime = 0;  // 上次显示录制异常提示的时间
     private static final long RECORDING_ERROR_TOAST_INTERVAL = 20000;  // 最小显示间隔（20秒）
     private boolean shouldMoveToBackgroundOnReady = false;  // 开机自启动后，窗口准备好时移到后台
     private boolean autoStartRecordingTriggered = false;  // 标记自动录制是否已触发（避免重复触发）
     private boolean isAutoRecordingPending = false;  // 标记自动录制已计划但尚未开始（防止 onPause 关闭摄像头）
-
+    
     // 自动录制定时检查相关
     private boolean isManuallyStoppedRecording = false;  // 用户是否手动停止了录制（手动停止后不自动恢复）
     private android.os.Handler autoRecordingCheckHandler;  // 定时检查 Handler
     private Runnable autoRecordingCheckRunnable;  // 定时检查 Runnable
     private static final long AUTO_RECORDING_CHECK_INTERVAL_MS = 30000;  // 检查间隔（30秒）
-
+    
     // 主题切换后恢复录制相关
     private boolean shouldResumeRecordingAfterRecreate = false;  // 主题切换后是否需要恢复录制
     private long savedRecordingStartTime = 0;  // 保存的录制开始时间（用于计时器恢复）
     private int savedSegmentCount = 1;  // 保存的分段数
-
+    
     // 摄像头重连防抖相关
     private android.os.Handler reopenCameraHandler;  // 重新打开摄像头的 Handler
     private Runnable reopenCameraRunnable;  // 重新打开摄像头的 Runnable
-
+    
     // 息屏录制相关
     private android.content.BroadcastReceiver screenStateReceiver;  // 屏幕状态广播接收器
     private android.content.BroadcastReceiver backgroundCommandReceiver;  // 后台切换广播接收器
@@ -225,8 +246,8 @@ public class MainActivity extends AppCompatActivity {
     private static final long SCREEN_OFF_DELAY_MS = 10000;  // 息屏后等待10秒（停止录制）
     private static final long SCREEN_ON_DELAY_MS = 10000;   // 亮屏后等待10秒（恢复录制）
     private static final long SCREEN_OFF_BACKGROUND_DELAY_MS = 15000;  // 息屏后等待15秒（退后台）
-
-
+    
+    
     // 车型配置相关
     private AppConfig appConfig;
     private int configuredCameraCount = 4;  // 配置的摄像头数量
@@ -268,7 +289,7 @@ public class MainActivity extends AppCompatActivity {
     private DingTalkConfig dingTalkConfig;
     private DingTalkApiClient dingTalkApiClient;
     private DingTalkStreamManager dingTalkStreamManager;
-
+    
     // Telegram 远程服务相关
     private TelegramConfig telegramConfig;
     private TelegramApiClient telegramApiClient;
@@ -280,16 +301,16 @@ public class MainActivity extends AppCompatActivity {
     private com.kooo.evcam.feishu.FeishuApiClient feishuApiClient;
     private com.kooo.evcam.feishu.FeishuBotManager feishuBotManager;
     private String pendingFeishuChatId = null;  // 待处理的飞书 Chat ID
-
+    
     // 状态信息提供者（必须保持强引用，否则会被 GC 回收导致远程状态查询失败）
     private RemoteServiceManager.StatusInfoProvider statusInfoProvider;
-
+    
     // 存储清理管理器
     private StorageCleanupManager storageCleanupManager;
-
+    
     // 远程命令分发器（重构后的统一入口）
     private RemoteCommandDispatcher remoteCommandDispatcher;
-
+    
     // 心跳推图管理器
     private com.kooo.evcam.heartbeat.HeartbeatManager heartbeatManager;
 
@@ -298,16 +319,16 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         instance = this;  // 设置静态实例引用
         AppLog.init(this);
-        // 尽早应用上次识别到的车型结论（只读缓存，不跑 root）：
-        // 保证后续任何 isAvmHookDevice() 查询都基于真实识别结果，而不是只靠 Build 字段。
-        CarProfileStore.applyCachedOverride(this);
 
-        // 离线授权：未激活时不允许进入主界面，也不启动 EVS/录制。
-        if (!LicenseManager.isActivated(this)) {
-            AppLog.w(TAG, "未激活，跳转授权激活页");
-            startActivity(new Intent(this, LicenseActivity.class));
-            finish();
+        // 1 天试用期：未激活但试用中允许使用；试用到期后进入注册码页。
+        TrialManager.ensureStarted(this);
+        if (!LicenseManager.isActivated(this) && TrialManager.isExpired(this)) {
+            AppLog.w(TAG, "试用期已届满，跳转注册码页");
+            showTrialExpiredPage();
             return;
+        }
+        if (!LicenseManager.isActivated(this)) {
+            trialCheckHandler.postDelayed(trialCheckRunnable, TrialManager.CHECK_INTERVAL_MS);
         }
 
         // 启动即抓取一份设备/权限/Camera2 能力清单：
@@ -321,10 +342,10 @@ public class MainActivity extends AppCompatActivity {
 
         // 初始化应用配置
         appConfig = new AppConfig(this);
-
+        
         // 重置U盘回退提示标志（每次冷启动重置）
         AppConfig.resetSdFallbackFlag();
-
+        
         // 根据车型配置设置布局和摄像头数量
         setupLayoutByCarModel();
 
@@ -350,7 +371,7 @@ public class MainActivity extends AppCompatActivity {
 
         // 初始化钉钉配置
         dingTalkConfig = new DingTalkConfig(this);
-
+        
         // 初始化 Telegram 配置
         telegramConfig = new TelegramConfig(this);
 
@@ -359,10 +380,10 @@ public class MainActivity extends AppCompatActivity {
 
         // 初始化自动停止 Handler
         autoStopHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-
+        
         // 初始化远程录制时间戳
         remoteRecordingTimestamp = null;
-
+        
         // 初始化远程命令分发器
         initRemoteCommandDispatcher();
 
@@ -381,20 +402,20 @@ public class MainActivity extends AppCompatActivity {
                 // 注意：如果正在启动中，这些可能暂时为 null，但服务启动完成后会被设置
                 dingTalkApiClient = RemoteServiceManager.getInstance().getDingTalkApiClient();
                 dingTalkStreamManager = RemoteServiceManager.getInstance().getDingTalkStreamManager();
-
+                
                 // 【修复】立即同步到 RemoteCommandDispatcher（如果已初始化且获取成功）
                 if (dingTalkApiClient != null && remoteCommandDispatcher != null) {
                     remoteCommandDispatcher.setDingTalkApiClient(dingTalkApiClient);
                     AppLog.d(TAG, "钉钉 API 客户端已同步到 RemoteCommandDispatcher");
                 }
-
+                
                 // 如果服务正在启动中，延迟获取实例
                 if (dingTalkApiClient == null || dingTalkStreamManager == null) {
                     AppLog.d(TAG, "钉钉服务正在启动中，延迟 500ms 后获取实例");
                     new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
                         dingTalkApiClient = RemoteServiceManager.getInstance().getDingTalkApiClient();
                         dingTalkStreamManager = RemoteServiceManager.getInstance().getDingTalkStreamManager();
-                        AppLog.d(TAG, "延迟获取钉钉实例: apiClient=" + (dingTalkApiClient != null) +
+                        AppLog.d(TAG, "延迟获取钉钉实例: apiClient=" + (dingTalkApiClient != null) + 
                                      ", streamManager=" + (dingTalkStreamManager != null));
                         // 【修复】延迟获取后也需要同步到 RemoteCommandDispatcher
                         if (dingTalkApiClient != null && remoteCommandDispatcher != null) {
@@ -407,7 +428,7 @@ public class MainActivity extends AppCompatActivity {
                 startDingTalkService();
             }
         }
-
+        
         // 如果启用了 Telegram 自动启动，启动 Telegram 服务
         if (RemoteFeatures.ENABLED && telegramConfig.isConfigured() && telegramConfig.isAutoStart()) {
             if (RemoteServiceManager.getInstance().isTelegramStartingOrRunning()) {
@@ -415,20 +436,20 @@ public class MainActivity extends AppCompatActivity {
                 // 【重要】从 RemoteServiceManager 获取已有的 API 客户端，用于文件上传
                 telegramApiClient = RemoteServiceManager.getInstance().getTelegramApiClient();
                 telegramBotManager = RemoteServiceManager.getInstance().getTelegramBotManager();
-
+                
                 // 【修复】立即同步到 RemoteCommandDispatcher
                 if (telegramApiClient != null && remoteCommandDispatcher != null) {
                     remoteCommandDispatcher.setTelegramApiClient(telegramApiClient);
                     AppLog.d(TAG, "Telegram API 客户端已同步到 RemoteCommandDispatcher");
                 }
-
+                
                 // 如果服务正在启动中，延迟获取实例
                 if (telegramApiClient == null || telegramBotManager == null) {
                     AppLog.d(TAG, "Telegram 服务正在启动中，延迟 500ms 后获取实例");
                     new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
                         telegramApiClient = RemoteServiceManager.getInstance().getTelegramApiClient();
                         telegramBotManager = RemoteServiceManager.getInstance().getTelegramBotManager();
-                        AppLog.d(TAG, "延迟获取 Telegram 实例: apiClient=" + (telegramApiClient != null) +
+                        AppLog.d(TAG, "延迟获取 Telegram 实例: apiClient=" + (telegramApiClient != null) + 
                                      ", botManager=" + (telegramBotManager != null));
                         // 【修复】延迟获取后也需要同步
                         if (telegramApiClient != null && remoteCommandDispatcher != null) {
@@ -448,19 +469,19 @@ public class MainActivity extends AppCompatActivity {
                 AppLog.d(TAG, "飞书服务已在运行或正在启动（从 Service 启动），获取已有实例");
                 feishuApiClient = RemoteServiceManager.getInstance().getFeishuApiClient();
                 feishuBotManager = RemoteServiceManager.getInstance().getFeishuBotManager();
-
+                
                 // 【修复】立即同步到 RemoteCommandDispatcher
                 if (feishuApiClient != null && remoteCommandDispatcher != null) {
                     remoteCommandDispatcher.setFeishuApiClient(feishuApiClient);
                     AppLog.d(TAG, "飞书 API 客户端已同步到 RemoteCommandDispatcher");
                 }
-
+                
                 if (feishuApiClient == null || feishuBotManager == null) {
                     AppLog.d(TAG, "飞书服务正在启动中，延迟 500ms 后获取实例");
                     new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
                         feishuApiClient = RemoteServiceManager.getInstance().getFeishuApiClient();
                         feishuBotManager = RemoteServiceManager.getInstance().getFeishuBotManager();
-                        AppLog.d(TAG, "延迟获取飞书实例: apiClient=" + (feishuApiClient != null) +
+                        AppLog.d(TAG, "延迟获取飞书实例: apiClient=" + (feishuApiClient != null) + 
                                      ", botManager=" + (feishuBotManager != null));
                         // 【修复】延迟获取后也需要同步
                         if (feishuApiClient != null && remoteCommandDispatcher != null) {
@@ -473,7 +494,7 @@ public class MainActivity extends AppCompatActivity {
                 startFeishuService();
             }
         }
-
+        
         // 注册状态信息提供者，让远程服务能获取完整的状态信息
         // 注意：必须保持强引用（statusInfoProvider 成员变量），否则 WeakReference 会导致对象被 GC
         statusInfoProvider = new RemoteServiceManager.StatusInfoProvider() {
@@ -492,7 +513,7 @@ public class MainActivity extends AppCompatActivity {
         // 启动定时保活任务（车机必需，始终开启）
         KeepAliveManager.startKeepAliveWork(this);
         AppLog.d(TAG, "定时保活任务已启动");
-
+        
         // 防止休眠（仅当开启"开机自启动"时）
         // WakeLock 主要在 CameraForegroundService 中维护
         // 这里作为备份，确保 Activity 存在时也有 WakeLock
@@ -502,11 +523,11 @@ public class MainActivity extends AppCompatActivity {
         } else {
             AppLog.d(TAG, "WakeLock 未获取（开机自启动未开启）");
         }
-
+        
         // 启动存储清理任务（如果用户设置了限制）
         storageCleanupManager = new StorageCleanupManager(this);
         storageCleanupManager.start();
-
+        
         // 启动文件传输服务（用于U盘中转写入模式）
         FileTransferManager.getInstance(this).start();
 
@@ -570,44 +591,12 @@ public class MainActivity extends AppCompatActivity {
         // 检查是否有启动时传入的远程命令（冷启动）
         handleRemoteCommandFromIntent(getIntent());
 
-        // 启动悬浮窗服务（如果已启用）
-        if (appConfig.isFloatingWindowEnabled() && WakeUpHelper.hasOverlayPermission(this)) {
-            FloatingWindowService.start(this);
-            AppLog.d(TAG, "悬浮窗服务已启动");
-
-            // 延迟发送当前状态（等待服务启动完成）
-            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-                // 发送当前录制状态
-                broadcastCurrentRecordingState();
-                // 应用在前台，隐藏悬浮窗
-                FloatingWindowService.sendAppForegroundState(this, true);
-            }, 500);
-        }
-
         // 启动录制悬浮按钮服务（如果已启用，默认开启）
         if (appConfig.isRecordingFloatingEnabled() && WakeUpHelper.hasOverlayPermission(this)) {
             Intent intent = new Intent(this, com.kooo.evcam.service.RecordingFloatingService.class);
             intent.setAction(com.kooo.evcam.service.RecordingFloatingService.ACTION_SHOW);
             startService(intent);
             AppLog.d(TAG, "录制悬浮按钮服务已启动");
-        }
-
-        // 启动桌面四路预览卡片（如果上次是开启状态）
-        if (appConfig.isPreviewCardEnabled() && WakeUpHelper.hasOverlayPermission(this)) {
-            try {
-                com.kooo.evcam.service.PreviewCardService.show(this);
-                AppLog.d(TAG, "桌面预览卡片服务已启动");
-            } catch (Throwable t) {
-                AppLog.w(TAG, "启动预览卡片失败: " + t);
-            }
-        }
-
-        // 如果桌面上已有预览小部件，启动时恢复订阅和刷新循环。
-        // 小部件的 onUpdate 只在添加/系统重启时触发，App 重启后需要主动接上。
-        try {
-            com.kooo.evcam.PreviewCardWidgetProvider.onAppStarted(this);
-        } catch (Throwable t) {
-            AppLog.w(TAG, "恢复预览小部件失败: " + t);
         }
 
         // 启动补盲选项服务 (副屏/主屏悬浮窗/转向灯联动/模拟按钮/全景避让)
@@ -620,7 +609,7 @@ public class MainActivity extends AppCompatActivity {
             BlindSpotService.update(this);
             AppLog.d(TAG, "补盲选项服务已启动");
         }
-
+        
         // 初始化息屏录制检测
         initScreenStateReceiver();
     }
@@ -675,12 +664,12 @@ public class MainActivity extends AppCompatActivity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-
+        
         // 如果是开机自启动模式，窗口准备好后自动移到后台
         if (hasFocus && shouldMoveToBackgroundOnReady) {
             AppLog.d(TAG, "开机自启动：窗口已就绪，移到后台（无感启动）");
             shouldMoveToBackgroundOnReady = false;  // 清除标志，避免重复执行
-
+            
             // 延迟移到后台，确保初始化完成
             new android.os.Handler().postDelayed(() -> {
                 moveTaskToBack(true);  // 将应用移到后台
@@ -712,7 +701,7 @@ public class MainActivity extends AppCompatActivity {
             // Activity 已经被启动到前台，不需要额外操作
             return;
         }
-
+        
         // 注意：后台指令现在通过广播处理（WakeUpHelper.ACTION_MOVE_TO_BACKGROUND）
         // 不再通过 startActivity 方式，避免闪屏问题
 
@@ -725,21 +714,21 @@ public class MainActivity extends AppCompatActivity {
         if ("telegram".equals(remoteSource)) {
             long chatId = intent.getLongExtra("telegram_chat_id", 0);
             int duration = intent.getIntExtra("remote_duration", 60);
-
+            
             // 清除 Intent 中的命令，避免重复执行
             intent.removeExtra("remote_action");
             intent.removeExtra("remote_source");
-
+            
             AppLog.d(TAG, "Telegram command: action=" + action + ", chatId=" + chatId + ", duration=" + duration);
-
+            
             // 标记有待处理的远程命令
             pendingRemoteCommand = true;
-
+            
             // 判断是否应该在完成后返回后台
             boolean isRemoteWakeUpIntent = intent.getBooleanExtra("remote_wake_up", false);
             boolean wasAlreadyInForeground = hasBeenResumedOnce && !isInBackground;
             boolean shouldReturnToBackground = isRemoteWakeUpIntent && !isRecording && !wasAlreadyInForeground;
-
+            
             if (shouldReturnToBackground) {
                 isRemoteWakeUp = true;
                 AppLog.d(TAG, "Telegram: Remote wake-up flag set, will return to background after completion");
@@ -750,24 +739,24 @@ public class MainActivity extends AppCompatActivity {
                 isRemoteWakeUp = false;
                 AppLog.d(TAG, "Telegram: Recording in progress or no wake-up flag, staying in foreground");
             }
-
+            
             // 延迟执行命令，等待摄像头准备好
             int delay = wasAlreadyInForeground ? 1500 : 3000;
             final String finalAction = action;
-
+            
             new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
                 pendingRemoteCommand = false;
-
+                
                 // 检查摄像头是否准备好
                 if (cameraManager == null) {
                     AppLog.e(TAG, "Telegram: CameraManager is null");
                     executeTelegramCommand(finalAction, chatId, duration);
                     return;
                 }
-
+                
                 int connectedCount = cameraManager.getConnectedCameraCount();
                 AppLog.d(TAG, "Telegram: Connected cameras: " + connectedCount);
-
+                
                 // 如果连接的摄像头不足，继续等待
                 if (!cameraManager.hasConnectedCameras()) {
                     AppLog.w(TAG, "Telegram: No cameras connected yet, waiting 1.5s more...");
@@ -789,21 +778,21 @@ public class MainActivity extends AppCompatActivity {
             String chatId = intent.getStringExtra("feishu_chat_id");
             String messageId = intent.getStringExtra("feishu_message_id");
             int duration = intent.getIntExtra("remote_duration", 60);
-
+            
             // 清除 Intent 中的命令，避免重复执行
             intent.removeExtra("remote_action");
             intent.removeExtra("remote_source");
-
+            
             AppLog.d(TAG, "Feishu command: action=" + action + ", chatId=" + chatId + ", duration=" + duration);
-
+            
             // 标记有待处理的远程命令
             pendingRemoteCommand = true;
-
+            
             // 判断是否应该在完成后返回后台
             boolean isRemoteWakeUpIntent = intent.getBooleanExtra("remote_wake_up", false);
             boolean wasAlreadyInForeground = hasBeenResumedOnce && !isInBackground;
             boolean shouldReturnToBackground = isRemoteWakeUpIntent && !isRecording && !wasAlreadyInForeground;
-
+            
             if (shouldReturnToBackground) {
                 isRemoteWakeUp = true;
                 AppLog.d(TAG, "Feishu: Remote wake-up flag set, will return to background after completion");
@@ -814,25 +803,25 @@ public class MainActivity extends AppCompatActivity {
                 isRemoteWakeUp = false;
                 AppLog.d(TAG, "Feishu: Recording in progress or no wake-up flag, staying in foreground");
             }
-
+            
             // 延迟执行命令，等待摄像头准备好
             int delay = wasAlreadyInForeground ? 1500 : 3000;
             final String finalAction = action;
             final String finalChatId = chatId;
-
+            
             new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
                 pendingRemoteCommand = false;
-
+                
                 // 检查摄像头是否准备好
                 if (cameraManager == null) {
                     AppLog.e(TAG, "Feishu: CameraManager is null");
                     executeFeishuCommand(finalAction, finalChatId, duration);
                     return;
                 }
-
+                
                 int connectedCount = cameraManager.getConnectedCameraCount();
                 AppLog.d(TAG, "Feishu: Connected cameras: " + connectedCount);
-
+                
                 // 如果连接的摄像头不足，继续等待
                 if (!cameraManager.hasConnectedCameras()) {
                     AppLog.w(TAG, "Feishu: No cameras connected yet, waiting 1.5s more...");
@@ -848,7 +837,7 @@ public class MainActivity extends AppCompatActivity {
             }, delay);
             return;
         }
-
+        
         // 提取钉钉参数
         String conversationId = intent.getStringExtra("remote_conversation_id");
         String conversationType = intent.getStringExtra("remote_conversation_type");
@@ -860,7 +849,7 @@ public class MainActivity extends AppCompatActivity {
 
         // 标记有待处理的远程命令
         pendingRemoteCommand = true;
-
+        
         // 判断是否应该在完成后返回后台
         // 逻辑：
         // 1. 如果正在录制，保持前台（用户可能正在使用）
@@ -870,7 +859,7 @@ public class MainActivity extends AppCompatActivity {
         boolean isRemoteWakeUpIntent = intent.getBooleanExtra("remote_wake_up", false);
         boolean wasAlreadyInForeground = hasBeenResumedOnce && !isInBackground;
         boolean shouldReturnToBackground = isRemoteWakeUpIntent && !isRecording && !wasAlreadyInForeground;
-
+        
         if (shouldReturnToBackground) {
             isRemoteWakeUp = true;
             AppLog.d(TAG, "Remote wake-up flag set, will return to background after completion");
@@ -887,20 +876,20 @@ public class MainActivity extends AppCompatActivity {
 
         // 延迟执行命令，等待摄像头准备好
         int delay = wasAlreadyInForeground ? 1500 : 3000;
-
+        
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
             pendingRemoteCommand = false;
-
+            
             // 检查摄像头是否准备好
             if (cameraManager == null) {
                 AppLog.e(TAG, "CameraManager is null");
                 executeRemoteCommand(action, conversationId, conversationType, userId, duration);
                 return;
             }
-
+            
             int connectedCount = cameraManager.getConnectedCameraCount();
             AppLog.d(TAG, "Connected cameras: " + connectedCount + "/4");
-
+            
             // 如果连接的摄像头少于4个，继续等待
             if (connectedCount < 4) {
                 AppLog.w(TAG, "Only " + connectedCount + " cameras connected, waiting 1.5s more...");
@@ -922,10 +911,10 @@ public class MainActivity extends AppCompatActivity {
     /**
      * 执行远程命令
      */
-    private void executeRemoteCommand(String action, String conversationId,
+    private void executeRemoteCommand(String action, String conversationId, 
             String conversationType, String userId, int duration) {
         AppLog.d(TAG, "Executing remote command: " + action);
-
+        
         if ("record".equals(action)) {
             AppLog.d(TAG, "Starting remote recording for " + duration + " seconds");
             if (remoteCommandDispatcher != null) {
@@ -952,7 +941,7 @@ public class MainActivity extends AppCompatActivity {
      */
     private void executeTelegramCommand(String action, long chatId, int duration) {
         AppLog.d(TAG, "Executing Telegram command: " + action);
-
+        
         if ("record".equals(action)) {
             AppLog.d(TAG, "Telegram: Starting remote recording for " + duration + " seconds");
             if (remoteCommandDispatcher != null) {
@@ -973,7 +962,7 @@ public class MainActivity extends AppCompatActivity {
      */
     private void executeFeishuCommand(String action, String chatId, int duration) {
         AppLog.d(TAG, "Executing Feishu command: " + action);
-
+        
         if ("record".equals(action)) {
             AppLog.d(TAG, "Feishu: Starting remote recording for " + duration + " seconds");
             if (remoteCommandDispatcher != null) {
@@ -988,7 +977,7 @@ public class MainActivity extends AppCompatActivity {
             AppLog.w(TAG, "Feishu: Unknown action: " + action);
         }
     }
-
+    
     /**
      * 执行启动持续录制（等同点击录制按钮）
      */
@@ -997,14 +986,14 @@ public class MainActivity extends AppCompatActivity {
             AppLog.d(TAG, "Already recording, skip");
             return;
         }
-
+        
         startRecording();
         AppLog.d(TAG, "Persistent recording started");
-
+        
         // 启动录制后不退到后台，保持前台
         isRemoteWakeUp = false;
     }
-
+    
     /**
      * 执行停止录制并退到后台
      */
@@ -1014,10 +1003,10 @@ public class MainActivity extends AppCompatActivity {
             moveTaskToBack(true);
             return;
         }
-
+        
         stopRecording();
         AppLog.d(TAG, "Recording stopped");
-
+        
         // 延迟退到后台
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
             moveTaskToBack(true);
@@ -1031,9 +1020,9 @@ public class MainActivity extends AppCompatActivity {
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
         getBaseContext().getResources().updateConfiguration(configuration, metrics);
     }
-
+    
     /**
-     * 当前版本固定为 23 款吉利豪越 L：使用四路 EVS 布局。
+     * 当前版本固定为 24/25 款吉利豪越 L：使用四路 EVS 布局。
      * 不再根据车型切换 E5/L7/手机/自定义/多视角布局。
      */
     private void setupLayoutByCarModel() {
@@ -1062,7 +1051,7 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         }
-
+        
     }
 
     /**
@@ -1092,8 +1081,7 @@ public class MainActivity extends AppCompatActivity {
         }
 
         // EVS 通道到 EVCam 格子的映射（2026-11-14 实车：1=右 2=左，
-        // 0/3 前后与旧记录相反，所以 0=后 3=前）。
-        // 布局顺序（左上→右上→左下→右下）：前、右、左、后。
+        // 0/3 前后与旧记录相反，所以 0=后 3=前）
         AutoFitTextureView[] textures = {
                 textureBack, textureRight, textureLeft, textureFront
         };
@@ -1109,8 +1097,7 @@ public class MainActivity extends AppCompatActivity {
                 overlay.setLayoutParams(new android.view.ViewGroup.LayoutParams(
                         android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                         android.view.ViewGroup.LayoutParams.MATCH_PARENT));
-                // 完整显示整幅鱼眼画面，不裁剪；多余部分留底部，文字仍压在画面上。
-                overlay.setScaleType(ImageView.ScaleType.FIT_XY);
+                overlay.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 overlay.setVisibility(View.GONE);
                 evsOverlays[cam] = overlay;
             }
@@ -1136,27 +1123,22 @@ public class MainActivity extends AppCompatActivity {
                 ImageView view = evsOverlays[cameraId];
                 if (view == null) return;
 
-                // 在入口限频：daemon 每路约 10fps，UI 再快也只是白占主线程。
-                // 低于间隔的帧直接丢弃，不进入 UI 队列。
-                long now = android.os.SystemClock.uptimeMillis();
-                if (now - evsLastAcceptedAt[cameraId] < EVS_PAINT_INTERVAL_MS) {
-                    return;
-                }
-                evsLastAcceptedAt[cameraId] = now;
-
                 // 只保留最新一帧：UI 忙的时候丢掉旧帧，不再排队。
                 evsPendingBitmaps[cameraId].set(bitmap);
                 if (!evsPreviewScheduled[cameraId].compareAndSet(false, true)) {
                     return;
                 }
                 final int cam = cameraId;
-                synchronized (evsPaintLock) {
-                    if (evsPaintRunners[cam] == null) {
-                        evsPaintRunners[cam] = () -> paintEvsFrame(cam);
+                view.post(() -> {
+                    evsPreviewScheduled[cam].set(false);
+                    Bitmap latest = evsPendingBitmaps[cam].getAndSet(null);
+                    if (latest == null) return;
+                    view.setImageBitmap(latest);
+                    view.invalidate();
+                    if (view.getVisibility() != View.VISIBLE) {
+                        view.setVisibility(View.VISIBLE);
                     }
-                    evsPaintHandler.removeCallbacks(evsPaintRunners[cam]);
-                    evsPaintHandler.post(evsPaintRunners[cam]);
-                }
+                });
             }
 
             @Override public void onConnectionChanged(boolean connected) {
@@ -1204,11 +1186,18 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
             if (AppConfig.isAvmHookDevice()) {
-                // 23 款没有 EVS daemon，采集由外部注入 ecarx_avm 的 hook 提供。
-                AppLog.i(TAG, "AVM hook mode: wait for @evcam_avm, auto recovery in service");
-                if (evsStatusView != null) {
-                    evsStatusView.post(() -> evsStatusView.setText(
-                            "AVM 采集端未就绪（停车时自动恢复…）"));
+                // 23 款没有 EVS daemon，采集由内置 Magisk 模块注入 ecarx_avm 提供。
+                AppLog.i(TAG, "AVM hook mode: wait for @evcam_avm");
+                runOnUiThread(() -> {
+                    if (evsStatusView != null) {
+                        evsStatusView.setText("等待 AVM hook 出流…");
+                    }
+                });
+                if (!AvmHookInstaller.isMarkedInstalled(MainActivity.this)
+                        && !avmHookInstallPrompted
+                        && !EvsCaptureStarter.isSocketAvailable()) {
+                    avmHookInstallPrompted = true;
+                    showAvmHookInstallDialog();
                 }
                 return;
             }
@@ -1244,81 +1233,58 @@ public class MainActivity extends AppCompatActivity {
         }, "EvsAutoStart").start();
     }
 
-    /** 主线程绘制某一路的最新预览帧（与其它路互不阻塞）。 */
-    private void paintEvsFrame(int cam) {
-        ImageView view = evsOverlays[cam];
-        if (view == null) return;
-        Bitmap latest = evsPendingBitmaps[cam].getAndSet(null);
-        evsPreviewScheduled[cam].set(false);
-        if (latest == null) return;
-        view.setImageBitmap(latest);
-        view.invalidate();
-        if (view.getVisibility() != View.VISIBLE) {
-            view.setVisibility(View.VISIBLE);
-            raisePreviewOverlays();
-        }
-    }
-
     private static String shortError(String message) {
         if (message == null) return "";
         String text = message.replace('\n', ' ').trim();
         return text.length() > 160 ? text.substring(0, 160) + "…" : text;
     }
 
+    /** 打开“扫码导出日志”弹框，同时刷新一份完整探测报告。 */
+    private void showProbeQrDialog(String reason) {
+        try {
+            CaptureProbe.logAndSave(this, reason, null, true);
+            new com.kooo.evcam.transfer.QrLinkDialog(this, "/logs",
+                    "扫码导出日志",
+                    "手机扫码后可下载日志和诊断报告，发给作者排查").show();
+        } catch (Throwable t) {
+            AppLog.w(TAG, "show probe qr failed: " + t.getMessage());
+        }
+    }
+
     /** EVS 启动失败时显示可操作的引导，并生成 /sdcard/evcam_setup.sh。 */
     private void showEvsSetupDialog(String reason) {
-        if (AppConfig.isAvmHookDevice()) {
-            final boolean adbUnauthorized = reason != null
-                    && (reason.contains("ADB 未授权") || reason.contains("Authentication"));
-            // describeChain 要跑多条 root 命令，放后台算，避免卡住 UI。
-            new Thread(() -> {
-                String chainText;
+        if (evsSetupDialogShown) return;
+        // 车型键值没命中、但确实存在 AVM hook（模块已装或 @evcam_avm 在监听）时，
+        // 按 23 款处理，避免误弹 EVS daemon 的教程（车友反馈最多的问题）。
+        if (AppConfig.isAvmHookDevice() || CaptureProbe.hasAvmHookSignal(this)) {
+            evsSetupDialogShown = true;
+            // 失败现场完整取证（root/magisk/模块/进程/socket/帧），供远程排查。
+            CaptureProbe.logAndSave(this, "avm-fail", reason, true);
+            runOnUiThread(() -> {
                 try {
-                    chainText = com.kooo.evcam.AvmColdStartRecovery.describeChain(this);
-                } catch (Throwable t) {
-                    chainText = "自检失败：" + t;
-                }
-                final String chain = chainText;
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed() || avmSetupDialog != null
-                            || hasRecentEvsFrame()) return;
-                    try {
-                        String message = (EvsRecordingService.isEvsConnected()
-                                ? "已连接 AVM 采集端，正在等待画面。读取超时后 EVCam 会自动重连。\n\n"
-                                : "AVM 采集端没有启动。EVCam 会在停车、原车影像空闲时自动恢复一次；"
-                                + "行驶中或原车 360/倒车正在使用时不会动作。\n\n"
-                                + (EvsRecordingService.getAvmRecoveryNote() == null ? ""
-                                : EvsRecordingService.getAvmRecoveryNote() + "\n\n"))
-                                + "—— 采集链路自检 ——\n"
-                                + chain
-                                + "\n\n"
-                                + (adbUnauthorized
-                                ? "应用内置 ADB 尚未获得车机授权，可复制命令进行一次性授权。\n\n"
-                                : "如果自动恢复后仍无画面，请检查 Magisk 中 EVCam AVM 采集模块是否已启用。")
-                                + (reason == null || adbUnauthorized ? "" : "\n\n原因：" + shortError(reason));
-                    android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(this)
-                            .setTitle("AVM 采集状态")
-                            .setMessage(message)
-                            .setNegativeButton("关闭", null);
-                    if (adbUnauthorized) {
-                        builder.setPositiveButton("复制授权命令",
-                                (d, w) -> EvsSetupHelper.copyAvmAuthorizationCommand(this));
-                    }
-                    android.app.AlertDialog dialog = builder.create();
-                    dialog.setOnDismissListener(d -> {
-                        if (avmSetupDialog == dialog) avmSetupDialog = null;
-                    });
-                    dialog.show();
-                    avmSetupDialog = dialog;
+                    String reasonText = reason == null || reason.isEmpty()
+                            ? "" : "原因：" + shortError(reason) + "\n\n";
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle("EVCam 等待 AVM hook")
+                            .setMessage("23 款车机没有 EVS，四路画面依赖内置的 AVM 采集模块。\n\n"
+                                    + reasonText
+                                    + "首次使用请点“安装 / 修复模块”，授予 root 权限后重启一次车机。\n"
+                                    + "如果模块已安装但仍未出流，请重启车机后再试；"
+                                    + "仍失败请点“扫码导出日志”，把生成的文件发给作者。")
+                            .setPositiveButton("安装 / 修复模块",
+                                    (d, w) -> startAvmHookInstall())
+                            .setNeutralButton("扫码导出日志",
+                                    (d, w) -> showProbeQrDialog("avm-fail"))
+                            .setNegativeButton("关闭", null)
+                            .show();
                 } catch (Throwable t) {
                     AppLog.w(TAG, "hook dialog failed: " + t.getMessage());
                 }
-                });
-            }, "AvmChainDiag").start();
+            });
             return;
         }
-        if (evsSetupDialogShown) return;
         evsSetupDialogShown = true;
+        CaptureProbe.logAndSave(this, "evs-fail", reason, true);
         runOnUiThread(() -> {
             try {
                 java.io.File script = EvsSetupHelper.writeSetupScript(this);
@@ -1342,12 +1308,12 @@ public class MainActivity extends AppCompatActivity {
                         + "执行后重启车机，再打开 EVCam。\n\n"
                         + "如果已经是平台版仍然失败：\n"
                         + "1. 确认车型是 VX11 / 豪越 L；\n"
-                        + "2. 把失败原因和日志发给作者。";
+                        + "2. 点“扫码导出日志”，把诊断文件发给作者。";
                 new android.app.AlertDialog.Builder(this)
                         .setTitle("EVCam EVS 启动失败")
                         .setMessage(msg)
-                        .setPositiveButton("复制命令",
-                                (d, w) -> EvsSetupHelper.copyCommand(this, cmd))
+                        .setPositiveButton("扫码导出日志",
+                                (d, w) -> showProbeQrDialog("evs-fail"))
                         .setNeutralButton("重试", (d, w) -> {
                             evsSetupDialogShown = false;
                             new Thread(() -> {
@@ -1378,6 +1344,94 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    /** 23 款首次启动：引导安装内置的 AVM 采集模块。 */
+    private void showAvmHookInstallDialog() {
+        CaptureProbe.logAndSave(this, "avm-install-prompt", null, false);
+        runOnUiThread(() -> {
+            try {
+                if (EvsCaptureStarter.isSocketAvailable()) return;
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle("安装 AVM 采集模块")
+                        .setMessage("23 款车机的四路鱼眼由原厂 ecarx_avm 独占，"
+                                + "需要先安装采集模块才能取流。\n\n"
+                                + "模块已经内置在 APK 中，安装需要 root（Magisk）授权，"
+                                + "完成后重启一次车机即可。\n\n"
+                                + "如果之前已经装过模块，点“安装 / 修复”可以覆盖更新。")
+                        .setPositiveButton("安装 / 修复", (d, w) -> startAvmHookInstall())
+                        .setNeutralButton("重启车机", (d, w) -> confirmRebootForAvmHook())
+                        .setNegativeButton("稍后", null)
+                        .show();
+            } catch (Throwable t) {
+                AppLog.w(TAG, "avm install dialog failed: " + t.getMessage());
+            }
+        });
+    }
+
+    private void startAvmHookInstall() {
+        if (avmHookInstalling) return;
+        avmHookInstalling = true;
+        if (evsStatusView != null) {
+            evsStatusView.setText("正在安装 AVM 采集模块（等待 root 授权）…");
+        }
+        AppLog.i(TAG, "start installing bundled AVM hook module");
+        new Thread(() -> {
+            AvmHookInstaller.Result r = AvmHookInstaller.install(MainActivity.this);
+            runOnUiThread(() -> {
+                avmHookInstalling = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (r.ok) {
+                    showAvmHookRebootDialog();
+                } else {
+                    showAvmHookInstallError(r.message);
+                }
+            });
+        }, "AvmHookInstall").start();
+    }
+
+    private void showAvmHookRebootDialog() {
+        try {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("采集模块已安装")
+                    .setMessage("需要重启车机，开机时才会加载 AVM hook。\n\n"
+                            + "重启后打开 EVCam，状态条显示“EVS 出流中”即正常。")
+                    .setPositiveButton("立即重启", (d, w) -> AvmHookInstaller.reboot())
+                    .setNegativeButton("稍后", null)
+                    .show();
+        } catch (Throwable t) {
+            AppLog.w(TAG, "avm reboot dialog failed: " + t.getMessage());
+        }
+    }
+
+    private void showAvmHookInstallError(String message) {
+        try {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("采集模块安装失败")
+                    .setMessage((message == null ? "" : message) + "\n\n"
+                            + "请确认：\n"
+                            + "1. 车机已刷 Magisk，且 EVCam 在 Magisk 中获得了 root 权限；\n"
+                            + "2. 如果 Magisk 弹窗被拒绝，重新点“安装 / 修复”；\n"
+                            + "3. 仍然失败请保存日志并联系作者。")
+                    .setPositiveButton("重试", (d, w) -> startAvmHookInstall())
+                    .setNegativeButton("关闭", null)
+                    .show();
+        } catch (Throwable t) {
+            AppLog.w(TAG, "avm install error dialog failed: " + t.getMessage());
+        }
+    }
+
+    private void confirmRebootForAvmHook() {
+        try {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("重启车机")
+                    .setMessage("重启后才能加载 AVM 采集模块，确定现在重启？")
+                    .setPositiveButton("重启", (d, w) -> AvmHookInstaller.reboot())
+                    .setNegativeButton("取消", null)
+                    .show();
+        } catch (Throwable t) {
+            AppLog.w(TAG, "avm reboot confirm failed: " + t.getMessage());
+        }
+    }
+
     private void startSystemMonitor() {
         try {
             if (systemMonitor != null) {
@@ -1405,31 +1459,29 @@ public class MainActivity extends AppCompatActivity {
     private void ensureEvsStatusView() {
         if (evsStatusView != null) return;
         if (recordingLayout == null) return;
-        // 直接挂在内容 FrameLayout 上，避免被 LinearLayout 按宽度裁剪。
-        android.view.ViewGroup parent = (android.view.ViewGroup) recordingLayout.getParent();
+        android.view.ViewGroup parent =
+                (android.view.ViewGroup) recordingLayout.getParent();
         if (parent == null) return;
         float d = getResources().getDisplayMetrics().density;
         evsStatusView = new android.widget.TextView(this);
         evsStatusView.setTextSize(13);
         evsStatusView.setTextColor(0xFFFFFFFF);
-        // 限宽，放在右上角 CPU 浮层正下方
-        evsStatusView.setMaxWidth((int) (240 * d));
-        evsStatusView.setPadding((int) (12 * d), (int) (6 * d),
-                (int) (12 * d), (int) (6 * d));
+        // 限宽，和右上角 CPU 浮层并排放在按钮下方
+        evsStatusView.setMaxWidth((int) (180 * d));
+        evsStatusView.setPadding((int) (18 * d), (int) (8 * d),
+                (int) (18 * d), (int) (8 * d));
         evsStatusView.setBackgroundColor(0xAA000000);
-        evsStatusView.setTextSize(12);
         android.widget.FrameLayout.LayoutParams lp =
                 new android.widget.FrameLayout.LayoutParams(
                         android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
                         android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-                        android.view.Gravity.TOP | android.view.Gravity.END);
-        // 贴着右侧，CPU 浮层下方（CPU 约在顶部 84~116 区域）
-        lp.topMargin = (int) (120 * d);
-        lp.rightMargin = (int) (10 * d);
+                        android.view.Gravity.TOP | android.view.Gravity.START);
+        // 放在顶部按钮条下方，左侧；右上角留给 CPU 浮层
+        lp.topMargin = (int) (84 * d);
+        lp.leftMargin = (int) (12 * d);
         // 失败时点状态条可以重新打开授权/诊断弹窗
         evsStatusView.setOnClickListener(v -> {
-            boolean failed = (AppConfig.isAvmHookDevice() && !hasRecentEvsFrame())
-                    || evsLastError != null
+            boolean failed = evsLastError != null
                     || !EvsRecordingService.isEvsConnected()
                     || EvsRecordingService.isAvmPaused();
             if (failed) {
@@ -1474,7 +1526,6 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateEvsStatus() {
-        if (avmSetupDialog != null && hasRecentEvsFrame()) avmSetupDialog.dismiss();
         if (evsStatusView == null || !evsPreviewSubscribed) return;
         // 设置/回放界面不显示 EVS 浮层，避免盖住设置项
         if (recordingLayout != null && recordingLayout.getVisibility() != View.VISIBLE) {
@@ -1488,10 +1539,10 @@ public class MainActivity extends AppCompatActivity {
         long since = android.os.SystemClock.uptimeMillis() - last;
         if (EvsRecordingService.isAvmPaused()) {
             status = "360 占用摄像头，EVS 录制已暂停";
-        } else if (!EvsRecordingService.isEvsConnected() && AppConfig.isAvmHookDevice()) {
-            status = "AVM 采集端未就绪（停车时自动恢复…）";
         } else if (!EvsRecordingService.isEvsConnected()) {
-            if (evsLastError != null && !evsLastError.isEmpty()) {
+            if (AppConfig.isAvmHookDevice()) {
+                status = "AVM hook 未连接（点此安装 / 检查）";
+            } else if (evsLastError != null && !evsLastError.isEmpty()) {
                 status = "EVS 启动失败：" + shortError(evsLastError);
             } else {
                 status = "EVS 相机未连接（自动重连中…）";
@@ -1504,7 +1555,6 @@ public class MainActivity extends AppCompatActivity {
             status = "EVS 出流中  帧=" + EvsRecordingService.getEvsFrameCountSummary();
         }
         evsStatusView.setText(status);
-        updatePreviewCornerVisibility();
         if (evsErrorView != null) {
             boolean streaming = status.startsWith("EVS 出流中");
             boolean showError = !streaming
@@ -1512,17 +1562,17 @@ public class MainActivity extends AppCompatActivity {
                     || recordingLayout.getVisibility() == View.VISIBLE);
             evsErrorView.setVisibility(showError ? View.VISIBLE : View.GONE);
             if (showError) {
-                evsErrorView.setText(status + (AppConfig.isAvmHookDevice()
-                         ? "\n\n点这里查看采集状态"
-                        : "\n\n点这里查看原因 / 授权方法"));
+                String probe = CaptureProbe.getQuickLine(MainActivity.this);
+                // 状态条只显示关键标记，机型键值放在 /logs 页面/诊断包里。
+                int probeStart = probe.indexOf(" root=");
+                if (probeStart > 0) probe = probe.substring(probeStart + 1);
+                evsErrorView.setText(AppConfig.isAvmHookDevice()
+                        ? status + "\n\n点这里安装 / 检查 AVM 采集模块"
+                        + (probe.isEmpty() ? "" : "\n" + probe)
+                        : status + "\n\n点这里查看原因 / 授权方法"
+                        + (probe.isEmpty() ? "" : "\n" + probe));
             }
         }
-    }
-
-    private boolean hasRecentEvsFrame() {
-        long last = EvsRecordingService.getEvsLastFrameUptime();
-        return EvsRecordingService.isEvsConnected() && last > 0
-                && android.os.SystemClock.uptimeMillis() - last <= 3000;
     }
 
     private void requestNativeAvm() {
@@ -1549,7 +1599,6 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void stopEvsRawPreview() {
-        if (avmSetupDialog != null) avmSetupDialog.dismiss();
         nativeAvmRequested = false;
         evsAutoStartAttempted = false;
         evsKeepAliveHandler.removeCallbacks(evsKeepAliveRunnable);
@@ -1575,9 +1624,8 @@ public class MainActivity extends AppCompatActivity {
     private void initViews() {
         drawerLayout = findViewById(R.id.drawer_layout);        navigationView = findViewById(R.id.nav_view);
         recordingLayout = findViewById(R.id.main);
-        applyCenteredPreviewGroup();
         fragmentContainer = findViewById(R.id.fragment_container);
-
+        
         // 设置导航头部版本号
         if (navigationView != null) {
             View headerView = navigationView.getHeaderView(0);
@@ -1599,21 +1647,19 @@ public class MainActivity extends AppCompatActivity {
         textureBack = findViewById(R.id.texture_back);  // 1摄布局中为null
         textureLeft = findViewById(R.id.texture_left);  // 1摄和2摄布局中为null
         textureRight = findViewById(R.id.texture_right);  // 1摄和2摄布局中为null
-
+        
         btnStartRecord = findViewById(R.id.btn_start_record);
         btnExit = findViewById(R.id.btn_exit);
         btnTakePhoto = findViewById(R.id.btn_take_photo);
-
+        
         // 初始化录制状态显示
         tvRecordingStats = findViewById(R.id.tv_recording_stats);
         initRecordingStatsDisplay();
-        setupPreviewCornerOverlay();
-        syncLeftButtonLabels();
 
         // 初始化调试信息覆盖层
         tvDebugOverlay = findViewById(R.id.tv_debug_overlay);
         initDebugOverlayTapDetection();
-
+        
         // 更新摄像头标签（如果是自定义车型）
         updateCameraLabels();
 
@@ -1631,35 +1677,35 @@ public class MainActivity extends AppCompatActivity {
                 }
             });
         }
-
+        
         // 多按钮布局的快捷导航按钮（仅在 L7-多按钮 布局中存在）
         View btnVideoPlayback = findViewById(R.id.btn_video_playback);
         if (btnVideoPlayback != null) {
             btnVideoPlayback.setOnClickListener(v -> showPlaybackInterface());
         }
-
+        
         View btnPhotoPlayback = findViewById(R.id.btn_photo_playback);
         if (btnPhotoPlayback != null) {
             btnPhotoPlayback.setOnClickListener(v -> showPhotoPlaybackInterface());
         }
-
+        
         View btnRemoteView = findViewById(R.id.btn_remote_view);
         if (btnRemoteView != null) {
             // 远程查看入口暂时下线
             btnRemoteView.setVisibility(View.GONE);
         }
-
+        
         View btnSettings = findViewById(R.id.btn_settings);
         if (btnSettings != null) {
             btnSettings.setOnClickListener(v -> showSettingsInterface());
         }
-
+        
         // E5-多按钮布局的快捷导航按钮
         View btnPlayback = findViewById(R.id.btn_playback);
         if (btnPlayback != null) {
             btnPlayback.setOnClickListener(v -> showPlaybackInterface());
         }
-
+        
         View btnPhotos = findViewById(R.id.btn_photos);
         if (btnPhotos != null) {
             btnPhotos.setOnClickListener(v -> showPhotoPlaybackInterface());
@@ -1723,7 +1769,7 @@ public class MainActivity extends AppCompatActivity {
             }
         };
     }
-
+    
     /**
      * 更新摄像头标签
      * 统一使用 AppConfig.getCameraName() 的值，确保主界面和设置界面显示一致
@@ -1734,203 +1780,22 @@ public class MainActivity extends AppCompatActivity {
         TextView labelBack = findViewById(R.id.label_back);
         TextView labelLeft = findViewById(R.id.label_left);
         TextView labelRight = findViewById(R.id.label_right);
-
-        // 设置自定义名称，如果名称为空则隐藏标签。
-        // 每个标签固定在本路出流画面的左上角（前、右、左、后）。
+        
+        // 设置自定义名称，如果名称为空则隐藏标签
         if (labelFront != null) {
-            updateCameraLabel(labelFront, previewLabel("front", "前视"));
+            updateCameraLabel(labelFront, appConfig.getCameraName("front"));
         }
         if (labelBack != null && configuredCameraCount >= 2) {
-            updateCameraLabel(labelBack, previewLabel("back", "后视"));
+            updateCameraLabel(labelBack, appConfig.getCameraName("back"));
         }
         if (labelLeft != null && configuredCameraCount >= 4) {
-            updateCameraLabel(labelLeft, previewLabel("left", "左视"));
+            updateCameraLabel(labelLeft, appConfig.getCameraName("left"));
         }
         if (labelRight != null && configuredCameraCount >= 4) {
-            updateCameraLabel(labelRight, previewLabel("right", "右视"));
+            updateCameraLabel(labelRight, appConfig.getCameraName("right"));
         }
     }
-
-    /** 预览角标文字：已配置的自定义名称为空则回退默认名，避免隐藏在角落看不出是哪一路。 */
-    private String previewLabel(String position, String fallback) {
-        String name = appConfig.getCameraName(position);
-        String text = name == null || name.trim().isEmpty() ? fallback : name.trim();
-        return text;
-    }
-
-    /** 出流画面左上角标签 + 右上角时间；每路画面各一份，出流后显示。 */
-    private static final int[] PREVIEW_LABEL_IDS = {
-            R.id.label_front, R.id.label_back, R.id.label_left, R.id.label_right
-    };
-    private static final int[] PREVIEW_TEXTURE_IDS = {
-            R.id.texture_front, R.id.texture_back, R.id.texture_left, R.id.texture_right
-    };
-    private final TextView[] previewTimeViews = new TextView[4];
-    private final android.os.Handler previewClockHandler =
-            new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable previewClockTick = new Runnable() {
-        @Override public void run() {
-            for (TextView tv : previewTimeViews) {
-                if (tv != null) tv.setText(formatPreviewClock());
-            }
-            previewClockHandler.postDelayed(this, 1000);
-        }
-    };
-
-    private static String formatPreviewClock() {
-        return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
-                .format(new java.util.Date());
-    }
-
-    /**
-     * 在每路出流画面右上角叠加时间，并只在该路真实预览时显示。
-     * 标签（前视/后视/左视/右视）由布局固定在画面左上角。
-     */
-    private void setupPreviewCornerOverlay() {
-        if (recordingLayout == null) return;
-        float d = getResources().getDisplayMetrics().density;
-        for (int i = 0; i < PREVIEW_TEXTURE_IDS.length; i++) {
-            android.view.View texture = findViewById(PREVIEW_TEXTURE_IDS[i]);
-            if (texture == null || !(texture.getParent() instanceof android.widget.FrameLayout)) {
-                continue;
-            }
-            android.widget.FrameLayout frame = (android.widget.FrameLayout) texture.getParent();
-            TextView clock = new TextView(this);
-            clock.setTextSize(13);
-            clock.setTextColor(0xFFFFFFFF);
-            clock.setBackgroundResource(R.drawable.camera_label_background);
-            clock.setPadding((int) (10 * d), (int) (4 * d), (int) (10 * d), (int) (4 * d));
-            clock.setText(formatPreviewClock());
-            clock.setElevation(6 * d);
-            android.widget.FrameLayout.LayoutParams lp =
-                    new android.widget.FrameLayout.LayoutParams(
-                            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-                            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-                            android.view.Gravity.TOP | android.view.Gravity.END);
-            lp.topMargin = (int) (8 * d);
-            lp.rightMargin = (int) (12 * d);
-            frame.addView(clock, lp);
-            previewTimeViews[i] = clock;
-        }
-        previewClockHandler.post(previewClockTick);
-        raisePreviewOverlays();
-    }
-
-    private void stopPreviewClock() {
-        previewClockHandler.removeCallbacks(previewClockTick);
-    }
-
-    /**
-     * 预览图像层是运行后追加到画面容器的，会盖住布局里的标签和时间。
-     * 这里按固定层级重排：画面 → 图像层 → 角标/时间，保证文字真正叠加在出流画面上。
-     */
-    private void raisePreviewOverlays() {
-        for (int i = 0; i < PREVIEW_TEXTURE_IDS.length; i++) {
-            View overlay = evsOverlays != null ? evsOverlays[i] : null;
-            TextView label = findViewById(PREVIEW_LABEL_IDS[i]);
-            TextView clock = previewTimeViews[i];
-            // 图像层用 elevation 垫底，会被 TextureView(SurfaceView 表面)盖住；
-            // 角标和时间再用更高的 elevation 浮在最上面。
-            if (overlay != null) overlay.setElevation(0f);
-            if (label != null) label.setElevation(20f);
-            if (clock != null) clock.setElevation(21f);
-            if (label != null) label.bringToFront();
-            if (clock != null) clock.bringToFront();
-        }
-        positionPreviewTextOnImage();
-    }
-
-    /**
-     * 画面按格子完整显示（FIT_XY）。把标签/时间固定在画面内角：
-     * 标签贴左上角、时间贴右上角，不会落到画面之外。
-     */
-    private void positionPreviewTextOnImage() {
-        float d = getResources().getDisplayMetrics().density;
-        for (int i = 0; i < PREVIEW_TEXTURE_IDS.length; i++) {
-            TextView label = findViewById(PREVIEW_LABEL_IDS[i]);
-            TextView clock = previewTimeViews[i];
-            if (label == null) continue;
-            android.view.ViewGroup parent = (android.view.ViewGroup) label.getParent();
-            if (!(parent instanceof android.widget.FrameLayout)) continue;
-            FrameLayout.LayoutParams labelLp = (FrameLayout.LayoutParams) label.getLayoutParams();
-            android.widget.FrameLayout container = (android.widget.FrameLayout) parent;
-            container.post(() -> {
-                int cw = container.getWidth();
-                int ch = container.getHeight();
-                if (cw <= 0 || ch <= 0) return;
-                // 画面完整铺满格子，因此画面角就是格子角。
-                int left = 0;
-                int top = 0;
-                int imageW = cw;
-                labelLp.leftMargin = left + (int) (12 * d);
-                labelLp.topMargin = top + (int) (8 * d);
-                label.setLayoutParams(labelLp);
-                if (clock != null) {
-                    FrameLayout.LayoutParams clockLp = new FrameLayout.LayoutParams(
-                            FrameLayout.LayoutParams.WRAP_CONTENT,
-                            FrameLayout.LayoutParams.WRAP_CONTENT,
-                            android.view.Gravity.TOP | android.view.Gravity.START);
-                    clockLp.leftMargin = Math.max(left + (int) (12 * d),
-                            left + imageW - (int) ((clock.getWidth() > 0
-                                    ? clock.getWidth() : 150 * d)) - (int) (12 * d));
-                    clockLp.topMargin = top + (int) (8 * d);
-                    clock.setLayoutParams(clockLp);
-                }
-            });
-        }
-    }
-
-    /**
-     * 四路画面集中成一个 2x2 整体：按每路 1280x800 的比例算出整体宽高并在可用区域居中，
-     * 屏幕左右多出的空间留给状态提示，不再把单个画面拉成过宽的黑边。
-     */
-    private void applyCenteredPreviewGroup() {
-        View group = findViewById(R.id.evcam_preview_group);
-        View container = findViewById(R.id.main);
-        if (group == null || container == null) return;
-        // 四路铺满整块可用区域：不再按单路 16:10 收窄，避免中间留下空画面区域。
-        container.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            int availW = r - l;
-            int availH = b - t;
-            if (availW <= 0 || availH <= 0) return;
-            int groupW = availW;
-            int groupH = availH;
-            android.widget.LinearLayout.LayoutParams lp =
-                    (android.widget.LinearLayout.LayoutParams) group.getLayoutParams();
-            if (lp.width != groupW || lp.height != groupH) {
-                lp.width = groupW;
-                lp.height = groupH;
-                group.setLayoutParams(lp);
-            }
-        });
-    }
-
-    /** 某一路预览画面的宽高比（宽/高）。 */
-    private float previewImageRatio(int slot) {
-        return 1280f / 800f;
-    }
-
-    /** 只有该路画面真的在出流时才显示角标和时间，避免停在默认黑底时的误导。 */
-    private void updatePreviewCornerVisibility() {
-        long last = EvsRecordingService.getEvsLastFrameUptime();
-        boolean streaming = EvsRecordingService.isEvsConnected() && last > 0
-                && android.os.SystemClock.uptimeMillis() - last <= 3000;
-        int shown = Math.max(2, Math.min(4, configuredCameraCount));
-        for (int i = 0; i < previewTimeViews.length; i++) {
-            boolean visible = streaming && i < shown;
-            TextView clock = previewTimeViews[i];
-            if (clock != null) clock.setVisibility(visible ? View.VISIBLE : View.GONE);
-            TextView label = findViewById(PREVIEW_LABEL_IDS[i]);
-            if (label != null) label.setVisibility(visible ? View.VISIBLE : View.GONE);
-        }
-        if (streaming) {
-            previewClockHandler.removeCallbacks(previewClockTick);
-            previewClockHandler.post(previewClockTick);
-        } else {
-            previewClockHandler.removeCallbacks(previewClockTick);
-        }
-    }
-
+    
     /**
      * 更新单个摄像头标签，如果名称为空则隐藏
      */
@@ -1960,12 +1825,12 @@ public class MainActivity extends AppCompatActivity {
         android.widget.FrameLayout frameVehicleControl = findViewById(R.id.frame_vehicle_control);
         View editControls = findViewById(R.id.edit_controls);
         View containerCameras = findViewById(R.id.container_cameras);
-
+        
         // 按钮容器根据方向选择
         String buttonOrientation = appConfig.getCustomButtonOrientation();
         boolean isVertical = AppConfig.BUTTON_ORIENTATION_VERTICAL.equals(buttonOrientation);
-        android.view.ViewGroup buttonContainer = isVertical ?
-            findViewById(R.id.container_buttons_left) :
+        android.view.ViewGroup buttonContainer = isVertical ? 
+            findViewById(R.id.container_buttons_left) : 
             findViewById(R.id.container_buttons_bottom);
 
         // 根据摄像头数量隐藏不需要的容器
@@ -1989,7 +1854,7 @@ public class MainActivity extends AppCompatActivity {
             android.view.ViewGroup newContainer = orientation.equals(AppConfig.BUTTON_ORIENTATION_VERTICAL) ?
                     findViewById(R.id.container_buttons_left) : findViewById(R.id.container_buttons_bottom);
             setupCustomButtonLayout(newContainer);
-
+            
             // 更新布局管理器中的按钮容器引用
             customLayoutManager.updateButtonContainer(newContainer);
         });
@@ -2128,7 +1993,7 @@ public class MainActivity extends AppCompatActivity {
         if (appConfig.isRecordingCameraEnabled("back")) visibleCount++;
         if (appConfig.isRecordingCameraEnabled("left")) visibleCount++;
         if (appConfig.isRecordingCameraEnabled("right")) visibleCount++;
-
+        
         // 至少需要一个可见的画面来初始化摄像头
         requiredTextureCount = Math.max(1, visibleCount);
         AppLog.d(TAG, "更新 requiredTextureCount: " + requiredTextureCount + " (可见画面: " + visibleCount + ")");
@@ -2151,7 +2016,7 @@ public class MainActivity extends AppCompatActivity {
                 break; // 只处理第一个CardView
             }
         }
-
+        
         // 当画面变为可见时，检查是否需要更新摄像头预览
         if (visible && cameraManager != null) {
             // 延迟一点等待TextureView准备好
@@ -2172,45 +2037,45 @@ public class MainActivity extends AppCompatActivity {
         String buttonStyle = appConfig.getCustomButtonStyle();
         String buttonOrientation = appConfig.getCustomButtonOrientation();
         boolean isVertical = AppConfig.BUTTON_ORIENTATION_VERTICAL.equals(buttonOrientation);
-
+        
         AppLog.d(TAG, "按钮配置读取: style=" + buttonStyle + " (standard=" + AppConfig.BUTTON_STYLE_STANDARD + "), orientation=" + buttonOrientation);
-
+        
         // 获取两个按钮容器
         android.widget.FrameLayout leftContainer = findViewById(R.id.container_buttons_left);
         android.widget.FrameLayout bottomContainer = findViewById(R.id.container_buttons_bottom);
-
+        
         if (leftContainer == null || bottomContainer == null) {
             AppLog.e(TAG, "Button containers not found");
             return;
         }
-
+        
         // 清除两个容器
         leftContainer.removeAllViews();
         bottomContainer.removeAllViews();
-
+        
         // 选择布局资源
         int layoutResId;
         boolean isStandard = AppConfig.BUTTON_STYLE_STANDARD.equals(buttonStyle);
         AppLog.d(TAG, "按钮样式判断: buttonStyle='" + buttonStyle + "', STANDARD='" + AppConfig.BUTTON_STYLE_STANDARD + "', isStandard=" + isStandard);
-
+        
         if (isStandard) {
             // 标准按钮（E5风格图标按钮）
-            layoutResId = isVertical ?
-                R.layout.layout_custom_buttons_standard_vertical :
+            layoutResId = isVertical ? 
+                R.layout.layout_custom_buttons_standard_vertical : 
                 R.layout.layout_custom_buttons_standard;
             AppLog.d(TAG, ">>> 使用标准按钮布局(图标) - " + (isVertical ? "竖版" : "横版") + ", layoutResId=" + layoutResId);
         } else {
             // 多按钮（文字按钮）
-            layoutResId = isVertical ?
-                R.layout.layout_custom_buttons_multi_vertical :
+            layoutResId = isVertical ? 
+                R.layout.layout_custom_buttons_multi_vertical : 
                 R.layout.layout_custom_buttons_multi;
             AppLog.d(TAG, ">>> 使用多按钮布局(文字) - " + (isVertical ? "竖版" : "横版") + ", layoutResId=" + layoutResId);
         }
-
+        
         // 加载布局到正确的容器
         android.view.LayoutInflater inflater = android.view.LayoutInflater.from(this);
         View buttonsView = inflater.inflate(layoutResId, null, false);
-
+        
         android.view.ViewGroup targetContainer;
         if (isVertical) {
             // 竖版：按钮在左侧
@@ -2257,7 +2122,7 @@ public class MainActivity extends AppCompatActivity {
         if (btnSettings != null) {
             btnSettings.setOnClickListener(v -> showSettingsInterface());
         }
-
+        
         // 菜单按钮（标准按钮样式有此按钮）
         View btnMenu = targetContainer.findViewById(R.id.btn_menu);
         if (btnMenu != null) {
@@ -2272,7 +2137,7 @@ public class MainActivity extends AppCompatActivity {
             });
         }
     }
-
+    
     /**
      * 初始化录制状态显示
      */
@@ -2280,17 +2145,17 @@ public class MainActivity extends AppCompatActivity {
         if (tvRecordingStats == null) {
             return;
         }
-
+        
         // 从设置加载显示开关状态
         isRecordingStatsEnabled = appConfig.isRecordingStatsEnabled();
-
+        
         // 初始化计时器 Handler
         recordingTimerHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-
+        
         // 确保 View 可点击（即使 INVISIBLE 也能响应点击）
         tvRecordingStats.setClickable(true);
         tvRecordingStats.setFocusable(true);
-
+        
         // 设置双击切换显示/隐藏
         tvRecordingStats.setOnClickListener(v -> {
             long currentTime = System.currentTimeMillis();
@@ -2304,14 +2169,14 @@ public class MainActivity extends AppCompatActivity {
             AppLog.d(TAG, "录制状态显示被点击, isRecording=" + isRecording + ", enabled=" + isRecordingStatsEnabled);
         });
     }
-
+    
     /**
      * 切换录制状态显示的开关
      */
     private void toggleRecordingStatsDisplay() {
         isRecordingStatsEnabled = !isRecordingStatsEnabled;
         appConfig.setRecordingStatsEnabled(isRecordingStatsEnabled);
-
+        
         if (tvRecordingStats != null && isRecording) {
             if (isRecordingStatsEnabled) {
                 // 显示状态（使用 alpha 恢复可见）
@@ -2323,17 +2188,17 @@ public class MainActivity extends AppCompatActivity {
                 Toast.makeText(this, "录制状态显示已关闭", Toast.LENGTH_SHORT).show();
             }
         }
-
+        
         AppLog.d(TAG, "录制状态显示切换: " + (isRecordingStatsEnabled ? "开启" : "关闭"));
     }
-
+    
     /**
      * 开始录制计时器
      */
     private void startRecordingTimer() {
         startRecordingTimer(0, 1);  // 使用默认值，从头开始计时
     }
-
+    
     /**
      * 开始录制计时器（支持恢复）
      * @param savedStartTime 保存的开始时间（0表示从当前时间开始）
@@ -2350,14 +2215,14 @@ public class MainActivity extends AppCompatActivity {
             recordingStartTime = System.currentTimeMillis();
             currentSegmentCount = 1;
         }
-
+        
         if (tvRecordingStats != null) {
             // 始终设为 VISIBLE，通过 alpha 控制可见性
             tvRecordingStats.setVisibility(View.VISIBLE);
             tvRecordingStats.setAlpha(isRecordingStatsEnabled ? 1.0f : 0.0f);
             updateRecordingStatsDisplay();
         }
-
+        
         // 创建定时更新任务
         recordingTimerRunnable = new Runnable() {
             @Override
@@ -2368,10 +2233,10 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         };
-
+        
         recordingTimerHandler.post(recordingTimerRunnable);
     }
-
+    
     /**
      * 停止录制计时器
      */
@@ -2379,16 +2244,16 @@ public class MainActivity extends AppCompatActivity {
         if (recordingTimerHandler != null && recordingTimerRunnable != null) {
             recordingTimerHandler.removeCallbacks(recordingTimerRunnable);
         }
-
+        
         // 隐藏录制状态显示
         if (tvRecordingStats != null) {
             tvRecordingStats.setVisibility(View.GONE);
         }
-
+        
         recordingStartTime = 0;
         currentSegmentCount = 1;
     }
-
+    
     /**
      * 更新录制状态显示
      */
@@ -2396,35 +2261,35 @@ public class MainActivity extends AppCompatActivity {
         if (tvRecordingStats == null) {
             return;
         }
-
+        
         // 计算录制时长
         long elapsedMs = System.currentTimeMillis() - recordingStartTime;
         long totalSeconds = elapsedMs / 1000;
         long minutes = totalSeconds / 60;
         long seconds = totalSeconds % 60;
-
+        
         // 格式化时间：MM:SS / 分段数（即使隐藏也更新文本，便于双击显示时立即看到正确时间）
         String timeStr = String.format(java.util.Locale.getDefault(), "%02d:%02d / %d", minutes, seconds, currentSegmentCount);
         tvRecordingStats.setText(timeStr);
     }
-
+    
     /**
      * 当分段切换时调用，更新分段计数
      */
     public void onSegmentSwitch(int newSegmentIndex) {
         currentSegmentCount = newSegmentIndex + 1;  // 分段索引从0开始，显示从1开始
         AppLog.d(TAG, "分段切换: 第 " + currentSegmentCount + " 段");
-
+        
         // 立即更新显示
         runOnUiThread(this::updateRecordingStatsDisplay);
     }
-
+    
     /**
      * 刷新录制状态显示设置（从设置界面返回时调用）
      */
     public void refreshRecordingStatsSettings() {
         isRecordingStatsEnabled = appConfig.isRecordingStatsEnabled();
-
+        
         // 如果正在录制，根据新设置显示或隐藏（通过 alpha 控制，保持可点击）
         if (isRecording && tvRecordingStats != null) {
             tvRecordingStats.setAlpha(isRecordingStatsEnabled ? 1.0f : 0.0f);
@@ -2448,19 +2313,19 @@ public class MainActivity extends AppCompatActivity {
      */
     private void initRemoteCommandDispatcher() {
         remoteCommandDispatcher = new RemoteCommandDispatcher(this);
-
+        
         // 设置摄像头控制器
         remoteCommandDispatcher.setCameraController(new RemoteCommandHandler.CameraController() {
             @Override
             public boolean isRecording() {
                 return MainActivity.this.isRecording || (cameraManager != null && cameraManager.isRecording());
             }
-
+            
             @Override
             public boolean hasConnectedCameras() {
                 return cameraManager != null && cameraManager.hasConnectedCameras();
             }
-
+            
             @Override
             public boolean startRecording(String timestamp) {
                 if (cameraManager != null) {
@@ -2468,43 +2333,43 @@ public class MainActivity extends AppCompatActivity {
                 }
                 return false;
             }
-
+            
             @Override
             public void stopRecording(boolean skipTransfer) {
                 if (cameraManager != null) {
                     cameraManager.stopRecording(skipTransfer);
                 }
             }
-
+            
             @Override
             public void takePicture(String timestamp) {
                 if (cameraManager != null) {
                     cameraManager.takePicture(timestamp);
                 }
             }
-
+            
             @Override
             public void stopRecordingTimer() {
                 MainActivity.this.stopRecordingTimer();
             }
-
+            
             @Override
             public void stopBlinkAnimation() {
                 MainActivity.this.stopBlinkAnimation();
             }
-
+            
             @Override
             public void startRecording() {
                 MainActivity.this.startRecording();
             }
-
+            
             @Override
             public void setSegmentDurationOverride(long durationMs) {
                 if (cameraManager != null) {
                     cameraManager.setSegmentDurationOverride(durationMs);
                 }
             }
-
+            
             @Override
             public void clearSegmentDurationOverride() {
                 if (cameraManager != null) {
@@ -2512,51 +2377,51 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         });
-
+        
         // 设置录制状态监听器
         remoteCommandDispatcher.setRecordingStateListener(new RemoteCommandHandler.RecordingStateListener() {
             @Override
             public void onRemoteRecordingStart() {
                 isRemoteRecording = true;
             }
-
+            
             @Override
             public void onRemoteRecordingStop() {
                 isRemoteRecording = false;
                 isPreparingRecording = false;
                 stopBlinkAnimation();
             }
-
+            
             @Override
             public void onPreparing() {
                 isPreparingRecording = true;
                 showPreparingIndicator();
             }
-
+            
             @Override
             public void onPreparingComplete() {
                 isPreparingRecording = false;
                 hidePreparingIndicator();
             }
-
+            
             @Override
             public void returnToBackgroundIfRemoteWakeUp() {
                 MainActivity.this.returnToBackgroundIfRemoteWakeUp();
             }
-
+            
             @Override
             public boolean isRemoteWakeUp() {
                 return MainActivity.this.isRemoteWakeUp;
             }
         });
-
+        
         AppLog.d(TAG, "RemoteCommandDispatcher 初始化完成");
-
+        
         // 从 RemoteServiceManager 同步已运行服务的 API 客户端
         // 这确保 Activity 重建后，远程命令处理器能正确使用已有的 API 客户端
         syncApiClientsFromRemoteServiceManager();
     }
-
+    
     /**
      * 从 RemoteServiceManager 同步已运行服务的 API 客户端
      * 在 Activity 重建时，远程服务可能已在运行，需要同步到新的 remoteCommandDispatcher
@@ -2565,9 +2430,9 @@ public class MainActivity extends AppCompatActivity {
         if (remoteCommandDispatcher == null) {
             return;
         }
-
+        
         RemoteServiceManager serviceManager = RemoteServiceManager.getInstance();
-
+        
         // 同步钉钉 API 客户端
         DingTalkApiClient dingTalk = serviceManager.getDingTalkApiClient();
         if (dingTalk != null) {
@@ -2576,7 +2441,7 @@ public class MainActivity extends AppCompatActivity {
             this.dingTalkStreamManager = serviceManager.getDingTalkStreamManager();
             AppLog.d(TAG, "从 RemoteServiceManager 同步钉钉 API 客户端");
         }
-
+        
         // 同步 Telegram API 客户端
         com.kooo.evcam.telegram.TelegramApiClient telegram = serviceManager.getTelegramApiClient();
         if (telegram != null) {
@@ -2585,7 +2450,7 @@ public class MainActivity extends AppCompatActivity {
             this.telegramBotManager = serviceManager.getTelegramBotManager();
             AppLog.d(TAG, "从 RemoteServiceManager 同步 Telegram API 客户端");
         }
-
+        
         // 同步飞书 API 客户端
         com.kooo.evcam.feishu.FeishuApiClient feishu = serviceManager.getFeishuApiClient();
         if (feishu != null) {
@@ -2595,7 +2460,7 @@ public class MainActivity extends AppCompatActivity {
             AppLog.d(TAG, "从 RemoteServiceManager 同步飞书 API 客户端");
         }
     }
-
+    
     /**
      * 更新远程命令分发器的 API 客户端
      * 在服务启动后调用
@@ -2636,7 +2501,7 @@ public class MainActivity extends AppCompatActivity {
             int itemId = item.getItemId();
             // 先清除所有菜单项的选中状态（处理跨组选中）
             clearAllNavigationChecks();
-
+            
             if (itemId == R.id.nav_recording) {
                 // 显示录制界面
                 showRecordingInterface();
@@ -2672,7 +2537,7 @@ public class MainActivity extends AppCompatActivity {
         // 默认选中录制界面
         navigationView.setCheckedItem(R.id.nav_recording);
     }
-
+    
     /**
      * 清除所有导航菜单项的选中状态
      * 用于处理跨组选中时的状态同步
@@ -2713,110 +2578,9 @@ public class MainActivity extends AppCompatActivity {
             clearAllNavigationChecks();
             navigationView.setCheckedItem(R.id.nav_settings);
 
-            // 显示引导弹窗
-            showFirstLaunchGuideDialog();
+            // 显示风险声明弹窗（需同意才能继续）
+            new RiskDisclaimerDialogFragment().show(getSupportFragmentManager(), "risk_disclaimer");
         }, 300);
-    }
-
-    /**
-     * 显示首次启动引导弹窗（美化版）
-     */
-    private void showFirstLaunchGuideDialog() {
-        // 创建自定义对话框
-        android.app.Dialog dialog = new android.app.Dialog(this);
-        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-        dialog.setContentView(R.layout.dialog_first_launch_guide);
-        dialog.setCancelable(false);
-
-        // 设置对话框窗口属性
-        android.view.Window window = dialog.getWindow();
-        if (window != null) {
-            // 设置背景透明（让圆角生效）
-            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
-            // 设置对话框宽度
-            android.view.WindowManager.LayoutParams params = window.getAttributes();
-            params.width = (int) (getResources().getDisplayMetrics().widthPixels * 0.85);
-            window.setAttributes(params);
-        }
-
-        // 加载二维码图片
-        android.widget.ImageView ivQrcode = dialog.findViewById(R.id.iv_qrcode);
-        loadQrcodeImage(ivQrcode);
-
-        // 设置确认按钮点击事件
-        dialog.findViewById(R.id.btn_confirm).setOnClickListener(v -> dialog.dismiss());
-
-        dialog.show();
-    }
-
-    /**
-     * 加载打赏二维码图片（URL经过混淆处理）
-     */
-    private void loadQrcodeImage(android.widget.ImageView imageView) {
-        // 根据屏幕密度动态设置二维码尺寸
-        // 低DPI大屏设备使用更大尺寸，高DPI设备使用适中尺寸
-        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-        float density = dm.density;
-        int screenWidthPx = dm.widthPixels;
-
-        // 计算二维码尺寸（像素）
-        // density: mdpi=1.0, hdpi=1.5, xhdpi=2.0, xxhdpi=3.0, xxxhdpi=4.0
-        int qrcodeSizePx;
-        if (density <= 1.0f) {
-            // mdpi 或更低密度（大屏低DPI设备）：使用屏幕宽度的25%
-            qrcodeSizePx = (int) (screenWidthPx * 0.25f);
-        } else if (density <= 1.5f) {
-            // hdpi：使用屏幕宽度的22%
-            qrcodeSizePx = (int) (screenWidthPx * 0.22f);
-        } else if (density <= 2.0f) {
-            // xhdpi：使用屏幕宽度的20%
-            qrcodeSizePx = (int) (screenWidthPx * 0.20f);
-        } else {
-            // xxhdpi 及以上（高密度设备）：使用屏幕宽度的18%
-            qrcodeSizePx = (int) (screenWidthPx * 0.18f);
-        }
-
-        // 设置ImageView尺寸
-        android.view.ViewGroup.LayoutParams params = imageView.getLayoutParams();
-        params.width = qrcodeSizePx;
-        params.height = qrcodeSizePx;
-        imageView.setLayoutParams(params);
-
-        // URL混淆存储，防止被轻易修改
-        // 原始URL经过Base64编码后分段存储
-        final String[] p = {
-            "aHR0cHM6Ly9ldmNhbS5jaGF0d2Vi", // 第一段
-            "LmNsb3VkLzE3Njk0NzcxOTc4NTUu", // 第二段
-            "anBn"                           // 第三段
-        };
-
-        new Thread(() -> {
-            try {
-                // 组合并解码URL
-                String encoded = p[0] + p[1] + p[2];
-                String url = new String(android.util.Base64.decode(encoded, android.util.Base64.DEFAULT));
-
-                // 下载图片
-                java.net.URL imageUrl = new java.net.URL(url);
-                java.net.HttpURLConnection conn = (java.net.HttpURLConnection) imageUrl.openConnection();
-                conn.setConnectTimeout(5000);
-                conn.setReadTimeout(5000);
-                conn.setDoInput(true);
-                conn.connect();
-
-                java.io.InputStream is = conn.getInputStream();
-                final android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeStream(is);
-                is.close();
-                conn.disconnect();
-
-                // 在主线程更新UI
-                if (bitmap != null) {
-                    runOnUiThread(() -> imageView.setImageBitmap(bitmap));
-                }
-            } catch (Exception e) {
-                AppLog.e(TAG, "加载二维码图片失败: " + e.getMessage());
-            }
-        }).start();
     }
 
     /**
@@ -2940,7 +2704,7 @@ public class MainActivity extends AppCompatActivity {
         transaction.replace(R.id.fragment_container, new com.kooo.evcam.heartbeat.HeartbeatFragment());
         transaction.commit();
     }
-
+    
     /**
      * 显示软件设置界面
      */
@@ -2979,19 +2743,19 @@ public class MainActivity extends AppCompatActivity {
         AppConfig appConfig = new AppConfig(this);
         boolean currentEnabled = appConfig.isSupervisionModeEnabled();
         boolean newEnabled = !currentEnabled;
-
+        
         // 更新配置
         appConfig.setSupervisionModeEnabled(newEnabled);
-
+        
         // 显示提示
         String message = newEnabled ? "超视模式已开启" : "超视模式已关闭";
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
-
+        
         // 发送广播通知BlindSpotService
         Intent intent = new Intent("com.kooo.evcam.SUPERVISION_MODE_CHANGED");
         intent.putExtra("enabled", newEnabled);
         sendBroadcast(intent);
-
+        
         // 启动或停止服务
         Intent serviceIntent = new Intent(this, BlindSpotService.class);
         if (newEnabled) {
@@ -3000,7 +2764,7 @@ public class MainActivity extends AppCompatActivity {
             serviceIntent.setAction("STOP_SUPERVISION_MODE");
         }
         startService(serviceIntent);
-
+        
         AppLog.d(TAG, "超视模式切换: " + newEnabled);
     }
 
@@ -3048,7 +2812,7 @@ public class MainActivity extends AppCompatActivity {
             AppLog.w(TAG, "Not all TextureViews are ready yet: " + textureReadyCount + "/" + requiredTextureCount);
             return;
         }
-
+        
         // 防止重复初始化：如果 cameraManager 已经存在，直接返回
         if (cameraManager != null) {
             AppLog.d(TAG, "Camera already initialized, skipping");
@@ -3211,7 +2975,7 @@ public class MainActivity extends AppCompatActivity {
         cameraManager.setMaxOpenCameras(configuredCameraCount);
         // 注册到全局 Holder
         holder.setCameraManager(cameraManager);
-
+        
         // 初始化亮度/降噪调节管理器
         imageAdjustManager = new ImageAdjustManager(this);
 
@@ -3248,8 +3012,8 @@ public class MainActivity extends AppCompatActivity {
         // 设置 Codec 回退通知回调
         cameraManager.setCodecFallbackCallback(() -> {
             runOnUiThread(() -> {
-                Toast.makeText(this,
-                    "录制故障，已回退到MediaCodec模式，如果频繁故障请手动更改录制模式",
+                Toast.makeText(this, 
+                    "录制故障，已回退到MediaCodec模式，如果频繁故障请手动更改录制模式", 
                     Toast.LENGTH_LONG).show();
             });
         });
@@ -3370,7 +3134,7 @@ public class MainActivity extends AppCompatActivity {
 
                 // Camera2 仅作为开发/其他设备兜底；豪越 L EVS 模式不会走到这里。
                 initCamerasForGalaxyE5(cameraIds);
-
+                
                 // 根据设置决定录制模式（支持用户手动选择）
                 boolean useCodecRecording = appConfig.shouldUseCodecRecording();
                 cameraManager.setCodecRecordingMode(useCodecRecording);
@@ -3381,22 +3145,22 @@ public class MainActivity extends AppCompatActivity {
                 // 打开所有摄像头
                 cameraManager.openAllCameras();
                 scheduleCameraOpenSummary();
-
+                
                 // 注册摄像头到亮度/降噪调节管理器
                 registerCamerasToImageAdjustManager();
-
+                
                 // 初始化心跳推图管理器
                 initHeartbeatManager();
 
                 AppLog.d(TAG, "Camera initialized with " + configuredCameraCount + " cameras");
                 //Toast.makeText(this, "已打开 " + configuredCameraCount + " 个摄像头", Toast.LENGTH_SHORT).show();
-
+                
                 // 检查是否需要恢复录制（主题切换后），优先级高于自动录制
                 checkResumeRecordingAfterRecreate();
-
+                
                 // 检查并触发自动录制（延迟执行，确保摄像头准备就绪）
                 checkAutoStartRecording();
-
+                
                 // 启动自动录制定时检查（如果启用了自动录制）
                 startAutoRecordingCheck();
 
@@ -3409,7 +3173,7 @@ public class MainActivity extends AppCompatActivity {
             }
         });
     }
-
+    
     /**
      * 启动 12 秒后自动保存一份完整诊断报告（含 OPEN_SUMMARY_10S 之后的运行状态）。
      * 这样用户即使不点“摄像头诊断”，也能在文件管理器/U 盘里找到报告。
@@ -3419,6 +3183,8 @@ public class MainActivity extends AppCompatActivity {
             final android.content.Context ctx = getApplicationContext();
             new Thread(() -> {
                 try {
+                    // 采集链路探测：车型识别、root/模块、socket、帧状态（轻量，不请求 root）
+                    CaptureProbe.logAndSave(ctx, "startup", null, false);
                     String report = com.kooo.evcam.CameraDiagnostics.buildReport(ctx);
                     com.kooo.evcam.CameraDiagnostics.saveReport(ctx, report);
                 } catch (Exception e) {
@@ -3465,7 +3231,7 @@ public class MainActivity extends AppCompatActivity {
             // 注意：参数顺序必须与 initCameras(frontId, frontView, backId, backView, leftId, leftView, rightId, rightView) 对应
             cameraManager.initCameras(
                     null, null,
-                    null, null,
+                    null, null,                    
                     cameraIds[0], textureLeft,   // left位置使用 textureLeft
                     cameraIds[1], textureRight   // right位置使用 textureRight
             );
@@ -3481,7 +3247,7 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, "没有可用的摄像头", Toast.LENGTH_SHORT).show();
         }
     }
-
+    
     /**
      * 银河L6/L7车型：使用固定的摄像头映射（竖屏四宫格）
      * 前=2, 后=3, 左=0, 右=1
@@ -3515,7 +3281,7 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, "没有可用的摄像头", Toast.LENGTH_SHORT).show();
         }
     }
-
+    
     /**
      * 26款星舰7车型：使用固定的摄像头映射
      * 前=3, 后=2, 左=4, 右=1
@@ -3557,7 +3323,7 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, "没有可用的摄像头", Toast.LENGTH_SHORT).show();
         }
     }
-
+    
     /**
      * 手机模式：使用前后2个摄像头
      * 与银河E5不同，手机布局只有 textureFront 和 textureBack
@@ -3586,7 +3352,7 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, "没有可用的摄像头", Toast.LENGTH_SHORT).show();
         }
     }
-
+    
     /**
      * 自定义车型：使用用户配置的摄像头映射
      */
@@ -3596,10 +3362,10 @@ public class MainActivity extends AppCompatActivity {
         String backId = appConfig.getCameraId("back");
         String leftId = appConfig.getCameraId("left");
         String rightId = appConfig.getCameraId("right");
-
+        
         AppLog.d(TAG, "自定义车型配置 - 摄像头数量: " + configuredCameraCount);
         AppLog.d(TAG, "  前: " + frontId + ", 后: " + backId + ", 左: " + leftId + ", 右: " + rightId);
-
+        
         switch (configuredCameraCount) {
             case 1:
                 // 1摄像头模式
@@ -3652,7 +3418,7 @@ public class MainActivity extends AppCompatActivity {
         // 自定义布局：默认不应用任何旋转，保持原始状态
         // 所有旋转、镜像等调节都在自由调节界面进行
         AppLog.d(TAG, "自定义车型：保持摄像头原始状态，不应用自动旋转");
-
+        
         // 明确设置所有摄像头旋转为0
         if (cameraManager != null) {
             SingleCamera frontCamera = cameraManager.getCamera("front");
@@ -3718,8 +3484,8 @@ public class MainActivity extends AppCompatActivity {
             PreviewCorrection.postApply(matrix, appConfig, cameraKey, viewWidth, viewHeight);
 
             textureView.setTransform(matrix);
-            AppLog.d(TAG, cameraKey + " 应用手机缩放变换: view=" + viewWidth + "x" + viewHeight +
-                    ", preview=" + previewWidth + "x" + previewHeight +
+            AppLog.d(TAG, cameraKey + " 应用手机缩放变换: view=" + viewWidth + "x" + viewHeight + 
+                    ", preview=" + previewWidth + "x" + previewHeight + 
                     ", scale=" + scale);
         });
     }
@@ -3769,7 +3535,7 @@ public class MainActivity extends AppCompatActivity {
 
             android.graphics.Matrix matrix = new android.graphics.Matrix();
             android.graphics.RectF viewRect = new android.graphics.RectF(0, 0, viewWidth, viewHeight);
-
+            
             // 缓冲区矩形，使用 float 精度
             android.graphics.RectF bufferRect = new android.graphics.RectF(0, 0, previewSize.getWidth(), previewSize.getHeight());
 
@@ -3779,19 +3545,19 @@ public class MainActivity extends AppCompatActivity {
             if (rotation == 90 || rotation == 270) {
                 // 1. 将 bufferRect 中心移动到 viewRect 中心
                 bufferRect.offset(centerX - bufferRect.centerX(), centerY - bufferRect.centerY());
-
+                
                 // 2. 将 buffer 映射到 view，这一步会处理拉伸校正
                 matrix.setRectToRect(viewRect, bufferRect, android.graphics.Matrix.ScaleToFit.FILL);
-
+                
                 // 3. 计算缩放比例以填满屏幕 (Center Crop)
                 // 因为旋转了 90 度，所以 viewHeight 对应 previewWidth，viewWidth 对应 previewHeight
                 float scale = Math.max(
                         (float) viewHeight / previewSize.getWidth(),
                         (float) viewWidth / previewSize.getHeight());
-
+                
                 // 4. 应用缩放
                 matrix.postScale(scale, scale, centerX, centerY);
-
+                
                 // 5. 应用旋转
                 matrix.postRotate(rotation, centerX, centerY);
             } else if (android.view.Surface.ROTATION_180 == rotation) {
@@ -4030,9 +3796,9 @@ public class MainActivity extends AppCompatActivity {
         if (!shouldResumeRecordingAfterRecreate) {
             return;
         }
-
+        
         AppLog.d(TAG, "检测到需要恢复录制（主题切换后），将在2秒后自动恢复...");
-
+        
         // 延迟2秒后恢复录制，确保所有摄像头都已准备就绪
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
             // 再次检查是否已经在录制（可能用户手动开始了）
@@ -4041,7 +3807,7 @@ public class MainActivity extends AppCompatActivity {
                 shouldResumeRecordingAfterRecreate = false;
                 return;
             }
-
+            
             // 检查摄像头是否就绪
             if (cameraManager == null || !cameraManager.hasConnectedCameras()) {
                 AppLog.w(TAG, "摄像头未就绪，无法恢复录制");
@@ -4051,7 +3817,7 @@ public class MainActivity extends AppCompatActivity {
                 savedSegmentCount = 1;
                 return;
             }
-
+            
             AppLog.d(TAG, "主题切换后自动恢复录制...");
             startRecording();
             Toast.makeText(this, "已自动恢复录制", Toast.LENGTH_SHORT).show();
@@ -4059,7 +3825,7 @@ public class MainActivity extends AppCompatActivity {
             // 以便计时器使用保存的时间
         }, 2000);  // 延迟2秒
     }
-
+    
     /**
      * 检查并触发自动录制
      * 在摄像头初始化完成后调用，如果用户启用了"启动自动录制"则自动开始录制
@@ -4075,48 +3841,48 @@ public class MainActivity extends AppCompatActivity {
             AppLog.d(TAG, "正在恢复录制，跳过自动录制检查");
             return;
         }
-
+        
         // 避免重复触发
         if (autoStartRecordingTriggered) {
             AppLog.d(TAG, "自动录制已触发过，跳过");
             return;
         }
-
+        
         // 检查是否启用了自动录制
         if (!appConfig.isAutoStartRecording()) {
             AppLog.d(TAG, "未启用启动自动录制");
             return;
         }
-
+        
         // 标记已触发
         autoStartRecordingTriggered = true;
         isAutoRecordingPending = true;  // 标记自动录制正在等待中（防止 onPause 关闭摄像头）
         AppLog.d(TAG, "检测到启用了启动自动录制，将在2秒后自动开始录制...");
-
+        
         // 延迟2秒后开始录制，确保所有摄像头都已准备就绪
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
             // 自动录制等待结束
             isAutoRecordingPending = false;
-
+            
             // 再次检查是否已经在录制（可能用户手动开始了）
             if (isRecording) {
                 AppLog.d(TAG, "已在录制中，跳过自动录制");
                 return;
             }
-
+            
             // 检查摄像头是否就绪
             if (cameraManager == null || !cameraManager.hasConnectedCameras()) {
                 AppLog.w(TAG, "摄像头未就绪，无法自动开始录制");
                 Toast.makeText(this, "摄像头未就绪，自动录制失败", Toast.LENGTH_SHORT).show();
                 return;
             }
-
+            
             AppLog.d(TAG, "自动开始录制...");
             startRecording();
             Toast.makeText(this, "已自动开始录制", Toast.LENGTH_SHORT).show();
         }, 2000);  // 延迟2秒
     }
-
+    
     /**
      * 启动自动录制定时检查
      * 定期检查录制状态，如果启用了自动录制且不是手动停止的，则自动恢复录制
@@ -4127,17 +3893,17 @@ public class MainActivity extends AppCompatActivity {
             AppLog.d(TAG, "未启用自动录制，跳过定时检查");
             return;
         }
-
+        
         // 初始化 Handler
         if (autoRecordingCheckHandler == null) {
             autoRecordingCheckHandler = new android.os.Handler(android.os.Looper.getMainLooper());
         }
-
+        
         // 取消之前的检查任务
         if (autoRecordingCheckRunnable != null) {
             autoRecordingCheckHandler.removeCallbacks(autoRecordingCheckRunnable);
         }
-
+        
         // 创建定时检查任务
         autoRecordingCheckRunnable = new Runnable() {
             @Override
@@ -4149,12 +3915,12 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         };
-
+        
         // 延迟首次检查（给自动录制启动一些时间）
         autoRecordingCheckHandler.postDelayed(autoRecordingCheckRunnable, AUTO_RECORDING_CHECK_INTERVAL_MS);
         AppLog.d(TAG, "自动录制定时检查已启动（每 " + (AUTO_RECORDING_CHECK_INTERVAL_MS / 1000) + " 秒检查一次）");
     }
-
+    
     /**
      * 停止自动录制定时检查
      */
@@ -4165,7 +3931,7 @@ public class MainActivity extends AppCompatActivity {
         }
         autoRecordingCheckRunnable = null;
     }
-
+    
     /**
      * 检查并恢复自动录制
      * 条件：启用了自动录制 + 不是手动停止 + 当前没在录制 + 摄像头已连接
@@ -4175,48 +3941,48 @@ public class MainActivity extends AppCompatActivity {
         if (!appConfig.isAutoStartRecording()) {
             return;
         }
-
+        
         // 如果用户手动停止了录制，不自动恢复
         if (isManuallyStoppedRecording) {
             // 每5分钟打印一次日志（避免日志刷屏）
             return;
         }
-
+        
         // 如果已经在录制，不需要恢复
         if (isRecording) {
             return;
         }
-
+        
         // 如果正在准备录制，不需要恢复
         if (isAutoRecordingPending || isPreparingRecording) {
             return;
         }
-
+        
         // 检查摄像头是否就绪
         if (cameraManager == null || !cameraManager.hasConnectedCameras()) {
             AppLog.w(TAG, "自动录制检查：摄像头未就绪，跳过恢复");
             return;
         }
-
+        
         // 满足所有条件，自动恢复录制
         AppLog.d(TAG, "自动录制检查：检测到未在录制，自动恢复录制...");
         startRecording();
         Toast.makeText(this, "已自动恢复录制", Toast.LENGTH_SHORT).show();
     }
-
+    
     /**
      * 初始化息屏状态广播接收器
      * 用于检测屏幕开关状态，实现息屏录制功能
      */
     private void initScreenStateReceiver() {
         screenStateHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-
+        
         screenStateReceiver = new android.content.BroadcastReceiver() {
             @Override
             public void onReceive(android.content.Context context, android.content.Intent intent) {
                 String action = intent.getAction();
                 if (action == null) return;
-
+                
                 if (android.content.Intent.ACTION_SCREEN_OFF.equals(action)) {
                     onScreenOff();
                 } else if (android.content.Intent.ACTION_SCREEN_ON.equals(action)) {
@@ -4224,22 +3990,22 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         };
-
+        
         // 注册广播接收器
         android.content.IntentFilter filter = new android.content.IntentFilter();
         filter.addAction(android.content.Intent.ACTION_SCREEN_OFF);
         filter.addAction(android.content.Intent.ACTION_SCREEN_ON);
         registerReceiver(screenStateReceiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED);
-
+        
         AppLog.d(TAG, "息屏状态广播接收器已注册");
-
+        
         // 初始化后台切换广播接收器
         initBackgroundCommandReceiver();
-
+        
         // 初始化录制切换广播接收器（来自悬浮窗）
         initToggleRecordingReceiver();
     }
-
+    
     /**
      * 初始化录制切换广播接收器
      * 用于接收录制悬浮按钮的录制切换指令
@@ -4258,14 +4024,14 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         };
-
+        
         android.content.IntentFilter filter = new android.content.IntentFilter();
         filter.addAction("com.kooo.evcam.action.TOGGLE_RECORDING");
         registerReceiver(toggleRecordingReceiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED);
-
+        
         AppLog.d(TAG, "录制切换广播接收器已注册");
     }
-
+    
     /**
      * 初始化后台切换广播接收器
      * 用于接收远程"后台"指令，避免使用 startActivity 导致闪屏
@@ -4283,35 +4049,35 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         };
-
+        
         android.content.IntentFilter filter = new android.content.IntentFilter();
         filter.addAction(WakeUpHelper.ACTION_MOVE_TO_BACKGROUND);
         registerReceiver(backgroundCommandReceiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED);
-
+        
         AppLog.d(TAG, "后台切换广播接收器已注册");
     }
-
+    
     /**
      * 息屏时的处理逻辑
      */
     private void onScreenOff() {
         isScreenOff = true;
         AppLog.d(TAG, "检测到息屏");
-
+        
         // 通知心跳管理器屏幕状态（由 HeartbeatManager 处理息屏推图逻辑）
         if (heartbeatManager != null) {
             heartbeatManager.onScreenOff();
         }
-
+        
         // 取消可能存在的亮屏恢复录制任务
         if (screenOnStartRunnable != null) {
             screenStateHandler.removeCallbacks(screenOnStartRunnable);
             screenOnStartRunnable = null;
         }
-
+        
         // 判断是否为"自动录制+息屏录制"组合（需要保持相机活跃）
         boolean keepCameraActive = appConfig.isAutoStartRecording() && appConfig.isScreenOffRecordingEnabled();
-
+        
         // 如果正在录制
         if (isRecording) {
             // 如果开启了自动录制+息屏录制，继续录制
@@ -4319,51 +4085,51 @@ public class MainActivity extends AppCompatActivity {
                 AppLog.d(TAG, "息屏录制已启用，继续录制");
                 return;
             }
-
+            
             // 如果未开启自动录制功能，不干预手动录制，也不退后台
             if (!appConfig.isAutoStartRecording()) {
                 AppLog.d(TAG, "手动录制中，不受息屏影响，保持前台");
                 return;
             }
-
+            
             // 开启了自动录制但未开启息屏录制，10秒后停止录制，15秒后退后台
             AppLog.d(TAG, "息屏录制未启用，将在10秒后停止录制，15秒后退后台...");
             wasRecordingBeforeScreenOff = true;
-
+            
             screenOffStopRunnable = () -> {
                 // 再次检查是否仍然息屏
                 if (!isScreenOff) {
                     AppLog.d(TAG, "屏幕已亮起，取消停止录制");
                     return;
                 }
-
+                
                 // 检查是否仍在录制
                 if (!isRecording) {
                     AppLog.d(TAG, "已不在录制状态，无需停止");
                     return;
                 }
-
+                
                 // 检查是否启用了自动录制（防止在等待期间用户关闭了设置）
                 if (!appConfig.isAutoStartRecording()) {
                     AppLog.d(TAG, "自动录制功能已关闭，忽略");
                     return;
                 }
-
+                
                 // 检查息屏录制设置是否被更改（防止在等待期间用户开启了息屏录制）
                 if (appConfig.isScreenOffRecordingEnabled()) {
                     AppLog.d(TAG, "息屏录制已被启用，继续录制");
                     return;
                 }
-
+                
                 AppLog.d(TAG, "息屏已持续10秒，自动停止录制");
                 stopRecording();
                 runOnUiThread(() -> {
                     Toast.makeText(MainActivity.this, "息屏10秒，已自动停止录制", Toast.LENGTH_SHORT).show();
                 });
             };
-
+            
             screenStateHandler.postDelayed(screenOffStopRunnable, SCREEN_OFF_DELAY_MS);
-
+            
             // 同时安排15秒后退后台（与停止录制任务并行）
             scheduleBackgroundTask();
         } else {
@@ -4373,13 +4139,13 @@ public class MainActivity extends AppCompatActivity {
                 AppLog.d(TAG, "息屏录制模式，保持相机活跃");
                 return;
             }
-
+            
             // 其他情况：15秒后退后台，释放相机资源
             AppLog.d(TAG, "未在录制，将在15秒后退到后台释放相机资源...");
             scheduleBackgroundTask();
         }
     }
-
+    
     /**
      * 安排息屏后退到后台的任务
      */
@@ -4388,57 +4154,57 @@ public class MainActivity extends AppCompatActivity {
         if (screenOffBackgroundRunnable != null) {
             screenStateHandler.removeCallbacks(screenOffBackgroundRunnable);
         }
-
+        
         screenOffBackgroundRunnable = () -> {
             // 再次检查是否仍然息屏
             if (!isScreenOff) {
                 AppLog.d(TAG, "屏幕已亮起，取消退后台");
                 return;
             }
-
+            
             // 如果正在录制，不退后台
             if (isRecording) {
                 AppLog.d(TAG, "正在录制中，不退后台");
                 return;
             }
-
+            
             // 如果开启了自动录制+息屏录制，不退后台
             if (appConfig.isAutoStartRecording() && appConfig.isScreenOffRecordingEnabled()) {
                 AppLog.d(TAG, "息屏录制模式已启用，不退后台");
                 return;
             }
-
+            
             AppLog.d(TAG, "息屏已持续15秒，退到后台释放相机资源");
-
+            
             // 关闭摄像头释放资源
             if (cameraManager != null) {
                 cameraManager.closeAllCameras();
                 AppLog.d(TAG, "已关闭所有摄像头");
             }
-
+            
             // 退到后台
             moveTaskToBack(true);
-
+            
             runOnUiThread(() -> {
                 Toast.makeText(MainActivity.this, "息屏15秒，已退到后台", Toast.LENGTH_SHORT).show();
             });
         };
-
+        
         screenStateHandler.postDelayed(screenOffBackgroundRunnable, SCREEN_OFF_BACKGROUND_DELAY_MS);
     }
-
+    
     /**
      * 亮屏时的处理逻辑
      */
     private void onScreenOn() {
         isScreenOff = false;
         AppLog.d(TAG, "检测到亮屏");
-
+        
         // 通知心跳管理器屏幕状态（由 HeartbeatManager 处理停止息屏推图）
         if (heartbeatManager != null) {
             heartbeatManager.onScreenOn();
         }
-
+        
         // 取消可能存在的息屏停止录制任务
         if (screenOffStopRunnable != null) {
             screenStateHandler.removeCallbacks(screenOffStopRunnable);
@@ -4449,42 +4215,42 @@ public class MainActivity extends AppCompatActivity {
                 wasRecordingBeforeScreenOff = false;
             }
         }
-
+        
         // 取消可能存在的退后台任务
         if (screenOffBackgroundRunnable != null) {
             screenStateHandler.removeCallbacks(screenOffBackgroundRunnable);
             screenOffBackgroundRunnable = null;
             AppLog.d(TAG, "亮屏，取消退后台任务");
         }
-
+        
         // 检查是否启用了自动录制功能
         if (!appConfig.isAutoStartRecording()) {
             AppLog.d(TAG, "未启用自动录制功能，忽略亮屏事件");
             return;
         }
-
+        
         // 检查息屏录制设置
         if (appConfig.isScreenOffRecordingEnabled()) {
             // 息屏录制已启用，无需恢复（一直在录制）
             AppLog.d(TAG, "息屏录制已启用，无需恢复录制");
             return;
         }
-
+        
         // 检查是否需要恢复录制（之前因息屏而停止了录制）
         if (!wasRecordingBeforeScreenOff) {
             AppLog.d(TAG, "息屏前未在录制或录制未被中断，无需恢复");
             return;
         }
-
+        
         // 如果已经在录制，无需恢复（这种情况理论上不会发生，因为上面已经处理）
         if (isRecording) {
             AppLog.d(TAG, "已在录制中，无需恢复");
             wasRecordingBeforeScreenOff = false;
             return;
         }
-
+        
         AppLog.d(TAG, "亮屏后将在10秒后恢复录制...");
-
+        
         // 如果摄像头已关闭，先重新打开
         if (cameraManager != null && !cameraManager.hasConnectedCameras()) {
             AppLog.d(TAG, "摄像头已关闭，先重新打开摄像头");
@@ -4494,35 +4260,35 @@ public class MainActivity extends AppCompatActivity {
                 AppLog.e(TAG, "重新打开摄像头失败: " + e.getMessage(), e);
             }
         }
-
+        
         screenOnStartRunnable = () -> {
             // 再次检查是否仍然亮屏
             if (isScreenOff) {
                 AppLog.d(TAG, "屏幕又息屏了，取消恢复录制");
                 return;
             }
-
+            
             // 重置标记
             wasRecordingBeforeScreenOff = false;
-
+            
             // 检查是否启用了自动录制（防止在等待期间用户关闭了设置）
             if (!appConfig.isAutoStartRecording()) {
                 AppLog.d(TAG, "自动录制功能已关闭，不恢复录制");
                 return;
             }
-
+            
             // 检查息屏录制设置
             if (appConfig.isScreenOffRecordingEnabled()) {
                 AppLog.d(TAG, "息屏录制已被启用，无需处理");
                 return;
             }
-
+            
             // 检查是否已在录制
             if (isRecording) {
                 AppLog.d(TAG, "已在录制中，无需恢复");
                 return;
             }
-
+            
             // 检查摄像头是否就绪
             if (cameraManager == null || !cameraManager.hasConnectedCameras()) {
                 AppLog.w(TAG, "摄像头未就绪，尝试重新打开...");
@@ -4544,14 +4310,14 @@ public class MainActivity extends AppCompatActivity {
                 }
                 return;
             }
-
+            
             AppLog.d(TAG, "亮屏已持续10秒，自动恢复录制");
             startRecording();
             runOnUiThread(() -> {
                 Toast.makeText(MainActivity.this, "亮屏10秒，已自动恢复录制", Toast.LENGTH_SHORT).show();
             });
         };
-
+        
         screenStateHandler.postDelayed(screenOnStartRunnable, SCREEN_ON_DELAY_MS);
     }
     /**
@@ -4589,7 +4355,7 @@ public class MainActivity extends AppCompatActivity {
             // 这样自动录制检查不会自动恢复录制
             isManuallyStoppedRecording = true;
             AppLog.d(TAG, "用户手动停止录制，自动录制检查将不再自动恢复");
-
+            
             // 用户手动停止录制，重置息屏录制标记
             // 这样亮屏后不会错误地恢复录制
             wasRecordingBeforeScreenOff = false;
@@ -4624,19 +4390,19 @@ public class MainActivity extends AppCompatActivity {
             // 从配置读取启用的录制摄像头
             AppConfig appConfig = new AppConfig(this);
             java.util.Set<String> enabledCameras = appConfig.getEnabledRecordingCameras();
-
+            
             if (enabledCameras.isEmpty()) {
                 Toast.makeText(this, "请至少选择一个录制摄像头", Toast.LENGTH_SHORT).show();
                 return;
             }
-
+            
             // 检测U盘回退情况（用户选择了U盘但不可用）
             boolean isFallback = StorageHelper.isSdCardFallback(this);
-
+            
             // 生成统一时间戳
             String timestamp = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.getDefault())
                     .format(new java.util.Date());
-
+            
             // 使用指定的摄像头进行录制
             boolean success = cameraManager.startRecording(timestamp, enabledCameras);
             if (success) {
@@ -4650,12 +4416,9 @@ public class MainActivity extends AppCompatActivity {
                 // 显示准备中指示器（橙色旋转圈）
                 // 首次数据写入后会自动切换到绿色闪烁动画
                 showPreparingIndicator();
-
+                
                 // 注意：录制计时器延迟到首次写入回调中启动
                 // 这样计时从"有效录制"开始，而不是从"尝试录制"开始
-
-                // 发送录制状态广播（通知悬浮窗）
-                FloatingWindowService.sendRecordingStateChanged(this, true);
 
                 // 显示提示：优先显示回退提示（每次冷启动只显示一次）
                 if (isFallback && !AppConfig.isSdFallbackShownThisSession()) {
@@ -4696,12 +4459,9 @@ public class MainActivity extends AppCompatActivity {
 
             // 停止闪烁动画，恢复红色
             stopBlinkAnimation();
-
+            
             // 停止录制计时器
             stopRecordingTimer();
-
-            // 发送录制状态广播（通知悬浮窗）
-            FloatingWindowService.sendRecordingStateChanged(this, false);
 
             Toast.makeText(this, "录制已停止", Toast.LENGTH_SHORT).show();
             AppLog.d(TAG, "Recording stopped, foreground service stopped");
@@ -4718,7 +4478,7 @@ public class MainActivity extends AppCompatActivity {
      */
     private void exitApp() {
         AppLog.d(TAG, "用户请求退出应用，停止所有服务...");
-
+        
         // 停止录制（如果正在录制）
         if (isRecording) {
             stopRecording();
@@ -4735,9 +4495,6 @@ public class MainActivity extends AppCompatActivity {
         telegramBotManager = null;
         telegramApiClient = null;
 
-        // 释放悬浮窗服务
-        FloatingWindowService.stop(this);
-
         // 释放持续唤醒锁
         WakeUpHelper.releasePersistentWakeLock();
 
@@ -4746,7 +4503,7 @@ public class MainActivity extends AppCompatActivity {
             cameraManager.release();
         }
         com.kooo.evcam.camera.CameraManagerHolder.getInstance().release();
-
+        
         // 保存日志（System.exit 会跳过 onDestroy，所以这里手动保存）
         AppLog.saveToPersistentLog(this);
 
@@ -4757,27 +4514,8 @@ public class MainActivity extends AppCompatActivity {
         System.exit(0);
     }
 
-    /**
-     * 左侧竖排按钮统一显示文字：状态用背景/文字颜色表示，不再用图标字符替换文字，
-     * 避免图标盖住或挤掉按钮上的汉字。
-     */
-    private void syncLeftButtonLabels() {
-        if (btnStartRecord != null) btnStartRecord.setText("录制");
-        if (btnTakePhoto != null) btnTakePhoto.setText("拍照");
-    }
-
-    /** 录制按钮只用背景色表达状态，文字始终保持白色「录制」。 */
-    private void applyLeftButtonColor(int color) {
-        if (btnStartRecord == null) return;
-        btnStartRecord.setText("录制");
-        btnStartRecord.setTextColor(0xFFFFFFFF);
-        btnStartRecord.setBackgroundTintList(
-                android.content.res.ColorStateList.valueOf(color));
-    }
-
     private void startBlinkAnimation() {
         if (btnStartRecord == null) return;
-        syncLeftButtonLabels();
         if (blinkHandler == null) {
             blinkHandler = new android.os.Handler(android.os.Looper.getMainLooper());
         }
@@ -4791,18 +4529,20 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void run() {
                 if (isBlinking) {
-                    // 文字保持白色可读，用按钮背景色闪烁表示录制中
-                    int currentColor = btnStartRecord.getBackgroundTintList() != null
-                            ? btnStartRecord.getBackgroundTintList().getDefaultColor()
-                            : 0xFF00FF00;
-                    applyLeftButtonColor(currentColor == 0xFF00FF00 ? 0xFF006400 : 0xFF00FF00);
-                    blinkHandler.postDelayed(this, 1000);
+                    // 切换颜色：绿色和深绿色交替
+                    int currentColor = btnStartRecord.getTextColors().getDefaultColor();
+                    if (currentColor == 0xFF00FF00) {  // 亮绿色
+                        btnStartRecord.setTextColor(0xFF006400);  // 深绿色
+                    } else {
+                        btnStartRecord.setTextColor(0xFF00FF00);  // 亮绿色
+                    }
+                    blinkHandler.postDelayed(this, 1000);  // 每500ms闪烁一次
                 }
             }
         };
 
         // 初始设置为绿色
-        applyLeftButtonColor(0xFF00FF00);
+        btnStartRecord.setTextColor(0xFF00FF00);
         blinkHandler.post(blinkRunnable);
     }
 
@@ -4815,8 +4555,7 @@ public class MainActivity extends AppCompatActivity {
         if (btnStartRecord != null) {
             runOnUiThread(() -> {
                 if (btnStartRecord != null) {
-                    btnStartRecord.setText("录制");
-                    applyLeftButtonColor(0xFF1B1B1B);
+                    btnStartRecord.setTextColor(0xFFFF0000);
                 }
             });
         }
@@ -4829,7 +4568,7 @@ public class MainActivity extends AppCompatActivity {
     private void showPreparingIndicator() {
         if (btnStartRecord != null) {
             // 设置按钮为暗绿色（不闪烁），表示准备中
-            applyLeftButtonColor(0xFF006400);  // 暗绿色
+            btnStartRecord.setTextColor(0xFF006400);  // 暗绿色
             AppLog.d(TAG, "进入准备中状态：暗绿色（不闪烁）");
         }
     }
@@ -4966,7 +4705,7 @@ public class MainActivity extends AppCompatActivity {
             AppLog.d(TAG, "远程查看服务已在运行（本地实例）");
             return;
         }
-
+        
         // 检查 RemoteServiceManager 中是否已有实例（防止竞态条件）
         if (RemoteServiceManager.getInstance().isDingTalkStartingOrRunning()) {
             AppLog.d(TAG, "远程查看服务已在运行（RemoteServiceManager），获取已有实例");
@@ -5070,7 +4809,7 @@ public class MainActivity extends AppCompatActivity {
         // 创建并启动 Stream 管理器（启用自动重连）
         dingTalkStreamManager = new DingTalkStreamManager(this, dingTalkConfig, dingTalkApiClient, connectionCallback);
         dingTalkStreamManager.start(commandCallback, true); // 启用自动重连
-
+        
         // 注册到 RemoteServiceManager（确保 Activity 被回收后服务仍可运行）
         RemoteServiceManager.getInstance().setDingTalkService(dingTalkStreamManager, dingTalkApiClient);
     }
@@ -5084,10 +4823,10 @@ public class MainActivity extends AppCompatActivity {
             dingTalkStreamManager.stop();
             dingTalkStreamManager = null;
             dingTalkApiClient = null;
-
+            
             // 从 RemoteServiceManager 清除
             RemoteServiceManager.getInstance().clearDingTalkService();
-
+            
             Toast.makeText(this, "远程查看服务已停止", Toast.LENGTH_SHORT).show();
             // 通知 RemoteViewFragment 更新 UI
             updateRemoteViewFragmentUI();
@@ -5118,7 +4857,7 @@ public class MainActivity extends AppCompatActivity {
             AppLog.d(TAG, "Telegram 服务已在运行（本地实例）");
             return;
         }
-
+        
         // 检查 RemoteServiceManager 中是否已有实例（防止竞态条件）
         if (RemoteServiceManager.getInstance().isTelegramStartingOrRunning()) {
             AppLog.d(TAG, "Telegram 服务已在运行（RemoteServiceManager），获取已有实例");
@@ -5221,7 +4960,7 @@ public class MainActivity extends AppCompatActivity {
         // 创建并启动 Bot 管理器
         telegramBotManager = new TelegramBotManager(this, telegramConfig, telegramApiClient, connectionCallback);
         telegramBotManager.start(commandCallback);
-
+        
         // 注册到 RemoteServiceManager（确保 Activity 被回收后服务仍可运行）
         RemoteServiceManager.getInstance().setTelegramService(telegramBotManager, telegramApiClient);
     }
@@ -5235,10 +4974,10 @@ public class MainActivity extends AppCompatActivity {
             telegramBotManager.stop();
             telegramBotManager = null;
             telegramApiClient = null;
-
+            
             // 从 RemoteServiceManager 清除
             RemoteServiceManager.getInstance().clearTelegramService();
-
+            
             Toast.makeText(this, "Telegram 服务已停止", Toast.LENGTH_SHORT).show();
             updateTelegramFragmentUI();
         }
@@ -5279,7 +5018,7 @@ public class MainActivity extends AppCompatActivity {
             AppLog.d(TAG, "飞书服务已在运行（本地实例）");
             return;
         }
-
+        
         // 检查 RemoteServiceManager 中是否已有实例
         if (RemoteServiceManager.getInstance().isFeishuStartingOrRunning()) {
             AppLog.d(TAG, "飞书服务已在运行（RemoteServiceManager），获取已有实例");
@@ -5300,7 +5039,7 @@ public class MainActivity extends AppCompatActivity {
         }
 
         // 创建连接回调
-        com.kooo.evcam.feishu.FeishuBotManager.ConnectionCallback connectionCallback =
+        com.kooo.evcam.feishu.FeishuBotManager.ConnectionCallback connectionCallback = 
             new com.kooo.evcam.feishu.FeishuBotManager.ConnectionCallback() {
             @Override
             public void onConnected() {
@@ -5330,7 +5069,7 @@ public class MainActivity extends AppCompatActivity {
         };
 
         // 创建指令回调（使用远程命令分发器）
-        com.kooo.evcam.feishu.FeishuBotManager.CommandCallback commandCallback =
+        com.kooo.evcam.feishu.FeishuBotManager.CommandCallback commandCallback = 
             new com.kooo.evcam.feishu.FeishuBotManager.CommandCallback() {
             @Override
             public void onRecordCommand(String chatId, String messageId, int durationSeconds) {
@@ -5384,7 +5123,7 @@ public class MainActivity extends AppCompatActivity {
         // 创建并启动 Bot 管理器
         feishuBotManager = new com.kooo.evcam.feishu.FeishuBotManager(this, feishuConfig, feishuApiClient, connectionCallback);
         feishuBotManager.start(commandCallback);
-
+        
         // 注册到 RemoteServiceManager
         RemoteServiceManager.getInstance().setFeishuService(feishuBotManager, feishuApiClient);
     }
@@ -5398,10 +5137,10 @@ public class MainActivity extends AppCompatActivity {
             feishuBotManager.stop();
             feishuBotManager = null;
             feishuApiClient = null;
-
+            
             // 从 RemoteServiceManager 清除
             RemoteServiceManager.getInstance().clearFeishuService();
-
+            
             Toast.makeText(this, "飞书服务已停止", Toast.LENGTH_SHORT).show();
             updateFeishuFragmentUI();
         }
@@ -5432,7 +5171,7 @@ public class MainActivity extends AppCompatActivity {
         StringBuilder sb = new StringBuilder();
         sb.append("📊 EVCam 状态\n");
         sb.append("━━━━━━━━━━━━━━\n");
-
+        
         try {
             // 录制状态
             if (isRecording) {
@@ -5441,7 +5180,7 @@ public class MainActivity extends AppCompatActivity {
                     sb.append("（远程）");
                 }
                 sb.append("\n");
-
+                
                 // 录制时长
                 if (recordingStartTime > 0) {
                     long elapsedMs = System.currentTimeMillis() - recordingStartTime;
@@ -5454,7 +5193,7 @@ public class MainActivity extends AppCompatActivity {
             } else {
                 sb.append("🎬 录制: 未录制\n");
             }
-
+            
             // 摄像头状态
             if (cameraManager != null) {
                 int connectedCount = cameraManager.getConnectedCameraCount();
@@ -5463,12 +5202,12 @@ public class MainActivity extends AppCompatActivity {
             } else {
                 sb.append("📷 摄像头: 未初始化\n");
             }
-
+            
             // 存储信息（简短版）
             try {
                 boolean useExternal = appConfig.isUsingExternalSdCard();
-                java.io.File storageDir = useExternal ?
-                        StorageHelper.getExternalSdCardRoot(this) :
+                java.io.File storageDir = useExternal ? 
+                        StorageHelper.getExternalSdCardRoot(this) : 
                         android.os.Environment.getExternalStorageDirectory();
                 if (storageDir != null && storageDir.exists()) {
                     long available = StorageHelper.getAvailableSpace(storageDir);
@@ -5479,25 +5218,25 @@ public class MainActivity extends AppCompatActivity {
             } catch (Exception e) {
                 // 忽略存储获取错误
             }
-
+            
             // 应用状态（基于 Activity 生命周期）
             // isInBackground 在 onPause() 时设为 true，onResume() 时设为 false
             // moveTaskToBack() 会触发 onPause()，所以这个判断是准确的
             sb.append("📱 应用: ").append(isInBackground ? "后台" : "前台").append("\n");
-
+            
             // 分隔线
             sb.append("━━━━━━━━━━━━━━\n");
-
+            
             // 设置摘要
             sb.append("⚙️ 设置:\n");
-
+            
             // 自动录制
             sb.append("• 自动录制: ").append(appConfig.isAutoStartRecording() ? "开" : "关");
             if (appConfig.isAutoStartRecording() && appConfig.isScreenOffRecordingEnabled()) {
                 sb.append("+息屏");
             }
             sb.append("\n");
-
+            
             // 心跳推图
             if (heartbeatManager != null) {
                 com.kooo.evcam.heartbeat.HeartbeatConfig hbConfig = heartbeatManager.getConfig();
@@ -5515,19 +5254,19 @@ public class MainActivity extends AppCompatActivity {
                     sb.append("• 心跳推图: 关\n");
                 }
             }
-
+            
             // 分段时长
             int segmentMin = appConfig.getSegmentDurationMinutes();
             sb.append("• 分段时长: ").append(segmentMin).append("分钟\n");
-
+            
             // 车型
             sb.append("• 车型: 豪越 L（EVS 四路）");
-
+            
         } catch (Exception e) {
             AppLog.e(TAG, "构建状态信息失败", e);
             sb.append("获取状态信息失败: ").append(e.getMessage());
         }
-
+        
         return sb.toString();
     }
 
@@ -5537,16 +5276,16 @@ public class MainActivity extends AppCompatActivity {
      */
     private String handleStartRecordingCommand() {
         AppLog.d(TAG, "处理启动录制指令");
-
+        
         // 如果已经在录制，返回提示
         if (isRecording) {
             return "⚠️ 已在录制中，无需重复启动";
         }
-
+        
         // 使用 WakeUpHelper 唤醒应用并启动录制
         // 这确保即使在后台也能正确打开摄像头并录制
         WakeUpHelper.launchForStartRecording(this);
-
+        
         return "▶️ 正在启动录制...\n\n发送「状态」查看录制状态\n发送「结束录制」停止录制";
     }
 
@@ -5556,12 +5295,12 @@ public class MainActivity extends AppCompatActivity {
      */
     private String handleStopRecordingCommand() {
         AppLog.d(TAG, "处理结束录制指令");
-
+        
         // 如果没有在录制，返回提示
         if (!isRecording) {
             return "⚠️ 当前未在录制";
         }
-
+        
         // 记录录制时长用于返回信息
         String durationInfo = "";
         if (recordingStartTime > 0) {
@@ -5571,11 +5310,11 @@ public class MainActivity extends AppCompatActivity {
             long seconds = totalSeconds % 60;
             durationInfo = String.format("，共录制 %02d:%02d", minutes, seconds);
         }
-
+        
         // 使用 WakeUpHelper 确保应用在前台后停止录制
         // 然后会自动退到后台
         WakeUpHelper.launchForStopRecording(this);
-
+        
         return "⏹️ 录制已停止" + durationInfo + "\n应用将退到后台";
     }
 
@@ -5585,10 +5324,10 @@ public class MainActivity extends AppCompatActivity {
      */
     private String handleForegroundCommand() {
         AppLog.d(TAG, "处理前台指令");
-
+        
         // 使用 WakeUpHelper 将应用唤醒到前台
         WakeUpHelper.launchForForeground(this);
-
+        
         return "📱 应用已切换到前台";
     }
 
@@ -5598,13 +5337,13 @@ public class MainActivity extends AppCompatActivity {
      */
     private String handleBackgroundCommand() {
         AppLog.d(TAG, "处理后台指令");
-
+        
         // 在主线程中执行退到后台
         runOnUiThread(() -> {
             moveTaskToBack(true);
             AppLog.d(TAG, "应用已切换到后台");
         });
-
+        
         return "📴 应用已切换到后台";
     }
 
@@ -5613,17 +5352,17 @@ public class MainActivity extends AppCompatActivity {
      */
     private String handleExitCommand(boolean confirmed) {
         AppLog.d(TAG, "处理退出指令，confirmed=" + confirmed);
-
+        
         if (!confirmed) {
             return "⚠️ 确认要退出 EVCam 吗？\n发送「确认退出」执行退出操作。";
         }
-
+        
         // 在主线程中执行退出
         runOnUiThread(() -> {
             AppLog.d(TAG, "执行退出操作...");
             exitApp();
         });
-
+        
         return "👋 EVCam 正在退出...";
     }
 
@@ -5646,13 +5385,6 @@ public class MainActivity extends AppCompatActivity {
      */
     public boolean isCurrentlyRecording() {
         return isRecording;
-    }
-
-    /**
-     * 发送当前录制状态广播（供悬浮窗服务查询）
-     */
-    public void broadcastCurrentRecordingState() {
-        FloatingWindowService.sendRecordingStateChanged(this, isRecording);
     }
 
     /**
@@ -5681,7 +5413,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
-
+        
         // 保存录制状态（用于主题切换后恢复）
         // 注意：只保存非远程录制的状态，远程录制（钉钉指令）不自动恢复
         if (isRecording && !isRemoteRecording) {
@@ -5703,17 +5435,12 @@ public class MainActivity extends AppCompatActivity {
         isInBackground = true;
         BlindSpotService.notifySelfBackground();
         AppLog.d(TAG, "onPause called, isRecording=" + isRecording);
-
+        
         // 暂停心跳推图（进入后台时）
         if (heartbeatManager != null) {
             heartbeatManager.pause();
         }
-
-        // 通知悬浮窗服务：应用进入后台，显示悬浮窗
-        if (appConfig.isFloatingWindowEnabled()) {
-            FloatingWindowService.sendAppForegroundState(this, false);
-        }
-
+        
         // 根据是否正在录制，决定如何处理摄像头
         if (cameraManager != null) {
             if (isRecording || isRemoteRecording) {
@@ -5738,7 +5465,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onStop() {
         super.onStop();
         AppLog.d(TAG, "onStop called, isRecording=" + isRecording);
-
+        
         // 如果正在录制但 Activity 即将被销毁，提前停止录制
         // 这给予了比 onDestroy 更充裕的时间来完成清理
         if (isRecording && cameraManager != null && isFinishing()) {
@@ -5757,53 +5484,68 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void showTrialExpiredPage() {
+        if (trialExpiredShown) return;
+        trialExpiredShown = true;
+        trialCheckHandler.removeCallbacks(trialCheckRunnable);
+        EvsRecordingService.stop(this);
+        try {
+            Intent intent = new Intent(this, LicenseActivity.class);
+            intent.putExtra(LicenseActivity.EXTRA_TRIAL_EXPIRED, true);
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(intent);
+        } catch (Throwable t) {
+            AppLog.e(TAG, "showTrialExpiredPage failed", t);
+        }
+        finish();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        if (!LicenseManager.isActivated(this) && TrialManager.isExpired(this)) {
+            showTrialExpiredPage();
+            return;
+        }
         setupEvsRawPreview();
         startSystemMonitor();
         boolean wasInBackground = isInBackground;
         isInBackground = false;
         BlindSpotService.notifySelfForeground();
-
+        
         // 标记 Activity 已经完全恢复过一次（用于区分新创建和已存在的 Activity）
         // 这个标记在 onCreate 后第一次 onResume 时设为 true
         boolean wasFirstResume = !hasBeenResumedOnce;
         hasBeenResumedOnce = true;
-
+        
         AppLog.d(TAG, "onResume called, wasInBackground=" + wasInBackground + ", isRecording=" + isRecording + ", firstResume=" + wasFirstResume);
-
-        // 通知悬浮窗服务：应用进入前台，隐藏悬浮窗
-        if (appConfig.isFloatingWindowEnabled()) {
-            FloatingWindowService.sendAppForegroundState(this, true);
-        }
-
+        
         // 返回前台时，检查摄像头连接状态
         if (cameraManager != null && wasInBackground) {
             // 初始化 Handler（如果需要）
             if (reopenCameraHandler == null) {
                 reopenCameraHandler = new android.os.Handler(android.os.Looper.getMainLooper());
             }
-
+            
             // 取消之前的延迟任务（防抖：避免 onResume 被多次调用时重复打开摄像头）
             if (reopenCameraRunnable != null) {
                 reopenCameraHandler.removeCallbacks(reopenCameraRunnable);
                 AppLog.d(TAG, "Cancelled previous camera reopen task (debounce)");
             }
-
+            
             // 创建新的延迟任务
             reopenCameraRunnable = () -> {
                 // 只在没有正在录制时重新打开（录制时摄像头应该保持连接）
                 if (!isRecording) {
                     AppLog.d(TAG, "Reopening cameras after returning from background");
                     cameraManager.openAllCameras();
-
+                    
                     // 检查是否有待处理的远程命令
                     if (pendingRemoteCommand) {
                         AppLog.d(TAG, "Has pending remote command, will execute after cameras ready");
                         // 等待摄像头准备好后执行命令（在 handleRemoteCommand 中处理）
                     }
-
+                    
                     // 如果启用了自动录制，从后台返回时自动恢复录制
                     if (appConfig.isAutoStartRecording()) {
                         AppLog.d(TAG, "启用了自动录制，从后台返回后将自动恢复录制");
@@ -5815,7 +5557,7 @@ public class MainActivity extends AppCompatActivity {
                             }
                         }, 1500);  // 等待摄像头准备好
                     }
-
+                    
                     // 重新启动超视模式窗口的摄像头预览
                     new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
                         AppLog.d(TAG, "重新启动超视模式摄像头预览");
@@ -5824,7 +5566,7 @@ public class MainActivity extends AppCompatActivity {
                 } else {
                     AppLog.d(TAG, "Recording in progress, cameras should still be connected");
                 }
-
+                
                 // 启动心跳推图（返回前台时，如果已启用）
                 if (heartbeatManager != null && heartbeatManager.getConfig().isEnabled()) {
                     // 延迟启动，等待摄像头准备好
@@ -5835,7 +5577,7 @@ public class MainActivity extends AppCompatActivity {
                     }, 1500);
                 }
             };
-
+            
             // 延迟100ms后执行（只有最后一次 onResume 会真正执行）
             reopenCameraHandler.postDelayed(reopenCameraRunnable, 100);
         }
@@ -5846,6 +5588,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        trialCheckHandler.removeCallbacks(trialCheckRunnable);
 
         // 无论是 recreate 还是 finishing，都清掉 Holder 中的旧引用。
         // isFinishing()=true 时（如从最近任务划掉），release() 会清空 cameras map，
@@ -5857,13 +5600,12 @@ public class MainActivity extends AppCompatActivity {
 
         // 停止调试信息更新
         stopDebugUpdates();
-        stopPreviewClock();
 
         // 清除静态实例引用
         if (instance == this) {
             instance = null;
         }
-
+        
         // 保存当前运行日志到持久化文件（用于下次启动时可上传"上次运行日志"）
         // 放在 onDestroy 开头，确保在清理其他资源前保存完整日志
         AppLog.saveToPersistentLog(this);
@@ -5872,25 +5614,25 @@ public class MainActivity extends AppCompatActivity {
         if (autoStopHandler != null && autoStopRunnable != null) {
             autoStopHandler.removeCallbacks(autoStopRunnable);
         }
-
+        
         // 停止自动录制定时检查
         stopAutoRecordingCheck();
-
+        
         // 重置远程录制状态
         isRemoteRecording = false;
         wasManualRecordingBeforeRemote = false;
-
+        
         // 清理远程命令分发器
         if (remoteCommandDispatcher != null) {
             remoteCommandDispatcher.cleanup();
         }
-
+        
         // 清理心跳推图管理器
         if (heartbeatManager != null) {
             heartbeatManager.destroy();
             heartbeatManager = null;
         }
-
+        
         // 清理息屏录制相关资源
         if (screenStateReceiver != null) {
             try {
@@ -5900,7 +5642,7 @@ public class MainActivity extends AppCompatActivity {
             }
             screenStateReceiver = null;
         }
-
+        
         // 清理后台切换广播接收器
         if (backgroundCommandReceiver != null) {
             try {
@@ -5910,7 +5652,7 @@ public class MainActivity extends AppCompatActivity {
             }
             backgroundCommandReceiver = null;
         }
-
+        
         // 清理录制切换广播接收器
         if (toggleRecordingReceiver != null) {
             try {
@@ -5940,12 +5682,12 @@ public class MainActivity extends AppCompatActivity {
         // 远程服务通过 RemoteServiceManager 以单例模式运行，可以继续接收命令
         // 只有用户明确调用 exitApp() 时才停止所有远程服务
         AppLog.d(TAG, "onDestroy: 远程服务由 RemoteServiceManager 管理，不在此停止");
-
+        
         // 停止存储清理任务
         if (storageCleanupManager != null) {
             storageCleanupManager.stop();
         }
-
+        
         // 停止文件传输服务
         FileTransferManager.getInstance(this).stop();
 
@@ -5953,24 +5695,24 @@ public class MainActivity extends AppCompatActivity {
         if (cameraManager != null) {
             releaseCameraManagerWithTimeout(3000);  // 3秒超时
         }
-
+        
         // 重置自动录制触发标志（下次启动时可以再次触发）
         autoStartRecordingTriggered = false;
     }
-
+    
     /**
      * 带超时保护的摄像头管理器释放
      * 防止 release() 操作阻塞过久导致 ANR
-     *
+     * 
      * @param timeoutMs 超时时间（毫秒）
      */
     private void releaseCameraManagerWithTimeout(long timeoutMs) {
         if (cameraManager == null) {
             return;
         }
-
+        
         final CountDownLatch latch = new CountDownLatch(1);
-
+        
         // 在后台线程执行 release，避免阻塞主线程
         new Thread(() -> {
             try {
@@ -5983,7 +5725,7 @@ public class MainActivity extends AppCompatActivity {
                 latch.countDown();
             }
         }, "CameraRelease").start();
-
+        
         try {
             // 等待 release 完成，但设置超时避免 ANR
             if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
@@ -6039,9 +5781,9 @@ public class MainActivity extends AppCompatActivity {
             AppLog.d(TAG, "Moved to background via back button");
         }
     }
-
+    
     // ==================== 亮度/降噪调节相关方法 ====================
-
+    
     /**
      * 获取亮度/降噪调节管理器
      * @return ImageAdjustManager 实例
@@ -6049,7 +5791,7 @@ public class MainActivity extends AppCompatActivity {
     public ImageAdjustManager getImageAdjustManager() {
         return imageAdjustManager;
     }
-
+    
     /**
      * 注册摄像头到亮度/降噪调节管理器
      */
@@ -6057,10 +5799,10 @@ public class MainActivity extends AppCompatActivity {
         if (imageAdjustManager == null || cameraManager == null) {
             return;
         }
-
+        
         // 清空之前注册的摄像头
         imageAdjustManager.clearCameras();
-
+        
         // 注册各位置的摄像头
         String[] positions = {"front", "back", "left", "right"};
         for (String position : positions) {
@@ -6069,18 +5811,18 @@ public class MainActivity extends AppCompatActivity {
                 imageAdjustManager.registerCamera(camera);
             }
         }
-
+        
         // 如果启用了亮度/降噪调节，设置各摄像头的启用状态
         boolean enabled = appConfig.isImageAdjustEnabled();
         if (enabled) {
             setImageAdjustEnabled(true);
         }
-
+        
         AppLog.d(TAG, "Registered cameras to ImageAdjustManager, adjust enabled: " + enabled);
     }
-
+    
     // ==================== 心跳推图相关方法 ====================
-
+    
     /**
      * 初始化心跳推图管理器
      */
@@ -6089,12 +5831,12 @@ public class MainActivity extends AppCompatActivity {
         if (heartbeatManager == null) {
             heartbeatManager = new com.kooo.evcam.heartbeat.HeartbeatManager(this);
         }
-
+        
         // 设置相机列表（去重，避免同一个物理相机被添加多次）
         if (cameraManager != null) {
             List<SingleCamera> cameras = new ArrayList<>();
             java.util.Set<String> addedCameraIds = new java.util.HashSet<>();
-
+            
             String[] positions = {"front", "back", "left", "right"};
             for (String position : positions) {
                 SingleCamera camera = cameraManager.getCamera(position);
@@ -6111,62 +5853,62 @@ public class MainActivity extends AppCompatActivity {
             heartbeatManager.setCameras(cameras);
             AppLog.d(TAG, "HeartbeatManager 相机数量: " + cameras.size());
         }
-
+        
         // 设置状态提供者
         heartbeatManager.setStatusProvider(() -> buildHeartbeatStatusJson());
-
+        
         // 设置 Activity 控制器（用于息屏推图）
         heartbeatManager.setActivityController(new com.kooo.evcam.heartbeat.HeartbeatManager.ActivityController() {
             @Override
             public boolean isInBackground() {
                 return isInBackground;
             }
-
+            
             @Override
             public boolean isRecording() {
                 return isRecording;
             }
-
+            
             @Override
             public boolean shouldKeepForeground() {
                 // 如果开启了自动录制+息屏录制，需要保持前台
                 return appConfig.isAutoStartRecording() && appConfig.isScreenOffRecordingEnabled();
             }
-
+            
             @Override
             public void wakeUpToForeground() {
                 Intent intent = new Intent(MainActivity.this, MainActivity.class);
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
                 startActivity(intent);
             }
-
+            
             @Override
             public void moveToBackground() {
                 moveTaskToBack(true);
             }
-
+            
             @Override
             public void openCameras() {
                 if (cameraManager != null) {
                     cameraManager.openAllCameras();
                 }
             }
-
+            
             @Override
             public void closeCameras() {
                 if (cameraManager != null) {
                     cameraManager.closeAllCameras();
                 }
             }
-
+            
             @Override
             public boolean hasCamerasConnected() {
                 return cameraManager != null && cameraManager.hasConnectedCameras();
             }
         });
-
+        
         AppLog.d(TAG, "HeartbeatManager initialized");
-
+        
         // 检查是否需要自启动心跳服务
         // 必须在 HeartbeatManager 初始化完成后执行，不能放在 onResume 中
         // 因为 onResume 执行时 HeartbeatManager 可能还没有初始化
@@ -6181,14 +5923,14 @@ public class MainActivity extends AppCompatActivity {
             }, 1500);
         }
     }
-
+    
     /**
      * 获取心跳管理器（供 Fragment 调用）
      */
     public com.kooo.evcam.heartbeat.HeartbeatManager getHeartbeatManager() {
         return heartbeatManager;
     }
-
+    
     /**
      * 获取已连接的摄像头数量
      */
@@ -6198,14 +5940,14 @@ public class MainActivity extends AppCompatActivity {
         }
         return 0;
     }
-
+    
     /**
      * 获取配置的摄像头总数
      */
     public int getTotalCameraCount() {
         return configuredCameraCount;
     }
-
+    
     /**
      * 心跳配置变更时调用（从 HeartbeatFragment 调用）
      */
@@ -6214,21 +5956,21 @@ public class MainActivity extends AppCompatActivity {
             heartbeatManager.onConfigChanged();
         }
     }
-
+    
     /**
      * 构建心跳推图的状态 JSON
      */
     private String buildHeartbeatStatusJson() {
         StringBuilder sb = new StringBuilder();
         sb.append("{");
-
+        
         // 录制状态
         sb.append("\"isRecording\":").append(isRecording).append(",");
         if (isRecording && recordingStartTime > 0) {
             long elapsed = System.currentTimeMillis() - recordingStartTime;
             sb.append("\"recordingDurationMs\":").append(elapsed).append(",");
         }
-
+        
         // 存储信息
         try {
             File storageDir = StorageHelper.getVideoDir(this);
@@ -6241,17 +5983,17 @@ public class MainActivity extends AppCompatActivity {
             sb.append("\"availableSpaceBytes\":0,");
             sb.append("\"availableSpaceText\":\"未知\",");
         }
-
+        
         // 配置信息
         sb.append("\"carModel\":\"").append(escapeJsonString(appConfig.getCarModel())).append("\",");
         sb.append("\"segmentDurationMinutes\":").append(appConfig.getSegmentDurationMinutes()).append(",");
         sb.append("\"resolution\":\"").append(escapeJsonString(appConfig.getTargetResolution())).append("\",");
-
+        
         // 相机状态
         int connectedCameras = cameraManager != null ? cameraManager.getConnectedCameraCount() : 0;
         sb.append("\"connectedCameras\":").append(connectedCameras).append(",");
         sb.append("\"totalCameras\":").append(configuredCameraCount).append(",");
-
+        
         // App 信息
         try {
             String versionName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
@@ -6259,14 +6001,14 @@ public class MainActivity extends AppCompatActivity {
         } catch (Exception e) {
             sb.append("\"appVersion\":\"unknown\",");
         }
-
+        
         // 时间戳
         sb.append("\"timestamp\":").append(System.currentTimeMillis());
-
+        
         sb.append("}");
         return sb.toString();
     }
-
+    
     /**
      * 转义 JSON 字符串
      */
@@ -6280,7 +6022,7 @@ public class MainActivity extends AppCompatActivity {
                   .replace("\r", "\\r")
                   .replace("\t", "\\t");
     }
-
+    
     /**
      * 设置亮度/降噪调节启用状态
      * @param enabled true 表示启用
@@ -6289,7 +6031,7 @@ public class MainActivity extends AppCompatActivity {
         if (cameraManager == null) {
             return;
         }
-
+        
         // 设置各摄像头的启用状态
         String[] positions = {"front", "back", "left", "right"};
         for (String position : positions) {
@@ -6298,7 +6040,7 @@ public class MainActivity extends AppCompatActivity {
                 camera.setImageAdjustEnabled(enabled);
             }
         }
-
+        
         // 如果启用，立即应用当前配置的参数
         if (enabled && imageAdjustManager != null) {
             // 延迟执行，确保摄像头会话已经配置好
@@ -6306,10 +6048,10 @@ public class MainActivity extends AppCompatActivity {
                 imageAdjustManager.updateAllCameras();
             }, 500);
         }
-
+        
         AppLog.d(TAG, "Image adjust enabled: " + enabled);
     }
-
+    
     /**
      * 显示亮度/降噪调节悬浮窗
      * 悬浮窗由 MainActivity 管理，这样即使退出设置页面也能保持显示
@@ -6323,27 +6065,27 @@ public class MainActivity extends AppCompatActivity {
             startActivityForResult(intent, REQUEST_OVERLAY_PERMISSION);
             return;
         }
-
+        
         if (imageAdjustManager == null) {
             Toast.makeText(this, "摄像头未就绪，无法打开调节窗口", Toast.LENGTH_SHORT).show();
             return;
         }
-
+        
         // 关闭之前的悬浮窗（如果有）
         if (imageAdjustFloatingWindow != null && imageAdjustFloatingWindow.isShowing()) {
             imageAdjustFloatingWindow.dismiss();
         }
-
+        
         // 创建并显示悬浮窗
         imageAdjustFloatingWindow = new ImageAdjustFloatingWindow(this, imageAdjustManager);
         imageAdjustFloatingWindow.setOnDismissListener(() -> {
             AppLog.d(TAG, "Image adjust floating window dismissed");
         });
         imageAdjustFloatingWindow.show();
-
+        
         AppLog.d(TAG, "Image adjust floating window shown");
     }
-
+    
     /**
      * 关闭亮度/降噪调节悬浮窗
      */
@@ -6353,16 +6095,16 @@ public class MainActivity extends AppCompatActivity {
             imageAdjustFloatingWindow = null;
         }
     }
-
+    
     /**
      * 检查亮度/降噪调节悬浮窗是否正在显示
      */
     public boolean isImageAdjustFloatingWindowShowing() {
         return imageAdjustFloatingWindow != null && imageAdjustFloatingWindow.isShowing();
     }
-
+    
     private static final int REQUEST_OVERLAY_PERMISSION = 1001;
-
+    
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
@@ -6376,22 +6118,22 @@ public class MainActivity extends AppCompatActivity {
             }
         }
     }
-
+    
     // ==================== 静态实例访问 ====================
-
+    
     /**
      * 获取 MainActivity 实例
      * 用于 CameraForegroundService 检查 Activity 是否在运行
-     *
+     * 
      * @return MainActivity 实例，如果 Activity 未创建或已销毁则返回 null
      */
     public static MainActivity getInstance() {
         return instance;
     }
-
+    
     /**
      * 显示摄像头预览悬浮窗
-     *
+     * 
      * @param cameraPosition 要显示的摄像头位置（front/back/left/right）
      */
     public void showCameraPreviewFloating(String cameraPosition) {
@@ -6403,13 +6145,13 @@ public class MainActivity extends AppCompatActivity {
             startActivity(intent);
             return;
         }
-
+        
         // TODO: CameraPreviewFloatingService 尚未实现
         // CameraPreviewFloatingService.start(this, cameraPosition);
         AppLog.d(TAG, "Camera preview floating not implemented yet for: " + cameraPosition);
         Toast.makeText(this, "摄像头预览悬浮窗功能尚未实现", Toast.LENGTH_SHORT).show();
     }
-
+    
     /**
      * 关闭摄像头预览悬浮窗
      */

@@ -12,3 +12,9 @@ captures/
 .trae/
 # generated installer output (see tools/build_23_installer.ps1)
 release/
+*.jks
+*.keystore
+*.pk8
+*.p12
+*.key
+*.pem

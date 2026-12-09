@@ -2,19 +2,14 @@ package com.kooo.evcam;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.provider.Settings;
 import android.util.Base64;
 
 import java.nio.charset.StandardCharsets;
-import java.security.KeyFactory;
 import java.security.MessageDigest;
-import java.security.PublicKey;
 import java.security.SecureRandom;
-import java.security.Signature;
-import java.security.spec.X509EncodedKeySpec;
-import java.text.SimpleDateFormat;
-import java.util.Date;
 import java.util.Locale;
 
 import javax.crypto.Mac;
@@ -23,24 +18,19 @@ import javax.crypto.spec.SecretKeySpec;
 /**
  * 离线授权（Install ID）。
  *
- * 安装码：
- * - v129 起：9 位数字，便于车主复制/口述；
- * - v128 及以前：Base64URL(installId + 设备指纹)，仅用于兼容旧授权。
+ * 安装码：9 位数字，便于车主复制/口述。
  *
- * 支持两种授权码：
+ * 授权码（2026-11-28 起统一为 9 位注册码，固定万能码、旧 6 位码、
+ * 旧安装码兼容逻辑均已移除）：
  *
- * 1. 6 位数字短码（默认，便于车机输入）
- *    code = HMAC-SHA256(secret, "evcam-short-v1|安装码") % 1000000
- *    - 绑定安装码，换车/卸载重装后失效；
- *    - 永久有效；
- *    - 只有 100 万种组合，安全性低于长码，适合车友群；
- *    - 带失败次数限制，降低暴力尝试。
+ *   code = HMAC-SHA256(secret, "evcam-short-v1|安装码") % 1000000000
+ *   - 绑定安装码；同一车机可从本机授权凭据恢复；
+ *   - 永久有效；
+ *   - 10 亿种组合；
+ *   - 带失败次数限制，降低暴力尝试。
+ *   - 授权码一律由 tools/license/keygen.py 按安装码生成，没有任何万能码。
  *
- * 2. 长授权码（备用，支持有效期）
- *    Base64URL(payload) + "." + Base64URL(ECDSA 签名)
- *    payload = v1|安装码|到期秒（0=永久）
- *
- * 两种都只保存在 App 私有目录。卸载或清除数据后 installId 变化，旧授权失效。
+ * 私有配置为日常来源，另保存经过设备绑定校验的重装凭据。
  */
 public final class LicenseManager {
 
@@ -48,39 +38,28 @@ public final class LicenseManager {
     private static final String PREFS = "license";
     private static final String KEY_INSTALL_ID = "install_id";
     private static final String KEY_INSTALL_CODE_V2 = "install_code_v2";
-    private static final String KEY_LICENSE = "license";
     private static final String KEY_SHORT = "short_license";
     private static final String KEY_SHORT_FAILS = "short_fail_count";
     private static final String KEY_SHORT_LOCK_UNTIL = "short_lock_until";
 
-    /** ECDSA P-256 公钥（X.509 DER，Base64）。私钥只在作者电脑上。 */
-    private static final String PUBLIC_KEY_B64 =
-            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEizKtgiHf58/OXnepedBbyGY4rRq1lz1e5XdRYln9GldfJNfYkRh0mnOTEAErajJPTSfhh5EVlI+LJuLZ03riNA==";
-
-    /** 6 位短码的 HMAC 密钥。keygen.py 里必须保持一致。 */
+    /** 9 位注册码的 HMAC 密钥。keygen.py 里必须保持一致。 */
     private static final String SHORT_SECRET_HEX =
-            "6f652a6e6ee35a4f447607e9be093e56dda2c06349943a44af00a0b537aef4a9";
+            BuildConfig.LEGACY_LICENSE_SECRET;
 
-    /**
-     * 固定通用短码：任何安装码都可以用它激活。
-     * 仅用于作者/测试，注意不要公开传播。
-     */
-    private static final String MASTER_SHORT_CODE = "687465";
-
-    private static final String VERSION = "v1";
     private static final String SHORT_PREFIX = "evcam-short-v1|";
-    private static final int SHORT_LENGTH = 6;
-    private static final int SHORT_MOD = 1000000;
+    private static final int SHORT_LENGTH = 9;
+    private static final int SHORT_MOD = 1_000_000_000;
     private static final int INSTALL_CODE_LENGTH = 9;
     private static final long INSTALL_CODE_MOD = 1_000_000_000L;
     private static final int B64_FLAGS =
-            Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP;
-
-    // 失败限制：连续 5 次锁 30 秒，连续 10 次锁 5 分钟。
+            Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP;    // 失败限制：连续 5 次锁 30 秒，连续 10 次锁 5 分钟。
     private static final int SHORT_FAIL_LOCK_1 = 5;
     private static final int SHORT_FAIL_LOCK_2 = 10;
     private static final long SHORT_LOCK_MS_1 = 30_000L;
     private static final long SHORT_LOCK_MS_2 = 5 * 60_000L;
+    private static final String RECOVERY_VERSION = "evcam-recovery-v1";
+    private static long nextBackupAttempt;
+    private static boolean recoverySaved;
 
     private LicenseManager() {
     }
@@ -96,92 +75,65 @@ public final class LicenseManager {
     }
 
     /** 显示给用户的 9 位安装码，例如 123456789。 */
-    public static String getInstallCode(Context context) {
+    public static synchronized String getInstallCode(Context context) {
         SharedPreferences prefs = prefs(context);
-        byte[] installId = loadOrCreateInstallId(prefs);
-
+        if (!isNineDigits(prefs.getString(KEY_INSTALL_CODE_V2, null))) {
+            restoreLicense(context, prefs);
+        }
         String stored = prefs.getString(KEY_INSTALL_CODE_V2, null);
         if (isNineDigits(stored)) return stored;
 
+        byte[] installId = loadOrCreateInstallId(prefs);
         byte[] device = deviceHash(context);
         String code = buildNumericInstallCode(installId, device);
         prefs.edit().putString(KEY_INSTALL_CODE_V2, code).commit();
         return code;
     }
 
-    /**
-     * v128 及以前的安装码：Base64URL(installId + 设备指纹)，带横线。
-     * 仅用于兼容已经发出去的长码/短码。
-     */
-    public static String getLegacyInstallCode(Context context) {
-        SharedPreferences prefs = prefs(context);
-        byte[] installId = loadOrCreateInstallId(prefs);
-        byte[] device = deviceHash(context);
-        byte[] all = new byte[installId.length + device.length];
-        System.arraycopy(installId, 0, all, 0, installId.length);
-        System.arraycopy(device, 0, all, installId.length, device.length);
-        String code = Base64.encodeToString(all, B64_FLAGS);
-        return group(code);
-    }
-
     /** 是否已激活（每次启动都重新校验，防止改 prefs 绕过）。 */
-    public static boolean isActivated(Context context) {
+    public static synchronized boolean isActivated(Context context) {
         SharedPreferences prefs = prefs(context);
-
-        String longLicense = prefs.getString(KEY_LICENSE, null);
-        if (longLicense != null && !longLicense.trim().isEmpty() && verify(context, longLicense)) {
+        String shortCode = prefs.getString(KEY_SHORT, null);
+        String installCode = prefs.getString(KEY_INSTALL_CODE_V2, null);
+        if (matchesShortCode(installCode, shortCode)) {
+            backupLicense(context, installCode, shortCode, false);
             return true;
         }
-
-        String shortCode = prefs.getString(KEY_SHORT, null);
-        return shortCode != null && verifyShortCode(context, shortCode);
+        return restoreLicense(context, prefs);
     }
 
-    /** 当前授权码（用于“授权”页展示；短码优先返回短码）。 */
+    /** 当前授权码（用于“授权”页展示）。 */
     public static String getStoredLicense(Context context) {
+        if (!isActivated(context)) return "";
         SharedPreferences prefs = prefs(context);
         String shortCode = prefs.getString(KEY_SHORT, null);
-        if (shortCode != null && !shortCode.trim().isEmpty()) return shortCode;
-        return prefs.getString(KEY_LICENSE, "");
+        return shortCode == null ? "" : shortCode;
     }
 
     /** 授权状态说明。 */
     public static String describeLicense(Context context) {
-        SharedPreferences prefs = prefs(context);
-
-        String shortCode = prefs.getString(KEY_SHORT, null);
-        if (shortCode != null && verifyShortCode(context, shortCode)) {
-            return "永久授权（6 位短码）";
+        if (isActivated(context)) {
+            return "永久授权（9 位注册码）";
         }
-
-        String license = prefs.getString(KEY_LICENSE, "");
-        if (license == null || license.trim().isEmpty()) return "未激活";
-        try {
-            int dot = license.indexOf('.');
-            if (dot <= 0) return "授权信息异常";
-            byte[] payload = Base64.decode(license.substring(0, dot), B64_FLAGS);
-            String[] parts = new String(payload, StandardCharsets.UTF_8).split("\\|", -1);
-            long expiresAt = Long.parseLong(parts[2]);
-            if (expiresAt <= 0) return "永久授权";
-            SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA);
-            return "有效期至 " + fmt.format(new Date(expiresAt * 1000L));
-        } catch (Throwable t) {
-            return "授权信息异常";
-        }
+        return "未激活";
     }
 
-    /** 是否是 6 位数字短码格式。 */
+    /** 是否是 9 位数字注册码格式。 */
     public static boolean isShortCodeFormat(String value) {
+        return isDigits(value, SHORT_LENGTH);
+    }
+
+    private static boolean isDigits(String value, int length) {
         if (value == null) return false;
         String text = value.trim();
-        if (text.length() != SHORT_LENGTH) return false;
+        if (text.length() != length) return false;
         for (int i = 0; i < text.length(); i++) {
             if (text.charAt(i) < '0' || text.charAt(i) > '9') return false;
         }
         return true;
     }
 
-    /** 激活；返回失败原因。 */
+    /** 激活；返回失败原因。只接受按安装码生成的 9 位注册码。 */
     public static Result activate(Context context, String license) {
         if (license == null) return new Result(false, "授权码为空");
 
@@ -195,33 +147,11 @@ public final class LicenseManager {
             return activateShort(context, normalized);
         }
 
-        if (!verify(context, normalized)) {
-            return new Result(false, "授权码无效，或与当前安装码不匹配");
-        }
-        prefs(context).edit()
-                .putString(KEY_LICENSE, normalized)
-                .remove(KEY_SHORT)
-                .putInt(KEY_SHORT_FAILS, 0)
-                .putLong(KEY_SHORT_LOCK_UNTIL, 0)
-                .commit();
-        AppLog.i(TAG, "long license activated, code=" + getInstallCode(context));
-        return new Result(true, "激活成功");
+        return new Result(false, "请输入 9 位数字注册码");
     }
 
-    private static Result activateShort(Context context, String code) {
+    private static synchronized Result activateShort(Context context, String code) {
         SharedPreferences prefs = prefs(context);
-
-        // 固定通用码：不受安装码和失败锁定影响。
-        if (MASTER_SHORT_CODE.equals(code)) {
-            prefs.edit()
-                    .putString(KEY_SHORT, code)
-                    .remove(KEY_LICENSE)
-                    .putInt(KEY_SHORT_FAILS, 0)
-                    .putLong(KEY_SHORT_LOCK_UNTIL, 0)
-                    .commit();
-            AppLog.i(TAG, "master short code activated");
-            return new Result(true, "激活成功");
-        }
 
         long now = System.currentTimeMillis();
         long lockUntil = prefs.getLong(KEY_SHORT_LOCK_UNTIL, 0);
@@ -246,99 +176,131 @@ public final class LicenseManager {
                 long seconds = Math.max(1, (newLock - now + 999) / 1000);
                 return new Result(false, "授权码错误，请 " + seconds + " 秒后再试");
             }
-            return new Result(false, "6 位授权码错误，请核对安装码后重新生成");
+            return new Result(false, "9 位注册码错误，请核对安装码后重新生成");
         }
 
-        prefs.edit()
+        boolean committed = prefs.edit()
                 .putString(KEY_SHORT, code)
-                .remove(KEY_LICENSE)
                 .putInt(KEY_SHORT_FAILS, 0)
                 .putLong(KEY_SHORT_LOCK_UNTIL, 0)
                 .commit();
-        AppLog.i(TAG, "short license activated, code=" + getInstallCode(context));
-        return new Result(true, "激活成功");
+        if (!committed) return new Result(false, "无法保存授权，请检查车机存储后重试");
+        boolean backedUp = backupLicense(context, getInstallCode(context), code, true);
+        AppLog.i(TAG, "short license activated");
+        return new Result(true, backedUp ? "激活成功" : "激活成功；本机重装凭据未保存，请在授权管理中检查");
     }
 
-    /** 校验 6 位短码（兼容 v128 及以前的安装码）。 */
+    /** 校验 9 位注册码（按安装码生成；固定码/旧 6 位码已移除，一律拒绝）。 */
     public static boolean verifyShortCode(Context context, String code) {
-        if (!isShortCodeFormat(code)) return false;
-        if (MASTER_SHORT_CODE.equals(code.trim())) return true;
+        return isShortCodeFormat(code) && matchesShortCode(getInstallCode(context), code);
+    }
+
+    private static boolean matchesShortCode(String installCode, String code) {
+        if (SHORT_SECRET_HEX.isEmpty() || !isNineDigits(installCode) || !isShortCodeFormat(code)) return false;
+        String text = code.trim();
         try {
-            byte[] input = code.trim().getBytes(StandardCharsets.US_ASCII);
-            String current = computeShortCode(normalizeCode(getInstallCode(context)));
-            if (MessageDigest.isEqual(input, current.getBytes(StandardCharsets.US_ASCII))) {
-                return true;
-            }
-            // 兼容旧安装码，避免升级 v129 后已激活用户失效。
-            String legacy = computeShortCode(normalizeCode(getLegacyInstallCode(context)));
-            return MessageDigest.isEqual(input, legacy.getBytes(StandardCharsets.US_ASCII));
+            byte[] input = text.getBytes(StandardCharsets.US_ASCII);
+            String current = computeShortCode(normalizeCode(installCode));
+            return MessageDigest.isEqual(input, current.getBytes(StandardCharsets.US_ASCII));
         } catch (Throwable t) {
-            AppLog.w(TAG, "verify short failed: " + t.getMessage());
+            AppLog.w(TAG, "verify 9-digit code failed: " + t.getMessage());
             return false;
         }
+    }
+
+    private static String recoveryDeviceId(Context context) {
+        try {
+            String id = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.ANDROID_ID);
+            if (id == null || !id.matches("[0-9a-fA-F]{1,16}") || id.matches("0+")) return null;
+            android.content.pm.SigningInfo signingInfo = context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES).signingInfo;
+            if (signingInfo == null) return null;
+            java.util.List<String> digests = new java.util.ArrayList<>();
+            MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
+            for (android.content.pm.Signature signature : signingInfo.getApkContentsSigners()) {
+                digests.add(java.util.Base64.getEncoder().encodeToString(sha256.digest(signature.toByteArray())));
+            }
+            if (digests.isEmpty()) return null;
+            java.util.Collections.sort(digests);
+            return context.getPackageName() + "|" + id.toLowerCase(Locale.US) + "|" + String.join(",", digests);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static synchronized boolean isRecoverySaved() {
+        return recoverySaved;
+    }
+
+    static synchronized void retryRecoveryBackup(Context context) {
+        SharedPreferences prefs = prefs(context);
+        String installCode = prefs.getString(KEY_INSTALL_CODE_V2, null);
+        String code = prefs.getString(KEY_SHORT, null);
+        if (matchesShortCode(installCode, code) && !recoverySaved) {
+            backupLicense(context, installCode, code, true);
+        }
+    }
+
+    private static boolean backupLicense(Context context, String installCode, String code, boolean force) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!force && (recoverySaved || now < nextBackupAttempt)) return recoverySaved;
+        nextBackupAttempt = now + 30_000;
+        String deviceId = recoveryDeviceId(context);
+        recoverySaved = deviceId != null
+                && LicenseRecoveryStore.write(createRecoveryRecord(deviceId, installCode, code));
+        return recoverySaved;
+    }
+
+    private static boolean restoreLicense(Context context, SharedPreferences prefs) {
+        String deviceId = recoveryDeviceId(context);
+        if (deviceId == null) return false;
+        for (String record : LicenseRecoveryStore.read()) {
+            String[] restored = verifyRecoveryRecord(deviceId, record);
+            if (restored == null) continue;
+            if (!prefs.edit().putString(KEY_INSTALL_CODE_V2, restored[0])
+                    .putString(KEY_SHORT, restored[1]).commit()) continue;
+            recoverySaved = true;
+            AppLog.i(TAG, "本机授权已恢复");
+            return true;
+        }
+        return false;
+    }
+
+    static String createRecoveryRecord(String deviceId, String installCode, String code) {
+        String payload = RECOVERY_VERSION + "|" + installCode + "|" + code;
+        return payload + "|" + java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(licenseMac(payload + "|" + deviceId));
+    }
+
+    static String[] verifyRecoveryRecord(String deviceId, String record) {
+        String[] parts = record.split("\\|", -1);
+        if (parts.length != 4 || !RECOVERY_VERSION.equals(parts[0])
+                || !matchesShortCode(parts[1], parts[2])) return null;
+        String expected = createRecoveryRecord(deviceId, parts[1], parts[2]);
+        return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
+                record.getBytes(StandardCharsets.UTF_8)) ? new String[]{parts[1], parts[2]} : null;
     }
 
     private static String computeShortCode(String normalizedInstallCode) {
+        return computeHmacDigits(normalizedInstallCode, SHORT_LENGTH, SHORT_MOD);
+    }
+
+    private static String computeHmacDigits(String normalizedInstallCode, int length, int mod) {
+        byte[] out = licenseMac(SHORT_PREFIX + normalizedInstallCode);
+        long v = ((long) (out[0] & 0xff) << 24)
+                 | ((long) (out[1] & 0xff) << 16)
+                 | ((long) (out[2] & 0xff) << 8)
+                 | (long) (out[3] & 0xff);
+        return String.format(Locale.US, "%0" + length + "d", v % mod);
+    }
+
+    private static byte[] licenseMac(String payload) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(hexToBytes(SHORT_SECRET_HEX), "HmacSHA256"));
-            byte[] out = mac.doFinal(
-                    (SHORT_PREFIX + normalizedInstallCode).getBytes(StandardCharsets.UTF_8));
-            long v = ((long) (out[0] & 0xff) << 24)
-                    | ((long) (out[1] & 0xff) << 16)
-                    | ((long) (out[2] & 0xff) << 8)
-                    | (long) (out[3] & 0xff);
-            return String.format(Locale.US, "%0" + SHORT_LENGTH + "d", v % SHORT_MOD);
+            return mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
         } catch (Throwable t) {
             throw new IllegalStateException("short code failed", t);
-        }
-    }
-
-    /**
-     * 长授权码格式：
-     * Base64URL(payload) + "." + Base64URL(ECDSA 签名)
-     * payload = v1|安装码|到期秒（0=永久）
-     */
-    public static boolean verify(Context context, String license) {
-        try {
-            String text = license.trim();
-            int dot = text.indexOf('.');
-            if (dot <= 0 || dot >= text.length() - 1) return false;
-
-            byte[] payload = Base64.decode(text.substring(0, dot), B64_FLAGS);
-            byte[] signature = Base64.decode(text.substring(dot + 1), B64_FLAGS);
-            if (payload.length == 0 || signature.length == 0) return false;
-
-            String payloadText = new String(payload, StandardCharsets.UTF_8);
-            String[] parts = payloadText.split("\\|", -1);
-            if (parts.length != 3 || !VERSION.equals(parts[0])) return false;
-
-            String currentCode = normalizeCode(getInstallCode(context));
-            String legacyCode = normalizeCode(getLegacyInstallCode(context));
-            String licenseCode = normalizeCode(parts[1]);
-            if (!currentCode.equals(licenseCode) && !legacyCode.equals(licenseCode)) return false;
-
-            long expiresAt;
-            try {
-                expiresAt = Long.parseLong(parts[2]);
-            } catch (NumberFormatException e) {
-                return false;
-            }
-            if (expiresAt > 0 && System.currentTimeMillis() / 1000L > expiresAt) {
-                AppLog.w(TAG, "license expired at " + expiresAt);
-                return false;
-            }
-
-            PublicKey publicKey = loadPublicKey();
-            Signature verifier = Signature.getInstance("SHA256withECDSA");
-            verifier.initVerify(publicKey);
-            verifier.update(payload);
-            boolean ok = verifier.verify(signature);
-            if (!ok) AppLog.w(TAG, "license signature mismatch");
-            return ok;
-        } catch (Throwable t) {
-            AppLog.w(TAG, "verify failed: " + t.getMessage());
-            return false;
         }
     }
 
@@ -416,12 +378,6 @@ public final class LicenseManager {
         return true;
     }
 
-    private static PublicKey loadPublicKey() throws Exception {
-        byte[] der = Base64.decode(PUBLIC_KEY_B64, Base64.DEFAULT);
-        return KeyFactory.getInstance("EC")
-                .generatePublic(new X509EncodedKeySpec(der));
-    }
-
     private static byte[] hexToBytes(String hex) {
         int len = hex.length();
         byte[] out = new byte[len / 2];
@@ -430,15 +386,6 @@ public final class LicenseManager {
                     | Character.digit(hex.charAt(i + 1), 16));
         }
         return out;
-    }
-
-    private static String group(String code) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < code.length(); i++) {
-            if (i > 0 && i % 4 == 0) sb.append('-');
-            sb.append(code.charAt(i));
-        }
-        return sb.toString();
     }
 
     private static String normalizeCode(String code) {

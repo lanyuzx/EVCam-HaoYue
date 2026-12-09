@@ -1,3 +1,5 @@
-# 私钥只留在作者电脑，不要提交
-license_private.pem
+# 2026-11-28 起授权只保留 9 位注册码，不再使用任何 pem 私钥文件
+
 *.lic
+license_private.pem
+license_public.pem

@@ -74,6 +74,10 @@ public class EvsRawClient {
     private long previewNanosAtLog;
     private volatile long lastFrameUptime;
     private volatile long connectedAtUptime;
+    /** 连接失败次数与最近一次失败日志时间：前几次全记，之后每 30 秒记一次。 */
+    private volatile int connectAttempts;
+    private volatile long lastConnectFailLogAt;
+    private volatile boolean firstFrameLogged;
 
     /** 每机位一块待转换帧：读线程 retain，转换线程 release。 */
     private final Object[] frameLocks = new Object[4];
@@ -190,13 +194,13 @@ public class EvsRawClient {
             LocalSocket local = null;
             try {
                 local = new LocalSocket();
-                socket = local;
-                if (!running) break;
+                connectAttempts++;
                 local.connect(new LocalSocketAddress(socketName,
                         LocalSocketAddress.Namespace.ABSTRACT));
                 if (!running) break;
                 setConnected(true);
-                AppLog.i(TAG, "connected to @" + socketName);
+                AppLog.i(TAG, "connected to @" + socketName
+                        + " after " + connectAttempts + " attempt(s)");
 
                 DataInputStream dis = new DataInputStream(
                         local.getInputStream());
@@ -250,11 +254,18 @@ public class EvsRawClient {
                     }
                 }
             } catch (EOFException eof) {
-                AppLog.w(TAG, "socket closed by hook");
-            } catch (java.net.SocketTimeoutException timeout) {
-                if (running) AppLog.w(TAG, "read timeout on @" + socketName + "; reconnecting");
+                AppLog.w(TAG, "socket closed by hook @" + socketName
+                        + " (attempt " + connectAttempts + ")");
             } catch (Throwable t) {
-                if (running) AppLog.w(TAG, "read loop: " + t);
+                if (running) {
+                    long now = SystemClock.uptimeMillis();
+                    // 前 3 次全部记录（启动阶段最常见），之后限频，避免日志刷屏。
+                    if (connectAttempts <= 3 || now - lastConnectFailLogAt > 30_000) {
+                        lastConnectFailLogAt = now;
+                        AppLog.w(TAG, "socket @" + socketName + " failed (attempt "
+                                + connectAttempts + "): " + t);
+                    }
+                }
             } finally {
                 closeSocket();
                 setConnected(false);
@@ -273,6 +284,11 @@ public class EvsRawClient {
         frameCounts[cameraId]++;
         long now = SystemClock.uptimeMillis();
         lastFrameUptime = now;
+        if (connectAttempts > 0 && frameCounts[cameraId] == 1) {
+            AppLog.i(TAG, "first frame cam" + cameraId + " " + frame.width + "x"
+                    + frame.height + " fmt=" + frame.format + " stride=" + frame.stride
+                    + " size=" + frame.size + " @" + socketName);
+        }
         if (now - lastLogAt >= 10000) {
             lastLogAt = now;
             AppLog.i(TAG, "frames cam0/1/2/3=" + frameCounts[0] + "/"

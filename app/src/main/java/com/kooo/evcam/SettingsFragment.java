@@ -72,17 +72,7 @@ public class SettingsFragment extends Fragment {
     private FisheyeCorrectionFloatingWindow fisheyeCorrectionFloatingWindow;
 
     private AppConfig appConfig;
-
-    // 悬浮窗相关
-    private SwitchMaterial floatingWindowSwitch;
-    private LinearLayout floatingWindowSettingsLayout;
-    private Spinner floatingWindowSizeSpinner;
-    private SeekBar floatingWindowAlphaSeekBar;
-    private TextView floatingWindowAlphaText;
-    private static final String[] FLOATING_SIZE_OPTIONS = {"超小", "特小", "小", "中", "大", "超大", "特大", "特特大", "PLUS大", "MAX大"};
-    private boolean isInitializingFloatingSize = false;
-    private int lastAppliedFloatingSize = -1;  // 记录上次应用的大小，避免重复触发
-
+    
     // 车型配置相关（当前版本固定豪越 L）
 
     // 录制模式配置相关
@@ -121,6 +111,7 @@ public class SettingsFragment extends Fragment {
 
     // 存储清理配置相关
     private Spinner videoStorageLimitSpinner;
+    private TextView usbVideoStoragePolicyText;
     private EditText photoStorageLimitEdit;
     private TextView videoUsedSizeText;
     private TextView photoUsedSizeText;
@@ -233,6 +224,27 @@ public class SettingsFragment extends Fragment {
             }
         });
 
+        // 日志与反馈入口：默认可见，普通车主也能一键扫码导出诊断包
+        View feedbackRow = view.findViewById(R.id.layout_feedback_logs);
+        if (feedbackRow != null) {
+            feedbackRow.setOnClickListener(v -> openFeedbackLogsQr());
+        }
+        Button feedbackButton = view.findViewById(R.id.btn_feedback_logs);
+        if (feedbackButton != null) {
+            feedbackButton.setOnClickListener(v -> openFeedbackLogsQr());
+        }
+
+        // 设置扫码看日志按钮监听器
+        Button qrLogsButton = view.findViewById(R.id.btn_qr_logs);
+        if (qrLogsButton != null) {
+            qrLogsButton.setOnClickListener(v -> {
+                if (getActivity() != null && !getActivity().isFinishing()) {
+                    new com.kooo.evcam.transfer.QrLinkDialog(getActivity(), "/logs", "扫码反馈日志",
+                            "手机连接车机同一 WiFi 后扫码，可查看/下载日志和诊断包，发给作者").show();
+                }
+            });
+        }
+
         // 设置一键上传日志按钮监听器
         uploadLogsButton.setOnClickListener(v -> {
             if (getContext() != null && appConfig != null) {
@@ -249,10 +261,11 @@ public class SettingsFragment extends Fragment {
 
         // 初始化版本更新功能
         initVersionUpdate(view);
-
-        // 初始化使用提示入口
+        
+        // 初始化使用提示入口（2026-11-29 起展示《风险与免责声明》）
         Button btnUsageGuide = view.findViewById(R.id.btn_usage_guide);
-        btnUsageGuide.setOnClickListener(v -> showUsageGuideDialog());
+        btnUsageGuide.setOnClickListener(v ->
+                new RiskDisclaimerDialogFragment().show(getChildFragmentManager(), "risk_disclaimer"));
 
         // 初始化权限设置入口
         Button btnPermissionSettings = view.findViewById(R.id.btn_permission_settings);
@@ -497,8 +510,7 @@ public class SettingsFragment extends Fragment {
             }
         }
 
-        // 初始化悬浮窗设置
-        initFloatingWindowSettings(view);
+        initRecordingFloatingSettings(view);
 
         // 初始化录制悬浮按钮设置
         initRecordingFloatingSettings(view);
@@ -520,111 +532,10 @@ public class SettingsFragment extends Fragment {
 
         return view;
     }
+    
+    
 
-    /**
-     * 显示使用提示对话框
-     */
-    private void showUsageGuideDialog() {
-        if (getContext() == null) return;
-
-        // 创建自定义对话框
-        android.app.Dialog dialog = new android.app.Dialog(getContext());
-        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-        dialog.setContentView(R.layout.dialog_first_launch_guide);
-        dialog.setCancelable(true);
-
-        // 设置对话框窗口属性
-        android.view.Window window = dialog.getWindow();
-        if (window != null) {
-            // 设置背景透明（让圆角生效）
-            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
-            // 设置对话框宽度
-            android.view.WindowManager.LayoutParams params = window.getAttributes();
-            params.width = (int) (getResources().getDisplayMetrics().widthPixels * 0.85);
-            window.setAttributes(params);
-        }
-
-        // 加载二维码图片
-        android.widget.ImageView ivQrcode = dialog.findViewById(R.id.iv_qrcode);
-        loadQrcodeImage(ivQrcode);
-
-        // 设置确认按钮点击事件
-        dialog.findViewById(R.id.btn_confirm).setOnClickListener(v -> dialog.dismiss());
-
-        dialog.show();
-    }
-
-    /**
-     * 加载打赏二维码图片（URL经过混淆处理）
-     */
-    private void loadQrcodeImage(android.widget.ImageView imageView) {
-        if (getActivity() == null || getContext() == null) return;
-
-        // 根据屏幕密度动态设置二维码尺寸
-        // 低DPI大屏设备使用更大尺寸，高DPI设备使用适中尺寸
-        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-        float density = dm.density;
-        int screenWidthPx = dm.widthPixels;
-
-        // 计算二维码尺寸（像素）
-        // density: mdpi=1.0, hdpi=1.5, xhdpi=2.0, xxhdpi=3.0, xxxhdpi=4.0
-        int qrcodeSizePx;
-        if (density <= 1.0f) {
-            // mdpi 或更低密度（大屏低DPI设备）：使用屏幕宽度的25%
-            qrcodeSizePx = (int) (screenWidthPx * 0.25f);
-        } else if (density <= 1.5f) {
-            // hdpi：使用屏幕宽度的22%
-            qrcodeSizePx = (int) (screenWidthPx * 0.22f);
-        } else if (density <= 2.0f) {
-            // xhdpi：使用屏幕宽度的20%
-            qrcodeSizePx = (int) (screenWidthPx * 0.20f);
-        } else {
-            // xxhdpi 及以上（高密度设备）：使用屏幕宽度的18%
-            qrcodeSizePx = (int) (screenWidthPx * 0.18f);
-        }
-
-        // 设置ImageView尺寸
-        android.view.ViewGroup.LayoutParams params = imageView.getLayoutParams();
-        params.width = qrcodeSizePx;
-        params.height = qrcodeSizePx;
-        imageView.setLayoutParams(params);
-
-        // URL混淆存储，防止被轻易修改
-        // 原始URL经过Base64编码后分段存储
-        final String[] p = {
-            "aHR0cHM6Ly9ldmNhbS5jaGF0d2Vi", // 第一段
-            "LmNsb3VkLzE3Njk0NzcxOTc4NTUu", // 第二段
-            "anBn"                           // 第三段
-        };
-
-        new Thread(() -> {
-            try {
-                // 组合并解码URL
-                String encoded = p[0] + p[1] + p[2];
-                String url = new String(android.util.Base64.decode(encoded, android.util.Base64.DEFAULT));
-
-                // 下载图片
-                java.net.URL imageUrl = new java.net.URL(url);
-                java.net.HttpURLConnection conn = (java.net.HttpURLConnection) imageUrl.openConnection();
-                conn.setConnectTimeout(5000);
-                conn.setReadTimeout(5000);
-                conn.setDoInput(true);
-                conn.connect();
-
-                java.io.InputStream is = conn.getInputStream();
-                final android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeStream(is);
-                is.close();
-                conn.disconnect();
-
-                // 在主线程更新UI
-                if (bitmap != null && getActivity() != null) {
-                    getActivity().runOnUiThread(() -> imageView.setImageBitmap(bitmap));
-                }
-            } catch (Exception e) {
-                AppLog.e("SettingsFragment", "加载二维码图片失败: " + e.getMessage());
-            }
-        }).start();
-    }
+    
 
     /**
      * 打开权限设置页面
@@ -636,62 +547,6 @@ public class SettingsFragment extends Fragment {
         transaction.replace(R.id.fragment_container, new PermissionSettingsFragment());
         transaction.addToBackStack(null);
         transaction.commit();
-    }
-
-    /**
-     * 初始化悬浮窗设置
-     */
-    private void initFloatingWindowSettings(View view) {
-        floatingWindowSwitch = view.findViewById(R.id.switch_floating_window);
-        floatingWindowSettingsLayout = view.findViewById(R.id.layout_floating_window_settings);
-        floatingWindowSizeSpinner = view.findViewById(R.id.spinner_floating_window_size);
-        floatingWindowAlphaSeekBar = view.findViewById(R.id.seekbar_floating_window_alpha);
-        floatingWindowAlphaText = view.findViewById(R.id.tv_floating_window_alpha_value);
-
-        if (floatingWindowSwitch == null || getContext() == null || appConfig == null) {
-            return;
-        }
-
-        // 初始化悬浮窗开关状态
-        boolean floatingEnabled = appConfig.isFloatingWindowEnabled();
-        floatingWindowSwitch.setChecked(floatingEnabled);
-        updateFloatingWindowSettingsVisibility(floatingEnabled);
-
-        // 设置悬浮窗开关监听器
-        floatingWindowSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (getContext() == null || appConfig == null) {
-                return;
-            }
-
-            // 检查悬浮窗权限
-            if (isChecked && !WakeUpHelper.hasOverlayPermission(getContext())) {
-                Toast.makeText(getContext(), "请先在权限设置中授权悬浮窗权限", Toast.LENGTH_SHORT).show();
-                buttonView.setChecked(false);
-                WakeUpHelper.requestOverlayPermission(getContext());
-                return;
-            }
-
-            appConfig.setFloatingWindowEnabled(isChecked);
-            updateFloatingWindowSettingsVisibility(isChecked);
-
-            if (isChecked) {
-                FloatingWindowService.start(getContext());
-                Toast.makeText(getContext(), "悬浮窗已开启", Toast.LENGTH_SHORT).show();
-
-                if (getActivity() instanceof MainActivity) {
-                    ((MainActivity) getActivity()).broadcastCurrentRecordingState();
-                }
-            } else {
-                FloatingWindowService.stop(getContext());
-                Toast.makeText(getContext(), "悬浮窗已关闭", Toast.LENGTH_SHORT).show();
-            }
-        });
-
-        // 初始化悬浮窗大小选择器
-        initFloatingWindowSizeSpinner();
-
-        // 初始化悬浮窗透明度滑块
-        initFloatingWindowAlphaSeekBar();
     }
 
     /**
@@ -767,178 +622,10 @@ public class SettingsFragment extends Fragment {
             }
         });
     }
-
-    /**
-     * 初始化悬浮窗大小选择器
-     */
-    private void initFloatingWindowSizeSpinner() {
-        if (floatingWindowSizeSpinner == null || getContext() == null) {
-            return;
-        }
-
-        isInitializingFloatingSize = true;
-
-        // 记录当前保存的大小值
-        lastAppliedFloatingSize = appConfig.getFloatingWindowSize();
-
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(
-                getContext(),
-                R.layout.spinner_item,
-                FLOATING_SIZE_OPTIONS
-        );
-        adapter.setDropDownViewResource(R.layout.spinner_dropdown_item);
-        floatingWindowSizeSpinner.setAdapter(adapter);
-
-        floatingWindowSizeSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                int sizeDp;
-                String sizeName;
-                switch (position) {
-                    case 0:
-                        sizeDp = AppConfig.FLOATING_SIZE_TINY;
-                        sizeName = "超小";
-                        break;
-                    case 1:
-                        sizeDp = AppConfig.FLOATING_SIZE_EXTRA_SMALL;
-                        sizeName = "特小";
-                        break;
-                    case 2:
-                        sizeDp = AppConfig.FLOATING_SIZE_SMALL;
-                        sizeName = "小";
-                        break;
-                    case 3:
-                        sizeDp = AppConfig.FLOATING_SIZE_MEDIUM;
-                        sizeName = "中";
-                        break;
-                    case 4:
-                        sizeDp = AppConfig.FLOATING_SIZE_LARGE;
-                        sizeName = "大";
-                        break;
-                    case 5:
-                        sizeDp = AppConfig.FLOATING_SIZE_EXTRA_LARGE;
-                        sizeName = "超大";
-                        break;
-                    case 6:
-                        sizeDp = AppConfig.FLOATING_SIZE_HUGE;
-                        sizeName = "特大";
-                        break;
-                    case 7:
-                        sizeDp = AppConfig.FLOATING_SIZE_GIANT;
-                        sizeName = "特特大";
-                        break;
-                    case 8:
-                        sizeDp = AppConfig.FLOATING_SIZE_PLUS;
-                        sizeName = "PLUS大";
-                        break;
-                    default:
-                        sizeDp = AppConfig.FLOATING_SIZE_MAX;
-                        sizeName = "MAX大";
-                        break;
-                }
-
-                // 初始化阶段不处理
-                if (isInitializingFloatingSize) {
-                    return;
-                }
-
-                // 与上次应用的值相同，不重复处理
-                if (sizeDp == lastAppliedFloatingSize) {
-                    return;
-                }
-
-                lastAppliedFloatingSize = sizeDp;
-                appConfig.setFloatingWindowSize(sizeDp);
-
-                if (getContext() != null && appConfig.isFloatingWindowEnabled()) {
-                    FloatingWindowService.sendUpdateFloatingWindow(getContext());
-                    Toast.makeText(getContext(), "悬浮窗大小已设置为「" + sizeName + "」", Toast.LENGTH_SHORT).show();
-                }
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
-
-        // 根据当前保存的尺寸确定选中项
-        int currentSize = appConfig.getFloatingWindowSize();
-        int selectedIndex;
-        if (currentSize <= AppConfig.FLOATING_SIZE_TINY) {
-            selectedIndex = 0;  // 超小
-        } else if (currentSize <= AppConfig.FLOATING_SIZE_EXTRA_SMALL) {
-            selectedIndex = 1;  // 特小
-        } else if (currentSize <= AppConfig.FLOATING_SIZE_SMALL) {
-            selectedIndex = 2;  // 小
-        } else if (currentSize <= AppConfig.FLOATING_SIZE_MEDIUM) {
-            selectedIndex = 3;  // 中
-        } else if (currentSize <= AppConfig.FLOATING_SIZE_LARGE) {
-            selectedIndex = 4;  // 大
-        } else if (currentSize <= AppConfig.FLOATING_SIZE_EXTRA_LARGE) {
-            selectedIndex = 5;  // 超大
-        } else if (currentSize <= AppConfig.FLOATING_SIZE_HUGE) {
-            selectedIndex = 6;  // 特大
-        } else if (currentSize <= AppConfig.FLOATING_SIZE_GIANT) {
-            selectedIndex = 7;  // 特特大
-        } else if (currentSize <= AppConfig.FLOATING_SIZE_PLUS) {
-            selectedIndex = 8;  // PLUS大
-        } else {
-            selectedIndex = 9;  // MAX大
-        }
-        floatingWindowSizeSpinner.setSelection(selectedIndex);
-
-        floatingWindowSizeSpinner.post(() -> {
-            isInitializingFloatingSize = false;
-        });
-    }
-
-    /**
-     * 初始化悬浮窗透明度滑块
-     */
-    private void initFloatingWindowAlphaSeekBar() {
-        if (floatingWindowAlphaSeekBar == null || floatingWindowAlphaText == null || getContext() == null) {
-            return;
-        }
-
-        floatingWindowAlphaSeekBar.setMax(80);
-
-        int currentAlpha = appConfig.getFloatingWindowAlpha();
-        floatingWindowAlphaSeekBar.setProgress(currentAlpha - 20);
-        floatingWindowAlphaText.setText(currentAlpha + "%");
-
-        floatingWindowAlphaSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                int alpha = progress + 20;
-                floatingWindowAlphaText.setText(alpha + "%");
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-                int alpha = seekBar.getProgress() + 20;
-                appConfig.setFloatingWindowAlpha(alpha);
-
-                if (getContext() != null && appConfig.isFloatingWindowEnabled()) {
-                    FloatingWindowService.sendUpdateFloatingWindow(getContext());
-                }
-            }
-        });
-    }
-
-    /**
-     * 更新悬浮窗设置区域的可见性
-     */
-    private void updateFloatingWindowSettingsVisibility(boolean visible) {
-        if (floatingWindowSettingsLayout != null) {
-            floatingWindowSettingsLayout.setVisibility(visible ? View.VISIBLE : View.GONE);
-        }
-    }
-
-    /**
+    
+        
+        
+        /**
      * 初始化录制悬浮按钮设置
      */
     private void initRecordingFloatingSettings(View view) {
@@ -1151,16 +838,6 @@ public class SettingsFragment extends Fragment {
 
             // 更新存储占用大小显示（已经是异步的）
             updateStorageUsedSizeDisplay();
-        }
-
-        // 更新悬浮窗开关状态
-        if (floatingWindowSwitch != null && getContext() != null && appConfig != null) {
-            boolean hasPermission = WakeUpHelper.hasOverlayPermission(getContext());
-            boolean isEnabled = appConfig.isFloatingWindowEnabled();
-
-            if (isEnabled && hasPermission) {
-                FloatingWindowService.start(getContext());
-            }
         }
     }
 
@@ -1617,7 +1294,9 @@ public class SettingsFragment extends Fragment {
 
                 // 更新中转写入开关的可见性
                 updateRelayWriteVisibility();
-
+                updateVideoStoragePolicy();
+                updateStorageUsedSizeDisplay();
+                
                 if (getContext() != null) {
                     Toast.makeText(getContext(), "存储位置已切换为「" + locationName + "」", Toast.LENGTH_SHORT).show();
                     // 异步获取路径描述
@@ -1711,8 +1390,10 @@ public class SettingsFragment extends Fragment {
         isInitializingRelayWrite = true;
 
         // 加载当前设置
-        boolean relayWriteEnabled = appConfig.isRelayWriteEnabled();
+        boolean evs = appConfig.isEvsModeEnabled();
+        boolean relayWriteEnabled = evs || appConfig.isRelayWriteEnabled();
         relayWriteSwitch.setChecked(relayWriteEnabled);
+        relayWriteSwitch.setEnabled(!evs);
         updateRelayWriteDescription(relayWriteEnabled);
 
         // 根据存储位置显示/隐藏中转写入选项
@@ -2030,6 +1711,7 @@ public class SettingsFragment extends Fragment {
      */
     private void initStorageCleanupConfig(View view) {
         videoStorageLimitSpinner = view.findViewById(R.id.spinner_video_storage_limit);
+        usbVideoStoragePolicyText = view.findViewById(R.id.tv_usb_video_storage_policy);
         photoStorageLimitEdit = view.findViewById(R.id.et_photo_storage_limit);
         videoUsedSizeText = view.findViewById(R.id.tv_video_used_size);
         photoUsedSizeText = view.findViewById(R.id.tv_photo_used_size);
@@ -2064,6 +1746,8 @@ public class SettingsFragment extends Fragment {
             public void onNothingSelected(AdapterView<?> parent) {
             }
         });
+
+        updateVideoStoragePolicy();
 
         int photoLimit = appConfig.getPhotoStorageLimitGb();
         if (photoLimit > 0) {
@@ -2112,10 +1796,17 @@ public class SettingsFragment extends Fragment {
             isInitializingStorageCleanup = false;
         });
     }
+    
+    private void updateVideoStoragePolicy() {
+        if (videoStorageLimitSpinner == null) return;
+        boolean usbLoop = appConfig.isEvsModeEnabled() && appConfig.isUsingExternalSdCard();
+        videoStorageLimitSpinner.setVisibility(usbLoop ? View.GONE : View.VISIBLE);
+        if (usbVideoStoragePolicyText != null) {
+            usbVideoStoragePolicyText.setVisibility(usbLoop ? View.VISIBLE : View.GONE);
+        }
+    }
 
-    /**
-     * 更新存储占用大小显示
-     */
+    /** 更新存储占用大小显示。 */
     private void updateStorageUsedSizeDisplay() {
         if (getContext() == null) {
             return;
@@ -2151,6 +1842,17 @@ public class SettingsFragment extends Fragment {
         if (getActivity() instanceof MainActivity) {
             ((MainActivity) getActivity()).restartStorageCleanupTask();
         }
+    }
+    
+    /** 扫码反馈日志：打开 /logs 二维码，同时刷新一份探测报告。 */
+    private void openFeedbackLogsQr() {
+        if (getActivity() == null || getActivity().isFinishing()) return;
+        try {
+            com.kooo.evcam.CaptureProbe.logAndSave(getActivity(), "feedback", null, true);
+        } catch (Throwable ignored) {
+        }
+        new com.kooo.evcam.transfer.QrLinkDialog(getActivity(), "/logs", "扫码反馈日志",
+                "手机连接车机同一 WiFi 后扫码，可下载日志和诊断包，发给作者排查").show();
     }
 
     /**
@@ -2206,57 +1908,7 @@ public class SettingsFragment extends Fragment {
 
         // 设置检查更新按钮点击事件（直接检查，已有默认服务器）
         checkUpdateButton.setOnClickListener(v -> performCheckUpdate());
-
-        // 长按可以修改更新服务器地址（高级用户）
-        checkUpdateButton.setOnLongClickListener(v -> {
-            showUpdateServerConfigDialog();
-            return true;
-        });
-    }
-
-    /**
-     * 显示更新服务器配置对话框
-     */
-    private void showUpdateServerConfigDialog() {
-        if (getContext() == null) return;
-
-        EditText inputEditText = new EditText(getContext());
-        inputEditText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        inputEditText.setHint("例如：https://example.com/update/");
-        inputEditText.setPadding(48, 32, 48, 32);
-        inputEditText.setTextColor(ContextCompat.getColor(getContext(), R.color.text_primary));
-        inputEditText.setHintTextColor(ContextCompat.getColor(getContext(), R.color.text_secondary));
-        inputEditText.setBackgroundResource(R.drawable.edit_text_background);
-
-        // 显示当前设置的地址
-        String currentUrl = appConfig.getUpdateServerUrl();
-        if (currentUrl != null) {
-            inputEditText.setText(currentUrl);
-        }
-
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(getContext(), R.style.Theme_Cam_MaterialAlertDialog)
-                .setTitle("配置更新服务器")
-                .setMessage("请输入更新服务器地址。\n\n服务器目录应包含：\n• version.txt（版本号文件）\n• EVCam.apk（安装包）")
-                .setView(inputEditText)
-                .setPositiveButton("保存", (dialog, which) -> {
-                    String url = inputEditText.getText().toString().trim();
-                    if (url.isEmpty()) {
-                        appConfig.setUpdateServerUrl(null);
-                        Toast.makeText(getContext(), "已清除更新服务器地址", Toast.LENGTH_SHORT).show();
-                    } else {
-                        // 基本 URL 验证
-                        if (!url.startsWith("http://") && !url.startsWith("https://")) {
-                            Toast.makeText(getContext(), "请输入有效的 HTTP/HTTPS 地址", Toast.LENGTH_SHORT).show();
-                            return;
-                        }
-                        appConfig.setUpdateServerUrl(url);
-                        Toast.makeText(getContext(), "更新服务器地址已保存", Toast.LENGTH_SHORT).show();
-                        // 保存后自动检查更新
-                        performCheckUpdate();
-                    }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        
     }
 
     /**
@@ -2271,14 +1923,16 @@ public class SettingsFragment extends Fragment {
 
         versionUpdateManager.checkUpdate(new VersionUpdateManager.UpdateCheckCallback() {
             @Override
-            public void onUpdateAvailable(String newVersion) {
+            public void onUpdateAvailable(VersionUpdateManager.Update update) {
+                if (getView() == null) return;
                 checkUpdateButton.setEnabled(true);
                 checkUpdateButton.setText("检查 →");
-                showUpdateAvailableDialog(newVersion);
+                showUpdateAvailableDialog(update);
             }
 
             @Override
             public void onNoUpdate() {
+                if (getView() == null) return;
                 checkUpdateButton.setEnabled(true);
                 checkUpdateButton.setText("检查 →");
                 Toast.makeText(getContext(), "已是最新版本", Toast.LENGTH_SHORT).show();
@@ -2286,6 +1940,7 @@ public class SettingsFragment extends Fragment {
 
             @Override
             public void onError(String error) {
+                if (getView() == null) return;
                 checkUpdateButton.setEnabled(true);
                 checkUpdateButton.setText("检查 →");
                 Toast.makeText(getContext(), "检查更新失败: " + error, Toast.LENGTH_SHORT).show();
@@ -2296,17 +1951,18 @@ public class SettingsFragment extends Fragment {
     /**
      * 显示发现新版本对话框
      */
-    private void showUpdateAvailableDialog(String newVersion) {
+    private void showUpdateAvailableDialog(VersionUpdateManager.Update update) {
         if (getContext() == null) return;
 
         String currentVersion = versionUpdateManager.getCurrentVersion();
-        String message = "当前版本：v" + currentVersion + "\n最新版本：v" + newVersion + "\n\n是否下载新版本？";
-
+        String message = "当前版本：v" + currentVersion + "\n最新版本：v" + update.versionName
+                + (update.notes == null || update.notes.isEmpty() ? "" : "\n\n" + update.notes);
+        
         new com.google.android.material.dialog.MaterialAlertDialogBuilder(getContext(), R.style.Theme_Cam_MaterialAlertDialog)
                 .setTitle("发现新版本")
                 .setMessage(message)
                 .setPositiveButton("下载更新", (dialog, which) -> {
-                    startDownload(newVersion);
+                    startDownload(update);
                 })
                 .setNegativeButton("稍后再说", null)
                 .show();
@@ -2315,13 +1971,13 @@ public class SettingsFragment extends Fragment {
     /**
      * 开始下载 APK
      */
-    private void startDownload(String newVersion) {
+    private void startDownload(VersionUpdateManager.Update update) {
         if (getContext() == null) return;
 
         // 创建下载进度对话框
         android.app.ProgressDialog progressDialog = new android.app.ProgressDialog(getContext());
         progressDialog.setTitle("下载更新");
-        progressDialog.setMessage("正在下载 EVCam v" + newVersion + "...");
+        progressDialog.setMessage("正在下载 EVCam v" + update.versionName + "...");
         progressDialog.setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL);
         progressDialog.setMax(100);
         progressDialog.setProgress(0);
@@ -2331,8 +1987,8 @@ public class SettingsFragment extends Fragment {
             dialog.dismiss();
         });
         progressDialog.show();
-
-        versionUpdateManager.downloadApk(newVersion, new VersionUpdateManager.DownloadCallback() {
+        
+        versionUpdateManager.downloadApk(update, new VersionUpdateManager.DownloadCallback() {
             @Override
             public void onProgress(int progress) {
                 progressDialog.setProgress(progress);
@@ -2341,108 +1997,62 @@ public class SettingsFragment extends Fragment {
             @Override
             public void onComplete(java.io.File apkFile) {
                 progressDialog.dismiss();
-                showDownloadCompleteDialog(apkFile, newVersion);
+                showDownloadCompleteDialog(apkFile);
             }
 
             @Override
             public void onError(String error) {
                 progressDialog.dismiss();
-                if (!"下载已取消".equals(error)) {
+                if (getContext() != null && !"下载已取消".equals(error)) {
                     Toast.makeText(getContext(), "下载失败: " + error, Toast.LENGTH_SHORT).show();
                 }
             }
         });
     }
 
-    /**
-     * 显示下载完成对话框（提供 ADB 安装和手动安装两种方式）
-     */
-    private void showDownloadCompleteDialog(java.io.File apkFile, String newVersion) {
-        if (getContext() == null) return;
-
-        String filePath = apkFile.getAbsolutePath();
-        // 简化路径显示
-        String displayPath = filePath;
-        String internalRoot = android.os.Environment.getExternalStorageDirectory().getAbsolutePath();
-        if (filePath.startsWith(internalRoot)) {
-            displayPath = filePath.replace(internalRoot, "内部存储");
-        }
-
-        String message = "23豪越L四眼卫士 v" + newVersion + " 已下载完成！\n\n" +
-                "文件位置：\n" + displayPath + "\n\n" +
-                "请选择安装方式：";
-
-        new com.google.android.material.dialog.MaterialAlertDialogBuilder(getContext(), R.style.Theme_Cam_MaterialAlertDialog)
-                .setTitle("下载完成")
-                .setMessage(message)
-                .setPositiveButton("ADB 安装", (dialog, which) -> {
-                    startAdbInstall(apkFile);
-                })
-                .setNeutralButton("手动安装", (dialog, which) -> {
-                    Toast.makeText(getContext(),
-                            "请使用文件管理器打开 Download 文件夹安装更新",
-                            Toast.LENGTH_LONG).show();
-                })
-                .setCancelable(false)
-                .show();
+    private void showDownloadCompleteDialog(java.io.File apkFile) {
+        if (getContext() == null || getView() == null) return;
+        androidx.appcompat.app.AlertDialog dialog = new com.google.android.material.dialog.MaterialAlertDialogBuilder(
+                requireContext(), R.style.Theme_Cam_MaterialAlertDialog)
+                .setTitle("更新已下载并校验")
+                .setMessage("请停车并停止录像，再覆盖安装更新。")
+                .setPositiveButton("安装更新", null)
+                .setNegativeButton("稍后再说", null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    if (launchUpdateInstaller(apkFile)) dialog.dismiss();
+                }));
+        dialog.show();
     }
 
-    /**
-     * 通过 ADB 安装 APK（弹出日志对话框显示进度）
-     */
-    private void startAdbInstall(java.io.File apkFile) {
-        if (getContext() == null) return;
-
-        // 创建可滚动的日志视图
-        android.widget.ScrollView scrollView = new android.widget.ScrollView(getContext());
-        scrollView.setLayoutParams(new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        // 限制最大高度，防止对话框过大
-        scrollView.setMinimumHeight(300);
-
-        TextView logView = new TextView(getContext());
-        logView.setPadding(48, 24, 48, 24);
-        logView.setTextSize(12);
-        logView.setTypeface(android.graphics.Typeface.MONOSPACE);
-        logView.setTextColor(ContextCompat.getColor(getContext(), R.color.text_primary));
-        scrollView.addView(logView);
-
-        androidx.appcompat.app.AlertDialog dialog = new com.google.android.material.dialog.MaterialAlertDialogBuilder(
-                getContext(), R.style.Theme_Cam_MaterialAlertDialog)
-                .setTitle("ADB 安装更新")
-                .setView(scrollView)
-                .setCancelable(false)
-                .setNegativeButton("关闭", null)
-                .create();
-        dialog.show();
-
-        // 安装期间禁用关闭按钮
-        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
-
-        AdbPermissionHelper adbHelper = new AdbPermissionHelper(getContext());
-        adbHelper.installApk(apkFile.getAbsolutePath(), new AdbPermissionHelper.Callback() {
-            @Override
-            public void onLog(String message) {
-                if (getContext() == null) return;
-                logView.append(message + "\n");
-                scrollView.post(() -> scrollView.fullScroll(View.FOCUS_DOWN));
+    private boolean launchUpdateInstaller(java.io.File apkFile) {
+        if (EvsRecordingService.isRunning()) {
+            Toast.makeText(requireContext(), "请先停止录像再安装", Toast.LENGTH_LONG).show();
+            return false;
+        }
+        try {
+            if (!requireContext().getPackageManager().canRequestPackageInstalls()) {
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        android.net.Uri.fromParts("package", requireContext().getPackageName(), null)));
+                return false;
             }
-
-            @Override
-            public void onComplete(boolean allSuccess) {
-                if (dialog.isShowing()) {
-                    dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
-                }
-                if (!allSuccess) {
-                    if (getContext() != null) {
-                        Toast.makeText(getContext(),
-                                "ADB 安装失败，请尝试手动安装",
-                                Toast.LENGTH_LONG).show();
-                    }
-                }
-                // 安装成功后 app 会被系统重启，不需要额外处理
+            if (!apkFile.isFile()) {
+                Toast.makeText(requireContext(), "更新包已被清理，请重新下载", Toast.LENGTH_LONG).show();
+                return false;
             }
-        });
+            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(requireContext(),
+                    requireContext().getPackageName() + ".fileprovider", apkFile);
+            Intent install = new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(install);
+            return true;
+        } catch (RuntimeException e) {
+            Toast.makeText(requireContext(), "车机未能打开安装器，请从官方发布页下载后手动覆盖安装",
+                    Toast.LENGTH_LONG).show();
+            return false;
+        }
     }
 
     // ==================== 日志上传相关方法 ====================

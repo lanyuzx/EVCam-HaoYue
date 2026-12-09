@@ -61,11 +61,9 @@ public class TransparentBootActivity extends Activity {
         // - 用户启用了"启动自动录制"功能（需要摄像头，必须启动 Activity）
         // 【不再需要启动 MainActivity】：
         // - 远程服务（钉钉/Telegram）已在 CameraForegroundService 中启动
-        // - 悬浮窗已在 CameraForegroundService 中启动
         AppConfig appConfig = new AppConfig(this);
         
         boolean shouldAutoRecord = appConfig.isAutoStartRecording();
-        boolean shouldShowFloatingWindow = appConfig.isFloatingWindowEnabled();
         
         // 仅用于日志记录
         DingTalkConfig dingTalkConfig = new DingTalkConfig(this);
@@ -76,9 +74,6 @@ public class TransparentBootActivity extends Activity {
         
         if (hasRemoteService) {
             AppLog.d(TAG, "远程服务已在 CameraForegroundService 中启动，无需启动 MainActivity");
-        }
-        if (shouldShowFloatingWindow) {
-            AppLog.d(TAG, "悬浮窗已在 CameraForegroundService 中启动，无需启动 MainActivity");
         }
         
         // 只有自动录制需要启动 MainActivity（因为需要摄像头）

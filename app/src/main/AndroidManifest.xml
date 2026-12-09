@@ -15,6 +15,7 @@
     <!-- Android 13+ 媒体权限 -->
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Android 11+ 所有文件访问权限（用于访问U盘公共目录） -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
@@ -66,6 +67,7 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.Cam">
+        <meta-data android:name="com.kooo.evcam.UPDATE_TRACK" android:value="haoyue-l-2023" />
 
         <!-- 高优先级保活 Provider：在应用启动的最早阶段初始化服务 -->
         <!-- initOrder="2147483647" 确保最先执行（参考保活效果好的应用） -->
@@ -89,7 +91,8 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTask">
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.Cam.Launch">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
@@ -130,18 +133,13 @@
         <!-- 前台服务：用于后台录制保护 -->
         <service
             android:name=".CameraForegroundService"
-            android:foregroundServiceType="camera"
+            android:foregroundServiceType="camera|dataSync"
             android:exported="false" />
 
         <!-- EVS 四路后台录制服务：Activity 退后台也继续录 -->
         <service
             android:name=".EvsRecordingService"
             android:foregroundServiceType="dataSync"
-            android:exported="false" />
-
-        <!-- 悬浮窗服务：显示悬浮录制按钮 -->
-        <service
-            android:name=".FloatingWindowService"
             android:exported="false" />
 
         <!-- 补盲选项服务 (副屏显示+主屏悬浮窗) -->

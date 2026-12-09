@@ -3,8 +3,10 @@
 # 用法：
 #   1. 车主把安装码发给你，复制到剪贴板
 #   2. 双击本文件
-#   3. 直接回车 = 永久授权；输入 365 = 一年
-#   4. 生成的授权码会自动复制到剪贴板，直接粘贴给车主
+#   3. 生成的 9 位注册码会自动复制到剪贴板，直接粘贴给车主
+
+# 2026-11-28 决策：固定通用码（作者/售后）、旧 6 位码以及
+# ECDSA 长授权码均已全部移除，授权只保留 9 位注册码。
 
 set -u
 cd "$(dirname "$0")" || exit 1
@@ -30,25 +32,12 @@ if [ -z "$CODE" ]; then
     exit 1
 fi
 
-DAYS="${2:-}"
-if [ -z "$DAYS" ]; then
-    read -r -p "有效期天数（直接回车 = 永久 6 位短码；输入天数 = 长码）: " DAYS
-fi
-if [ -z "$DAYS" ]; then
-    DAYS=0
-fi
-
 echo
 echo "安装码: $CODE"
-if [ "$DAYS" = "0" ]; then
-    echo "有效期: 永久"
-else
-    echo "有效期: $DAYS 天"
-fi
 echo
 
 ERR_FILE="$(mktemp)"
-LICENSE_TEXT="$(python3 keygen.py "$CODE" --days "$DAYS" 2>"$ERR_FILE")"
+LICENSE_TEXT="$(python3 keygen.py "$CODE" 2>"$ERR_FILE")"
 STATUS=$?
 cat "$ERR_FILE" >&2
 rm -f "$ERR_FILE"
@@ -63,11 +52,11 @@ fi
 printf '%s' "$LICENSE_TEXT" | pbcopy
 
 echo "--------------------------------------"
-echo "授权码（已复制到剪贴板）："
+echo "9 位注册码（已复制到剪贴板）："
 echo
 echo "$LICENSE_TEXT"
 echo
 echo "--------------------------------------"
-echo "直接把授权码粘贴给车主即可。"
+echo "直接把注册码粘贴给车主即可。"
 echo
 read -r -p "按回车关闭..."

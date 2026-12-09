@@ -282,6 +282,9 @@ public class AppConfig {
     public static final int SEGMENT_DURATION_3_MIN = 3;
     public static final int SEGMENT_DURATION_5_MIN = 5;
 
+    /** v152：分段时长默认值 5 分钟 -> 3 分钟的一次性迁移标记。 */
+    private static final String KEY_SEGMENT_3MIN_MIGRATION = "segment_3min_migration_v1";
+
     // 悬浮窗大小常量
     public static final int FLOATING_SIZE_TINY = 32;        // 超小
     public static final int FLOATING_SIZE_EXTRA_SMALL = 40; // 特小
@@ -420,6 +423,22 @@ public class AppConfig {
         StorageHelper.initAppContext(this.context);
         migrateEvsLoopDefaults();
         migrateEvsQualityDefaults();
+        migrateSegmentDefault3Min();
+    }
+
+    /**
+     * v152：车机 HEVC 编码器发紫缺陷回退 AVC 后，为控制单文件大小
+     * （单段 5 分钟约 450MB -> 3 分钟约 270MB），分段时长默认值由 5 分钟调整为 3 分钟。
+     * 只执行一次；手动设过 1/3 分钟的设备不受影响。
+     */
+    private void migrateSegmentDefault3Min() {
+        if (prefs.getBoolean(KEY_SEGMENT_3MIN_MIGRATION, false)) return;
+        int segment = prefs.getInt(KEY_SEGMENT_DURATION_MINUTES, -1);
+        if (segment == -1 || segment == SEGMENT_DURATION_5_MIN) {
+            prefs.edit().putInt(KEY_SEGMENT_DURATION_MINUTES, SEGMENT_DURATION_3_MIN).apply();
+        }
+        prefs.edit().putBoolean(KEY_SEGMENT_3MIN_MIGRATION, true).apply();
+        AppLog.d(TAG, "分段时长默认值迁移: 分段=3分钟");
     }
 
     /**
@@ -1776,10 +1795,10 @@ public class AppConfig {
 
     /**
      * 获取分段时长（分钟）
-     * @return 分段时长，单位分钟，默认为5分钟
+     * @return 分段时长，单位分钟，默认为 3 分钟（v152 起）
      */
     public int getSegmentDurationMinutes() {
-        return prefs.getInt(KEY_SEGMENT_DURATION_MINUTES, SEGMENT_DURATION_5_MIN);
+        return prefs.getInt(KEY_SEGMENT_DURATION_MINUTES, SEGMENT_DURATION_3_MIN);
     }
 
     /**

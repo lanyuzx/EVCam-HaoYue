@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * 存储清理管理器
  * 自动删除超过限制的旧视频和图片文件
- *
+ * 
  * 功能：
  * - 冷启动30秒后执行首次检测
  * - 每隔1小时执行定期检测
@@ -26,32 +26,32 @@ import java.util.concurrent.TimeUnit;
  */
 public class StorageCleanupManager {
     private static final String TAG = "StorageCleanupManager";
-
+    
     // 定时任务延迟
     private static final long INITIAL_DELAY_MS = 30 * 1000;  // 冷启动后30秒
     private static final long PERIODIC_INTERVAL_MS = 60 * 60 * 1000;  // 每1小时
-
+    
     // 额外删除比例（20%）
     private static final double EXTRA_DELETE_RATIO = 0.20;
-
+    
     // GB 转 字节
     private static final long GB_TO_BYTES = 1024L * 1024L * 1024L;
 
     private static final java.util.concurrent.ExecutorService NOW_EXECUTOR =
             Executors.newSingleThreadExecutor();
-
+    
     // 内部存储低空间阈值（3GB）
     private static final long LOW_SPACE_THRESHOLD_BYTES = 3L * GB_TO_BYTES;
-
+    
     // 低空间强制清理比例（删除20%的已用空间，保留80%）
     private static final double LOW_SPACE_CLEANUP_RATIO = 0.20;
-
+    
     private final Context context;
     private final AppConfig appConfig;
     private ScheduledExecutorService scheduler;
     private Handler mainHandler;
     private boolean isRunning = false;
-
+    
     public StorageCleanupManager(Context context) {
         this.context = context.getApplicationContext();
         this.appConfig = new AppConfig(context);
@@ -76,17 +76,15 @@ public class StorageCleanupManager {
 
     private void performVideoCleanupQuiet(String protectedSegment) {
         try {
-            // U盘存储时按U盘容量自动匹配上限，内部存储时沿用用户设置。
-            int limitGb = appConfig.getEffectiveVideoStorageLimitGb();
+            int limitGb = appConfig.getVideoStorageLimitGb();
             if (limitGb <= 0) return;
-            cleanupDirectory(StorageHelper.getVideoDir(context),
+            cleanupDirectory(getVideoQuotaDirectory(),
                     limitGb * GB_TO_BYTES, "视频", protectedSegment);
         } catch (Throwable t) {
             AppLog.w(TAG, "静默视频清理失败: " + t.getMessage());
         }
     }
-
-
+    
     /**
      * 启动存储清理任务
      * 冷启动30秒后执行首次检测，之后每隔1小时执行一次
@@ -97,13 +95,13 @@ public class StorageCleanupManager {
             AppLog.d(TAG, "存储清理任务已在运行");
             return;
         }
-
+        
         isRunning = true;
         scheduler = Executors.newSingleThreadScheduledExecutor();
-
+        
         // 30秒后执行首次检测
         scheduler.schedule(this::performCleanup, INITIAL_DELAY_MS, TimeUnit.MILLISECONDS);
-
+        
         // 每1小时执行一次定期检测
         scheduler.scheduleAtFixedRate(
             this::performCleanup,
@@ -111,11 +109,11 @@ public class StorageCleanupManager {
             PERIODIC_INTERVAL_MS,
             TimeUnit.MILLISECONDS
         );
-
+        
         AppLog.d(TAG, "存储清理任务已启动：30秒后首次检测，之后每1小时检测一次");
-        AppLog.d(TAG, "视频限制: " + appConfig.getEffectiveVideoStorageLimitGb() + " GB, 图片限制: " + appConfig.getPhotoStorageLimitGb() + " GB");
+        AppLog.d(TAG, "视频限制: " + appConfig.getVideoStorageLimitGb() + " GB, 图片限制: " + appConfig.getPhotoStorageLimitGb() + " GB");
     }
-
+    
     /**
      * 停止存储清理任务
      */
@@ -127,23 +125,23 @@ public class StorageCleanupManager {
         isRunning = false;
         AppLog.d(TAG, "存储清理任务已停止");
     }
-
+    
     /**
      * 执行清理任务
      */
     private void performCleanup() {
         AppLog.d(TAG, "开始执行存储清理检测...");
-
+        
         // 首先检测内部存储低空间情况（强制清理）
         performLowSpaceCleanupIfNeeded();
-
-        int videoLimitGb = appConfig.getEffectiveVideoStorageLimitGb();
+        
+        int videoLimitGb = appConfig.getVideoStorageLimitGb();
         int photoLimitGb = appConfig.getPhotoStorageLimitGb();
-
+        
         // 检测并清理视频
         if (videoLimitGb > 0) {
             CleanupResult videoResult = cleanupDirectory(
-                StorageHelper.getVideoDir(context),
+                getVideoQuotaDirectory(),
                 videoLimitGb * GB_TO_BYTES,
                 "视频",
                 null
@@ -152,7 +150,7 @@ public class StorageCleanupManager {
                 showCleanupNotification(videoResult, "视频");
             }
         }
-
+        
         // 检测并清理图片
         if (photoLimitGb > 0) {
             CleanupResult photoResult = cleanupDirectory(
@@ -165,10 +163,10 @@ public class StorageCleanupManager {
                 showCleanupNotification(photoResult, "图片");
             }
         }
-
+        
         AppLog.d(TAG, "存储清理检测完成");
     }
-
+    
     /**
      * 内部存储低空间时强制清理
      * 当使用内部存储且可用空间低于3GB时，强制清理20%的已用空间
@@ -176,32 +174,32 @@ public class StorageCleanupManager {
     private void performLowSpaceCleanupIfNeeded() {
         // 检测当前是否使用内部存储
         boolean usingInternal = !appConfig.isUsingExternalSdCard() || StorageHelper.isSdCardFallback(context);
-
+        
         if (!usingInternal) {
             // 使用U盘，不需要强制清理
             return;
         }
-
+        
         // 获取内部存储可用空间
         File internalDir = android.os.Environment.getExternalStorageDirectory();
         long availableSpace = StorageHelper.getAvailableSpace(internalDir);
-
+        
         AppLog.d(TAG, "内部存储可用空间: " + StorageHelper.formatSize(availableSpace));
-
+        
         if (availableSpace < 0 || availableSpace >= LOW_SPACE_THRESHOLD_BYTES) {
             // 空间充足，不需要清理
             return;
         }
-
+        
         AppLog.w(TAG, "内部存储空间不足（<3GB），开始强制清理...");
-
+        
         // 强制清理视频（删除20%的已用空间）
         File videoDir = StorageHelper.getVideoDir(context, false);
         CleanupResult videoResult = cleanupByPercentage(videoDir, LOW_SPACE_CLEANUP_RATIO, "视频");
         if (videoResult.deletedCount > 0) {
             showLowSpaceCleanupNotification(videoResult, "视频");
         }
-
+        
         // 强制清理图片（删除20%的已用空间）
         File photoDir = StorageHelper.getPhotoDir(context, false);
         CleanupResult photoResult = cleanupByPercentage(photoDir, LOW_SPACE_CLEANUP_RATIO, "图片");
@@ -209,7 +207,7 @@ public class StorageCleanupManager {
             showLowSpaceCleanupNotification(photoResult, "图片");
         }
     }
-
+    
     /**
      * 按比例清理目录（删除指定比例的已用空间）
      * @param directory 目标目录
@@ -221,7 +219,7 @@ public class StorageCleanupManager {
         if (directory == null || !directory.exists() || !directory.isDirectory()) {
             return new CleanupResult();
         }
-        File[] files = directory.listFiles(File::isFile);
+        File[] files = directory.listFiles(StorageCleanupManager::isCleanupFile);
         if (files == null || files.length == 0) {
             return new CleanupResult();
         }
@@ -233,18 +231,18 @@ public class StorageCleanupManager {
                 + "，目标 " + StorageHelper.formatSize(targetSize));
         return deleteSegments(directory, targetSize, typeName, null);
     }
-
+    
     /**
      * 显示低空间强制清理通知
      */
     private void showLowSpaceCleanupNotification(CleanupResult result, String typeName) {
         mainHandler.post(() -> {
-            String message = "内部存储空间不足，已清理" + typeName + " " +
+            String message = "内部存储空间不足，已清理" + typeName + " " + 
                     result.deletedCount + "个文件（" + StorageHelper.formatSize(result.deletedSize) + "）";
             Toast.makeText(context, message, Toast.LENGTH_LONG).show();
         });
     }
-
+    
     /**
      * 清理指定目录
      * @param directory 目标目录
@@ -259,7 +257,7 @@ public class StorageCleanupManager {
             AppLog.w(TAG, typeName + "目录不存在: " + (directory != null ? directory.getAbsolutePath() : "null"));
             return result;
         }
-        File[] files = directory.listFiles(File::isFile);
+        File[] files = directory.listFiles(StorageCleanupManager::isCleanupFile);
         if (files == null || files.length == 0) {
             AppLog.d(TAG, typeName + "目录为空");
             return result;
@@ -292,7 +290,7 @@ public class StorageCleanupManager {
                                          String typeName, String protectedSegment) {
         final int MIN_KEEP_SEGMENTS = 2;
         CleanupResult result = new CleanupResult();
-        File[] files = directory.listFiles(File::isFile);
+        File[] files = directory.listFiles(StorageCleanupManager::isCleanupFile);
         if (files == null || files.length == 0) return result;
 
         long current = 0;
@@ -354,10 +352,16 @@ public class StorageCleanupManager {
         return result;
     }
 
-    /**
-     * 文件名 yyyyMMdd_HHmmss_front.mp4 -> yyyyMMdd_HHmmss 分段键。
-     * 不是四路后缀的文件（例如照片）各自成组，避免把一整天的照片当成一段删掉。
-     */
+    private File getVideoQuotaDirectory() {
+        return appConfig.isEvsModeEnabled()
+                ? StorageHelper.getVideoDir(context, false) : StorageHelper.getVideoDir(context);
+    }
+
+    private static boolean isCleanupFile(File file) {
+        return file.isFile() && !file.getName().endsWith(EvsUsbRelay.PART_SUFFIX);
+    }
+
+    /** 四路文件按时间戳分组，其它文件各自成组。 */
     private static String segmentKey(String name) {
         // 录制中的文件是 .mp4.tmp，先去掉 .tmp，再按四路后缀分组
         String base = name;
@@ -375,26 +379,26 @@ public class StorageCleanupManager {
         }
         return base;
     }
-
+    
     /**
      * 显示清理通知
      */
     private void showCleanupNotification(CleanupResult result, String typeName) {
         mainHandler.post(() -> {
-            String message = "已清理" + typeName + "：删除 " + result.deletedCount + " 个文件，释放 " +
+            String message = "已清理" + typeName + "：删除 " + result.deletedCount + " 个文件，释放 " + 
                     StorageHelper.formatSize(result.deletedSize);
             Toast.makeText(context, message, Toast.LENGTH_LONG).show();
             AppLog.d(TAG, "清理通知: " + message);
         });
     }
-
+    
     /**
      * 手动触发清理（用于测试或用户手动清理）
      */
     public void manualCleanup() {
         new Thread(this::performCleanup).start();
     }
-
+    
     /**
      * 获取当前视频占用大小
      * @return 占用大小（字节）
@@ -402,7 +406,7 @@ public class StorageCleanupManager {
     public long getVideoUsedSize() {
         return getDirectorySize(StorageHelper.getVideoDir(context));
     }
-
+    
     /**
      * 获取当前图片占用大小
      * @return 占用大小（字节）
@@ -410,7 +414,7 @@ public class StorageCleanupManager {
     public long getPhotoUsedSize() {
         return getDirectorySize(StorageHelper.getPhotoDir(context));
     }
-
+    
     /**
      * 获取目录中所有文件的总大小
      */
@@ -418,20 +422,20 @@ public class StorageCleanupManager {
         if (directory == null || !directory.exists() || !directory.isDirectory()) {
             return 0;
         }
-
+        
         File[] files = directory.listFiles(File::isFile);
-
+        
         if (files == null) {
             return 0;
         }
-
+        
         long totalSize = 0;
         for (File file : files) {
             totalSize += file.length();
         }
         return totalSize;
     }
-
+    
     /**
      * 清理结果
      */

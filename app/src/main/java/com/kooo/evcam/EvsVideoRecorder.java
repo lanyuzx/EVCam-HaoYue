@@ -35,21 +35,31 @@ public class EvsVideoRecorder {
 
     private static final String MIME_AVC = MediaFormat.MIMETYPE_VIDEO_AVC;
     private static final String MIME_HEVC = MediaFormat.MIMETYPE_VIDEO_HEVC;
+    /**
+     * HEVC 总开关（2026-11-28 决策，勿轻易回退）。
+     * 实车验证发现车机 HEVC 硬编码器的帧间预测通路存在驱动级缺陷：
+     * I 帧颜色正常，P/B 帧 UV 全画面饱和(≈250)致整幅发紫，回放与实时预览同现；
+     * 且该编码器实测无视 GOP/CBR 目标并擅自插入 B 帧（29 秒仅 2 个 I 帧、
+     * 均码率仅约 500kbps、帧率跌至 6.5fps）。
+     * 供应商驱动修复前禁用 HEVC，恢复时改回 true 即可。
+     */
+    private static final boolean HEVC_ENABLED = false;
     /** HEVC 同画质约需 AVC 的 70% 码率；不支持 HEVC 时回退 AVC 原码率。 */
     private static final float HEVC_BITRATE_SCALE = 0.70f;
     private static final String PREF_ENCODER = "evs_encoder";
     private static final String KEY_HEVC_DISABLED = "hevc_disabled";
     // 每路队列 6 帧吸收编码抖动；帧缓冲由共享 EvsFramePool 统一管理。
     private static final long MIN_VALID_FILE_SIZE = 1024;
+    private static final long STALL_TIMEOUT_MS = 5_000;
+    private static final long STALL_RESTART_COOLDOWN_MS = 30_000;
 
     private static final int COLOR_NV12 = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar; // 21
     private static final int COLOR_I420 = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar;     // 19
 
     // 画质参数在 applyQualityConfig() 中按设置刷新，下个分段生效。
-    private int bitrate = 2_500_000;
-    private int effectiveBitrate = 2_500_000;
+    private int bitrate = 3_000_000;
+    private int effectiveBitrate = 3_000_000;
     private String mime = MIME_AVC;
-    private String bitrateMode = "default";
     private int frameRate = 10;
     private int iFrameIntervalSec = 2;
     private long minFrameIntervalNs = 100_000_000L;
@@ -71,15 +81,20 @@ public class EvsVideoRecorder {
     private String currentTimestamp;
     private long segmentOpenAtMs;
     private int receivedFrames;
+    private long lastOutputAtMs;
+    private long lastInputAtMs;
+    private long lastStallRestartAtMs = -STALL_RESTART_COOLDOWN_MS;
+    private int framesSinceOutput;
+    private final Runnable encodeTask = this::encodeLoop;
     /** HEVC 运行时资源不足时置位，后续分段直接用 AVC，避免重复失败。 */
     private boolean forceAvc;
+    /** 分段开始时的墙钟时间，用于把帧的 monotonic 时间换算成录制时间。 */
+    private long segmentWallStartMs;
 
     private final ArrayBlockingQueue<EvsFrame> queue = new ArrayBlockingQueue<>(6);
     private byte[] nv12;
-    private EvsTimestampWatermark timestampWatermark;
-    private boolean timestampWatermarkEnabled;
-    /** 本分段是否写在中转缓存目录（回到 U 盘需要交给 FileTransferManager）。 */
-    private volatile boolean relayMode;
+    /** 右上角时间角标；关闭时间角标时为 null。 */
+    private EvsTimestampOverlay timestampOverlay;
     private final MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
     private volatile long droppedFrames;
     private volatile long lastDropLogAt;
@@ -95,46 +110,44 @@ public class EvsVideoRecorder {
         this.width = width;
         this.height = height;
         // 23 款 VF11 的 MTK HEVC 编码器不支持 4 路并发，默认直接用 AVC；
-        // 其它车型仍 HEVC 优先，运行期失败会回退并持久化 hevc_disabled。
-        forceAvc = AppConfig.isAvmHookDevice()
+        // 2026-11-28 起总开关 HEVC_ENABLED=false，HEVC 驱动发紫缺陷修复前一律 AVC。
+        forceAvc = !HEVC_ENABLED
+                || AppConfig.isAvmHookDevice()
                 || this.context.getSharedPreferences(PREF_ENCODER, Context.MODE_PRIVATE)
                         .getBoolean(KEY_HEVC_DISABLED, false);
         applyQualityConfig();
         nv12 = new byte[width * height * 3 / 2];
+        if (new AppConfig(context).isTimestampWatermarkEnabled()) {
+            timestampOverlay = new EvsTimestampOverlay(width, height);
+        }
+        AppLog.i(TAG, "avcOnly=" + forceAvc + " position=" + position
+                + " timestampOverlay=" + (timestampOverlay != null));
     }
 
     /**
-     * 读取当前 EVS 画质设置（v113 保守模式，daemon 10fps）。
-     *
-     * <p>省存储策略（2026-12-08）：23 款只能走 AVC，且大量时间是停车/低速的静止画面。
-     * 用 VBR 而不是固定码率，静止时码率会自动降到很低；下面的数值是<b>上限</b>。
-     * <pre>
-     *   标准：1.5Mbps 上限，10fps，2 秒 I 帧  —— 日常够看，最省空间
-     *   清晰：2.5Mbps 上限，10fps，2 秒 I 帧  —— 默认，平衡画质与体积
-     *   证据：4Mbps  上限，10fps，1 秒 I 帧  —— 要看清车牌/细节时用
-     * </pre>
-     * 相比原来 4/6Mbps 的固定码率，静止画面上限不再被占满，实际体积可降一半以上。
+     * 读取当前 EVS 画质设置（v113 保守模式，daemon 10fps）：
+     *   标准：2Mbps/路，10fps，2 秒 I 帧
+     *   清晰：3Mbps/路，10fps，2 秒 I 帧（默认）
+     *   证据：6Mbps/路，10fps，1 秒 I 帧
      * 分段切换时会重新调用，设置改完下个分段生效。
      */
     private void applyQualityConfig() {
-        AppConfig config = new AppConfig(context);
-        int quality = config.getEvsQuality();
-        timestampWatermarkEnabled = config.isTimestampWatermarkEnabled();
+        int quality = new AppConfig(context).getEvsQuality();
         switch (quality) {
             case AppConfig.EVS_QUALITY_EVIDENCE:
-                bitrate = 4_000_000;
+                bitrate = 6_000_000;
                 frameRate = 10;
                 iFrameIntervalSec = 1;
                 break;
             case AppConfig.EVS_QUALITY_CLEAR:
-                bitrate = 2_500_000;
+                bitrate = 3_000_000;
                 frameRate = 10;
                 // GOP 2s：减少关键帧开销，同码率下画面更稳。
                 iFrameIntervalSec = 2;
                 break;
             case AppConfig.EVS_QUALITY_STANDARD:
             default:
-                bitrate = 1_500_000;
+                bitrate = 2_000_000;
                 frameRate = 10;
                 iFrameIntervalSec = 2;
                 break;
@@ -205,18 +218,23 @@ public class EvsVideoRecorder {
 
     private void openSegment(String timestamp) {
         if (!running) return;
+        currentTimestamp = timestamp;
         try {
             // 用户可能在上个分段修改了画质，这里重新读取。
             applyQualityConfig();
-            if (timestampWatermarkEnabled && timestampWatermark == null) {
-                timestampWatermark = new EvsTimestampWatermark(width, height);
+            // 时间角标开关允许在下个分段生效。
+            if (new AppConfig(context).isTimestampWatermarkEnabled()) {
+                if (timestampOverlay == null) {
+                    timestampOverlay = new EvsTimestampOverlay(width, height);
+                }
+            } else {
+                timestampOverlay = null;
             }
 
-            // 中转写入开启时先写内部缓存，分段结束后再由 FileTransferManager
-            // 搬到 U 盘（带空间保护、原子改名），避免U盘慢速导致丢帧。
-            relayMode = relayEnabled();
-            File dir = relayMode ? relayDir() : StorageHelper.getFinalVideoDir(context);
-            if (dir == null || (!dir.exists() && !dir.mkdirs())) {
+            File dir = new AppConfig(context).isUsingExternalSdCard()
+                    ? EvsUsbRelay.getPendingDirectory(context)
+                    : StorageHelper.getFinalVideoDir(context);
+            if (dir == null || (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory())) {
                 AppLog.e(TAG, "no video dir");
                 return;
             }
@@ -224,9 +242,11 @@ public class EvsVideoRecorder {
             // 正在写入、没有 moov 的半成品 mp4。
             cleanupStaleTemp(dir);
             currentFile = new File(dir, timestamp + "_" + position + ".mp4.tmp");
-            currentTimestamp = timestamp;
             segmentOpenAtMs = SystemClock.uptimeMillis();
             receivedFrames = 0;
+            lastOutputAtMs = segmentOpenAtMs;
+            lastInputAtMs = segmentOpenAtMs;
+            framesSinceOutput = 0;
 
             if (!createEncoder()) {
                 AppLog.e(TAG, "no usable AVC/HEVC encoder");
@@ -238,17 +258,17 @@ public class EvsVideoRecorder {
             trackIndex = -1;
             muxerStarted = false;
             segmentStartNs = System.nanoTime();
+            segmentWallStartMs = System.currentTimeMillis();
             lastPtsSlot = -1;
             firstPtsSlot = -1;
 
             AppLog.i(TAG, "segment open " + currentFile.getAbsolutePath()
                     + " fmt=" + colorFormat + " codec=" + mime
                     + " bitrate=" + effectiveBitrate
-                    + " fps=" + frameRate + " gop=" + iFrameIntervalSec + "s" + " mode=" + bitrateMode
-                    + " timestampWatermark=" + timestampWatermarkEnabled);
+                    + " fps=" + frameRate + " gop=" + iFrameIntervalSec + "s");
 
             if (handler != null) {
-                handler.post(this::encodeLoop);
+                handler.post(encodeTask);
             }
         } catch (Throwable t) {
             AppLog.e(TAG, "openSegment failed: " + t, t);
@@ -258,6 +278,13 @@ public class EvsVideoRecorder {
 
     private void encodeLoop() {
         if (!running || encoder == null) return;
+        long now = SystemClock.uptimeMillis();
+        if (framesSinceOutput >= 10 && now - lastOutputAtMs >= STALL_TIMEOUT_MS
+                && now - lastStallRestartAtMs >= STALL_RESTART_COOLDOWN_MS
+                && now - lastInputAtMs < 1_000) {
+            restartStalledSegment(now);
+            return;
+        }
         // HEVC 在本车 4 路并发时可能报资源不足（0x80001005）且无输出。
         // 3 秒内没有输出格式/关键帧就自动切 AVC，保证录制不中断。
         if (!forceAvc && muxer != null && !muxerStarted
@@ -280,6 +307,8 @@ public class EvsVideoRecorder {
             EvsFrame frame = queue.poll(20, TimeUnit.MILLISECONDS);
             if (frame != null) {
                 receivedFrames++;
+                framesSinceOutput++;
+                lastInputAtMs = SystemClock.uptimeMillis();
                 try {
                     encodeFrame(frame);
                 } finally {
@@ -289,14 +318,28 @@ public class EvsVideoRecorder {
 
             drainEncoder(false);
             if (handler != null) {
-                handler.post(this::encodeLoop);
+                handler.post(encodeTask);
             }
         } catch (InterruptedException ie) {
             Thread.currentThread().interrupt();
         } catch (Throwable t) {
             AppLog.e(TAG, "encodeLoop failed: " + t, t);
-            if (handler != null) handler.postDelayed(this::encodeLoop, 100);
+            if (now - lastStallRestartAtMs >= STALL_RESTART_COOLDOWN_MS) {
+                restartStalledSegment(now);
+            } else if (handler != null) {
+                handler.postDelayed(encodeTask, 100);
+            }
         }
+    }
+
+    private void restartStalledSegment(long now) {
+        lastStallRestartAtMs = now;
+        AppLog.w(TAG, position + " encoder stalled, reopening segment");
+        closeSegment();
+        clearQueue();
+        String timestamp = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+                .format(new java.util.Date());
+        openSegment(timestamp);
     }
 
     /**
@@ -335,24 +378,14 @@ public class EvsVideoRecorder {
                 } catch (Throwable ignored) {
                 }
                 applyCodecProfileIfSupported(enc, format, candidate);
-                // 省存储：优先用 VBR，静止/低速画面码率会自动降到很低，
-                // 长时间停车监控能省一半以上空间。CBR 会把上限固定占满，只作兜底。
+                // 低光/运动下 VBR 容易把码率压得太低，优先用 CBR 保住画面细节。
                 try {
                     MediaCodecInfo.CodecCapabilities caps =
                             enc.getCodecInfo().getCapabilitiesForType(candidate);
                     MediaCodecInfo.EncoderCapabilities ec = caps.getEncoderCapabilities();
-                    if (ec != null) {
-                        int vbr = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR;
-                        int cbr = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR;
-                        if (ec.isBitrateModeSupported(vbr)) {
-                            format.setInteger(MediaFormat.KEY_BITRATE_MODE, vbr);
-                            bitrateMode = "VBR";
-                            AppLog.i(TAG, "bitrate mode=VBR (upper bound " + target + ")");
-                        } else if (ec.isBitrateModeSupported(cbr)) {
-                            format.setInteger(MediaFormat.KEY_BITRATE_MODE, cbr);
-                            bitrateMode = "CBR";
-                            AppLog.i(TAG, "bitrate mode=CBR (VBR unsupported)");
-                        }
+                    int cbr = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR;
+                    if (ec != null && ec.isBitrateModeSupported(cbr)) {
+                        format.setInteger(MediaFormat.KEY_BITRATE_MODE, cbr);
                     }
                 } catch (Throwable ignored) {
                 }
@@ -452,12 +485,21 @@ public class EvsVideoRecorder {
             return;
         }
 
-        if (timestampWatermarkEnabled) {
-            // Socket timestamps use CLOCK_MONOTONIC, like Android's System.nanoTime().
-            // Use capture time rather than making queued frames look newer than they are.
-            long ageNs = Math.max(0L, System.nanoTime() - frame.timestampNs);
-            long wallTimeMs = System.currentTimeMillis() - ageNs / 1_000_000L;
-            timestampWatermark.draw(nv12, width, height, colorFormat == COLOR_NV12, wallTimeMs);
+        if (timestampOverlay != null) {
+            // 角标只改 Y 平面。优先用帧的采集时间，而不是编码线程当前时间：
+            // frame.timestampNs 与 segmentStartNs 都来自 CLOCK_MONOTONIC，
+            // 队列延迟不会再让角标比画面晚 1 秒。
+            long wallMs = System.currentTimeMillis();
+            if (frame.timestampNs > 0 && segmentWallStartMs > 0) {
+                long deltaMs = (frame.timestampNs - segmentStartNs) / 1_000_000L;
+                if (deltaMs < 0) deltaMs = 0;
+                long candidate = segmentWallStartMs + deltaMs;
+                // 采集时间不应超过当前时间太多；异常时回退到墙钟。
+                if (candidate <= System.currentTimeMillis() + 2000L) {
+                    wallMs = candidate;
+                }
+            }
+            timestampOverlay.draw(nv12, wallMs);
         }
 
         ByteBuffer input = encoder.getInputBuffer(inputIndex);
@@ -502,6 +544,8 @@ public class EvsVideoRecorder {
                     out.position(bufferInfo.offset);
                     out.limit(bufferInfo.offset + bufferInfo.size);
                     muxer.writeSampleData(trackIndex, out, bufferInfo);
+                    lastOutputAtMs = SystemClock.uptimeMillis();
+                    framesSinceOutput = 0;
                 }
             }
             encoder.releaseOutputBuffer(outIndex, false);
@@ -512,6 +556,8 @@ public class EvsVideoRecorder {
     }
 
     private void closeSegment() {
+        Handler h = handler;
+        if (h != null) h.removeCallbacks(encodeTask);
         try {
             if (encoder != null) {
                 // 不能再走 EOS 循环（ByteBuffer 输入没有 signalEndOfInputStream），
@@ -531,11 +577,13 @@ public class EvsVideoRecorder {
             encoder = null;
         }
 
+        boolean finalized = false;
         try {
             if (muxer != null) {
                 if (muxerStarted) {
                     try {
                         muxer.stop();
+                        finalized = true;
                     } catch (Throwable ignored) {
                     }
                 }
@@ -548,71 +596,22 @@ public class EvsVideoRecorder {
             trackIndex = -1;
         }
 
-        if (currentFile != null && currentFile.length() >= MIN_VALID_FILE_SIZE) {
-            // 先去掉 .tmp 后缀（仍留在当前目录），再决定是留在U盘还是交给中转。
-            File dest = new File(currentFile.getParentFile(),
-                    currentFile.getName().replace(".mp4.tmp", ".mp4"));
-            if (dest.exists()) dest.delete();
-            if (!currentFile.renameTo(dest)) {
-                AppLog.w(TAG, "segment rename failed " + currentFile.getName());
-                dest = null;
-            }
-            if (dest != null && relayMode) {
-                // 中转：源文件留在内部缓存，后台搬到U盘（空间不足会暂停并保留）。
-                File target = new File(StorageHelper.getFinalVideoDir(context), dest.getName());
-                try {
-                    FileTransferManager.getInstance(context).addTransferTask(dest, target,
-                            new FileTransferManager.TransferCallback() {
-                                @Override public void onTransferComplete(File source, File t) {
-                                    AppLog.i(TAG, "relay done " + t.getName());
-                                }
-
-                                @Override public void onTransferFailed(File source, File t,
-                                                                       String error) {
-                                    AppLog.w(TAG, "relay failed " + source.getName() + ": " + error);
-                                }
-                            });
-                    AppLog.i(TAG, "segment queued for relay " + dest.getAbsolutePath()
+        if (currentFile != null) {
+            if (!finalized || currentFile.length() < MIN_VALID_FILE_SIZE) {
+                currentFile.delete();
+                AppLog.w(TAG, "drop empty segment " + currentFile.getName());
+            } else {
+                File dest = new File(currentFile.getParentFile(),
+                        currentFile.getName().replace(".mp4.tmp", ".mp4"));
+                if (!dest.exists() && currentFile.renameTo(dest)) {
+                    AppLog.i(TAG, "segment close " + dest.getAbsolutePath()
                             + " size=" + dest.length());
-                } catch (Throwable t) {
-                    AppLog.e(TAG, "relay enqueue failed", t);
-                }
-            } else if (dest != null) {
-                AppLog.i(TAG, "segment close " + dest.getAbsolutePath()
-                        + " size=" + dest.length());
-            }
-        } else if (currentFile != null) {
-            currentFile.delete();
-            AppLog.w(TAG, "drop empty segment " + currentFile.getName());
-        }
-        if (relayMode) {
-            // 中转失败重试时不应把半截文件给 U 盘：只清理本次的临时残留。
-            File dir = relayDir();
-            File[] leftovers = dir.listFiles((d, name) ->
-                    name.endsWith(FileTransferManager.PART_SUFFIX));
-            if (leftovers != null) {
-                for (File f : leftovers) {
-                    if (f.lastModified() < System.currentTimeMillis() - 10 * 60_000L) {
-                        f.delete();
-                    }
+                } else {
+                    AppLog.w(TAG, "segment rename failed " + currentFile.getName());
                 }
             }
         }
         currentFile = null;
-    }
-
-    /** 当前是否走中转写入（只在U盘存储且开关开启时）。 */
-    private boolean relayEnabled() {
-        try {
-            return new AppConfig(context).shouldUseRelayWrite();
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    /** 中转写入时的缓存目录，与 StorageHelper.getRecordingDir 保持一致。 */
-    private File relayDir() {
-        return new File(context.getCacheDir(), FileTransferManager.TEMP_VIDEO_DIR);
     }
 
     /** 清掉上次崩溃/断电留下的半成品 .mp4.tmp（超过 10 分钟）。 */

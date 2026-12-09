@@ -2,18 +2,32 @@ package com.kooo.evcam.transfer;
 
 import android.content.Context;
 import android.net.wifi.WifiManager;
+import android.os.Environment;
 
 import com.kooo.evcam.AppLog;
+import com.kooo.evcam.CaptureProbe;
+import com.kooo.evcam.EvsUsbRelay;
+import com.kooo.evcam.LicenseRecoveryStore;
+import com.kooo.evcam.StorageHelper;
 
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.URLEncoder;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Map;
 
 import fi.iki.elonen.NanoHTTPD;
@@ -31,7 +45,8 @@ public class FileTransferServer extends NanoHTTPD {
     private TransferCallback callback;
     private int currentPort;
     private String currentIp;
-    private boolean inlinePreview;
+    // 二维码指向的起始路径（如 "/videos"、"/logs"），影响二维码 URL 与主页显示
+    private String startPath = "";
 
     public interface TransferCallback {
         void onServerStarted(String ipAddress, int port, String qrUrl);
@@ -55,9 +70,9 @@ public class FileTransferServer extends NanoHTTPD {
         this.currentIp = ipAddress;
     }
 
-    /** Allows a phone browser to play videos or display text instead of downloading them. */
-    public void setInlinePreview(boolean inlinePreview) {
-        this.inlinePreview = inlinePreview;
+    /** 设置二维码指向的起始路径（如 "/videos"、"/logs"），需在 start() 前调用。 */
+    public void setStartPath(String path) {
+        this.startPath = (path == null) ? "" : path;
     }
 
     @Override
@@ -65,11 +80,11 @@ public class FileTransferServer extends NanoHTTPD {
         super.start();
         currentPort = getListeningPort();
         currentIp = getHotspotIpAddress();
-        
-        AppLog.i(TAG, "文件传输服务器启动成功: " + currentIp + ":" + currentPort);
-        
+
+        AppLog.i(TAG, "文件传输服务器启动成功: " + currentIp + ":" + currentPort + startPath);
+
         if (callback != null) {
-            String qrUrl = "http://" + currentIp + ":" + currentPort;
+            String qrUrl = "http://" + currentIp + ":" + currentPort + startPath;
             callback.onServerStarted(currentIp, currentPort, qrUrl);
         }
     }
@@ -98,15 +113,29 @@ public class FileTransferServer extends NanoHTTPD {
                 return response;
             }
 
-            if (Method.HEAD.equals(method) && uri.startsWith("/download/")) {
-                String fileId = java.net.URLDecoder.decode(
-                        uri.substring("/download/".length()).replace("+", "%2B"), "UTF-8");
-                return serveFileHead(fileId);
-            }
-
             // 主页 - 文件列表
             if ("/".equals(uri) || "/index.html".equals(uri)) {
                 return serveFileListPage();
+            }
+
+            // 扫码看回放：手机端媒体库页面（视频 + 照片）
+            if ("/videos".equals(uri) || "/videos/".equals(uri)) {
+                return serveVideosPage();
+            }
+            if ("/api/videos".equals(uri)) {
+                return serveVideosJson();
+            }
+
+            // 扫码看日志：手机端日志页面
+            if ("/logs".equals(uri) || "/logs/".equals(uri)) {
+                return serveLogsPage();
+            }
+            if ("/api/logs".equals(uri)) {
+                return serveLogsJson();
+            }
+            // 一键下载诊断包（日志 + 探测报告 + 设备信息），发给作者
+            if ("/logs.zip".equals(uri) || "/api/logs.zip".equals(uri)) {
+                return serveLogsZip();
             }
 
             // API: 获取文件列表 JSON
@@ -128,15 +157,14 @@ public class FileTransferServer extends NanoHTTPD {
             if (uri.startsWith("/download/")) {
                 String fileId = uri.substring("/download/".length());
                 try {
-                    fileId = java.net.URLDecoder.decode(fileId.replace("+", "%2B"), "UTF-8");
-                } catch (Exception e) {
-                    AppLog.e(TAG, "URL解码失败: " + fileId, e);
+                    fileId = java.net.URLDecoder.decode(fileId, "UTF-8");
+                } catch (Exception e) {                    AppLog.e(TAG, "URL解码失败: " + fileId, e);
                     Response response = newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, 
                             "Invalid file ID encoding");
                     addCorsHeaders(response);
                     return response;
                 }
-                return serveFile(fileId, session);
+                return serveFile(session, fileId);
             }
 
             // 404
@@ -170,7 +198,7 @@ public class FileTransferServer extends NanoHTTPD {
         html.append("<meta http-equiv=\"Cache-Control\" content=\"no-cache, no-store, must-revalidate\">\n");
         html.append("<meta http-equiv=\"Pragma\" content=\"no-cache\">\n");
         html.append("<meta http-equiv=\"Expires\" content=\"0\">\n");
-        html.append("<title>文件传输 - EVCam</title>\n");
+        html.append("<title>豪越L四眼卫士</title>\n");
         html.append(getMacOSStyles());
         html.append(getFileBrowserStyles());
         html.append(getCombinedScript());
@@ -232,7 +260,8 @@ public class FileTransferServer extends NanoHTTPD {
                     boolean isVideo = ext.matches("mp4|avi|mov|mkv|flv|wmv");
                     boolean isAudio = ext.matches("mp3|wav|aac|ogg|flac|m4a");
                     boolean isPdf = ext.equals("pdf");
-                    boolean canPreview = isImage || isVideo || isAudio || isPdf || ext.equals("txt");
+                    boolean isText = ext.equals("txt") || ext.equals("log");
+                    boolean canPreview = isImage || isVideo || isAudio || isPdf || isText;
 
                     // 文件项容器
                     html.append("<div class=\"file-item\" style=\"display:flex;align-items:center;padding:12px 16px;border-bottom:1px solid #eee;\">\n");
@@ -620,7 +649,8 @@ public class FileTransferServer extends NanoHTTPD {
             "      var isVideo = ['mp4','avi','mov','mkv','flv','wmv'].indexOf(ext) >= 0;\n" +
             "      var isAudio = ['mp3','wav','aac','ogg','flac','m4a'].indexOf(ext) >= 0;\n" +
             "      var isPdf = ext === 'pdf';\n" +
-            "      var canPreview = isImage || isVideo || isAudio || isPdf || ext === 'txt';\n" +
+            "      var isText = ext === 'txt' || ext === 'log';\n" +
+            "      var canPreview = isImage || isVideo || isAudio || isPdf || isText;\n" +
             "      \n" +
             "      html += '<div style=\"display:flex;align-items:center;padding:12px 16px;border-bottom:1px solid #eee;\">';\n" +
             "      html += '<div onclick=\"' + (canPreview ? 'previewFile' : 'downloadDirect') + '(\\'' + filePath + '\\',\\'' + fileName.replace(/\\'/g, \"\\\\'\") + '\\')\" style=\"display:flex;align-items:center;flex:1;cursor:pointer;\">';\n" +
@@ -646,7 +676,7 @@ public class FileTransferServer extends NanoHTTPD {
             "  var isVideo = ['mp4','avi','mov','mkv','flv','wmv'].indexOf(ext) >= 0;\n" +
             "  var isAudio = ['mp3','wav','aac','ogg','flac','m4a'].indexOf(ext) >= 0;\n" +
             "  var isPdf = ext === 'pdf';\n" +
-            "  var isText = ext === 'txt';\n" +
+            "  var isText = ext === 'txt' || ext === 'log';\n" +
             "  var url = '/download/' + encodeURIComponent(fileId);\n" +
             "  \n" +
             "  var previewHtml = '';\n" +
@@ -659,7 +689,7 @@ public class FileTransferServer extends NanoHTTPD {
             "  } else if (isPdf) {\n" +
             "    previewHtml = '<iframe src=\"' + url + '\" style=\"width:100%;height:70vh;border:none;\"></iframe>';\n" +
             "  } else if (isText) {\n" +
-            "    previewHtml = '<iframe src=\"' + url + '\" style=\"width:100%;height:70vh;border:none;background:white;\"></iframe>';\n" +
+            "    previewHtml = '<pre id=\"preview-pre\" style=\"color:#eee;font-size:12px;white-space:pre-wrap;word-break:break-all;text-align:left;background:#111;padding:12px;border-radius:8px;max-height:70vh;overflow:auto;\">加载中...</pre>';\n" +
             "  }\n" +
             "  \n" +
             "  var overlay = document.createElement('div');\n" +
@@ -667,6 +697,26 @@ public class FileTransferServer extends NanoHTTPD {
             "  overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.9);z-index:10000;padding:20px;overflow:auto;';\n" +
             "  overlay.innerHTML = '<div style=\"text-align:right;margin-bottom:10px;\"><span onclick=\"closePreview()\" style=\"color:white;font-size:24px;cursor:pointer;padding:10px;\">&#10005;</span></div><div style=\"text-align:center;color:white;margin-bottom:10px;\">' + name + '</div>' + previewHtml;\n" +
             "  document.body.appendChild(overlay);\n" +
+            "  if (isText) loadTextPreview(url);\n" +
+            "}\n" +
+            "\n" +
+            "// 文本/日志预览：超长内容只展示末尾部分，避免手机卡顿\n" +
+            "function loadTextPreview(url) {\n" +
+            "  var xhr = new XMLHttpRequest();\n" +
+            "  xhr.open('GET', url, true);\n" +
+            "  xhr.onload = function() {\n" +
+            "    if (xhr.status !== 200) return;\n" +
+            "    var el = document.getElementById('preview-pre');\n" +
+            "    if (!el) return;\n" +
+            "    var text = xhr.responseText;\n" +
+            "    var LIMIT = 500000;\n" +
+            "    if (text.length > LIMIT) {\n" +
+            "      el.textContent = '（内容过长，仅显示末尾 ' + Math.round(LIMIT/1000) + 'K 字符，可下载查看全部）\\n\\n' + text.slice(-LIMIT);\n" +
+            "    } else {\n" +
+            "      el.textContent = text;\n" +
+            "    }\n" +
+            "  };\n" +
+            "  xhr.send();\n" +
             "}\n" +
             "\n" +
             "// 预设文件下载\n" +
@@ -702,7 +752,7 @@ public class FileTransferServer extends NanoHTTPD {
             "  var isVideo = ['mp4','avi','mov','mkv','flv','wmv'].indexOf(ext) >= 0;\n" +
             "  var isAudio = ['mp3','wav','aac','ogg','flac','m4a'].indexOf(ext) >= 0;\n" +
             "  var isPdf = ext === 'pdf';\n" +
-            "  var isText = ext === 'txt';\n" +
+            "  var isText = ext === 'txt' || ext === 'log';\n" +
             "  var url = '/download/' + path;\n" +
             "  \n" +
             "  var previewHtml = '';\n" +
@@ -715,7 +765,7 @@ public class FileTransferServer extends NanoHTTPD {
             "  } else if (isPdf) {\n" +
             "    previewHtml = '<iframe src=\"' + url + '\" style=\"width:100%;height:70vh;border:none;\"></iframe>';\n" +
             "  } else if (isText) {\n" +
-            "    previewHtml = '<iframe src=\"' + url + '\" style=\"width:100%;height:70vh;border:none;background:white;\"></iframe>';\n" +
+            "    previewHtml = '<pre id=\"preview-pre\" style=\"color:#eee;font-size:12px;white-space:pre-wrap;word-break:break-all;text-align:left;background:#111;padding:12px;border-radius:8px;max-height:70vh;overflow:auto;\">加载中...</pre>';\n" +
             "  }\n" +
             "  \n" +
             "  var overlay = document.createElement('div');\n" +
@@ -723,6 +773,7 @@ public class FileTransferServer extends NanoHTTPD {
             "  overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.9);z-index:10000;padding:20px;overflow:auto;';\n" +
             "  overlay.innerHTML = '<div style=\"text-align:right;margin-bottom:10px;\"><span onclick=\"closePreview()\" style=\"color:white;font-size:24px;cursor:pointer;padding:10px;\">&#10005;</span></div><div style=\"text-align:center;color:white;margin-bottom:10px;\">' + name + '</div>' + previewHtml;\n" +
             "  document.body.appendChild(overlay);\n" +
+            "  if (isText) loadTextPreview(url);\n" +
             "}\n" +
             "\n" +
             "function closePreview() {\n" +
@@ -809,6 +860,551 @@ public class FileTransferServer extends NanoHTTPD {
                   .replace(">", "&gt;")
                   .replace("\"", "&quot;")
                   .replace("'", "&#x27;");
+    }
+
+    // ==================== 扫码看回放（视频 + 照片库页面） ====================
+
+    /** 采集视频与照片库目录（内部存储 + U 盘，不依赖当前存储配置）。 */
+    private LinkedHashSet<File> collectMediaDirs() {
+        LinkedHashSet<File> dirs = new LinkedHashSet<>();
+        dirs.add(EvsUsbRelay.getPendingDirectory(context));
+        // 内部存储标准路径
+        dirs.add(new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), StorageHelper.VIDEO_DIR_NAME));
+        dirs.add(new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), StorageHelper.PHOTO_DIR_NAME));
+        // 当前配置的目录（可能是 U 盘）
+        try {
+            File videoDir = StorageHelper.getVideoDir(context);
+            File photoDir = StorageHelper.getPhotoDir(context);
+            if (videoDir != null) dirs.add(videoDir);
+            if (photoDir != null) dirs.add(photoDir);
+        } catch (Exception e) {
+            AppLog.e(TAG, "获取配置存储目录失败: " + e.getMessage());
+        }
+        // 遍历 /storage 下所有挂载点的 DCIM/EVCam_* 目录（覆盖未启用但存在的 U 盘）
+        try {
+            File storageRoot = new File("/storage");
+            File[] mounts = storageRoot.listFiles();
+            if (mounts != null) {
+                for (File mount : mounts) {
+                    if (!mount.isDirectory()) continue;
+                    dirs.add(new File(mount, "DCIM/" + StorageHelper.VIDEO_DIR_NAME));
+                    dirs.add(new File(mount, "DCIM/" + StorageHelper.PHOTO_DIR_NAME));
+                }
+            }
+        } catch (Exception e) {
+            AppLog.e(TAG, "扫描 /storage 失败: " + e.getMessage());
+        }
+        return dirs;
+    }
+
+    private boolean isVideoFile(String name) {
+        String lower = name.toLowerCase(Locale.US);
+        return lower.endsWith(".mp4") || lower.endsWith(".mov") || lower.endsWith(".mkv") || lower.endsWith(".avi") || lower.endsWith(".webm");
+    }
+
+    private boolean isPhotoFile(String name) {
+        String lower = name.toLowerCase(Locale.US);
+        return lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp");
+    }
+
+    /** 从文件名 yyyyMMdd_HHmmss_[pos] 解析日期与时刻，失败时退回文件修改时间。 */
+    private String[] parseMediaTime(File file) {
+        String name = file.getName();
+        String date = null;
+        String time = null;
+        if (name.length() >= 15 && name.matches("\\d{8}_\\d{6}.*")) {
+            date = name.substring(0, 4) + "-" + name.substring(4, 6) + "-" + name.substring(6, 8);
+            time = name.substring(9, 11) + ":" + name.substring(11, 13);
+        }
+        if (date == null) {
+            Date mtime = new Date(file.lastModified());
+            date = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(mtime);
+            time = new SimpleDateFormat("HH:mm", Locale.US).format(mtime);
+        }
+        return new String[]{date, time};
+    }
+
+    /** 从文件名解析机位（front/back/left/right 或 cam0~cam3 → 前/后/左/右）。 */
+    private String parsePosition(String name) {
+        String lower = name.toLowerCase(Locale.US);
+        if (lower.contains("front")) return "前";
+        if (lower.contains("back")) return "后";
+        if (lower.contains("left")) return "左";
+        if (lower.contains("right")) return "右";
+        // 兼容 cam 命名：机位映射 cam0=back, cam1=right, cam2=left, cam3=front
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("_cam([0-3])").matcher(lower);
+        if (m.find()) {
+            switch (m.group(1)) {
+                case "0": return "后";
+                case "1": return "右";
+                case "2": return "左";
+                case "3": return "前";
+            }
+        }
+        return "";
+    }
+
+    private Response serveVideosJson() {
+        StringBuilder videos = new StringBuilder();
+        StringBuilder photos = new StringBuilder();
+        int videoCount = 0;
+        int photoCount = 0;
+
+        // 按修改时间从新到旧
+        ArrayList<File> allFiles = new ArrayList<>();
+        for (File dir : collectMediaDirs()) {
+            File[] list = (dir.exists() && dir.isDirectory()) ? dir.listFiles() : null;
+            if (list == null) continue;
+            for (File f : list) {
+                if (f.isFile() && (isVideoFile(f.getName()) || isPhotoFile(f.getName()))) {
+                    allFiles.add(f);
+                }
+            }
+        }
+        Collections.sort(allFiles, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+
+        for (File f : allFiles) {
+            boolean isVideo = isVideoFile(f.getName());
+            StringBuilder target = isVideo ? videos : photos;
+            int count = isVideo ? videoCount : photoCount;
+            if (count >= 2000) continue; // 单类上限 2000 条，防止极端情况下 JSON 过大
+
+            String[] dt = parseMediaTime(f);
+            String pos = parsePosition(f.getName());
+
+            if (count > 0) target.append(",");
+            target.append("{");
+            target.append("\"name\":\"").append(escapeJson(f.getName())).append("\",");
+            target.append("\"path\":\"").append(escapeJson(f.getAbsolutePath())).append("\",");
+            target.append("\"date\":\"").append(escapeJson(dt[0])).append("\",");
+            target.append("\"time\":\"").append(escapeJson(dt[1])).append("\",");
+            target.append("\"pos\":\"").append(escapeJson(pos)).append("\",");
+            target.append("\"size\":\"").append(formatFileSize(f.length())).append("\"");
+            target.append("}");
+
+            if (isVideo) videoCount++;
+            else photoCount++;
+        }
+
+        String json = "{\"success\":true,\"videoCount\":" + videoCount + ",\"photoCount\":" + photoCount
+                + ",\"videos\":[" + videos + "],\"photos\":[" + photos + "]}";
+        Response response = newFixedLengthResponse(Response.Status.OK, "application/json; charset=UTF-8", json);
+        addCorsHeaders(response);
+        return response;
+    }
+
+    private Response serveVideosPage() {
+        StringBuilder html = new StringBuilder();
+        html.append("<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n");
+        html.append("<meta charset='UTF-8'>\n");
+        html.append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n");
+        html.append("<title>豪越L四眼卫士</title>\n");
+        html.append("<style>\n");
+        html.append("*{margin:0;padding:0;box-sizing:border-box;}\n");
+        html.append("body{font-family:-apple-system,'PingFang SC',sans-serif;background:#f2f2f7;color:#333;}\n");
+        html.append(".header{position:sticky;top:0;background:#fff;padding:14px 16px 10px;box-shadow:0 1px 4px rgba(0,0,0,.06);z-index:10;}\n");
+        html.append("h1{font-size:18px;text-align:center;}\n");
+        html.append(".tabs{display:flex;gap:8px;margin-top:10px;}\n");
+        html.append(".tab{flex:1;text-align:center;padding:8px 0;border-radius:8px;background:#f2f2f7;font-size:15px;color:#666;cursor:pointer;}\n");
+        html.append(".tab.active{background:#007aff;color:#fff;font-weight:600;}\n");
+        html.append(".content{padding:12px;}\n");
+        html.append(".date-head{font-size:15px;font-weight:600;color:#333;margin:14px 4px 8px;}\n");
+        html.append(".item{display:flex;align-items:center;background:#fff;border-radius:10px;padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 2px rgba(0,0,0,.04);}\n");
+        html.append(".item .icon{width:40px;height:40px;border-radius:8px;background:#e8f1ff;color:#007aff;display:flex;align-items:center;justify-content:center;font-size:20px;margin-right:10px;flex-shrink:0;}\n");
+        html.append(".item .icon.photo{background:#fff3e0;color:#ef6c00;}\n");
+        html.append(".item .info{flex:1;min-width:0;}\n");
+        html.append(".item .line1{font-size:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}\n");
+        html.append(".item .line2{font-size:12px;color:#999;margin-top:2px;}\n");
+        html.append(".btn{border:none;border-radius:6px;padding:7px 12px;font-size:13px;color:#fff;cursor:pointer;margin-left:6px;flex-shrink:0;}\n");
+        html.append(".btn-play{background:#4CAF50;}\n");
+        html.append(".btn-dl{background:#007aff;}\n");
+        html.append(".empty{padding:60px 20px;text-align:center;color:#999;font-size:14px;}\n");
+        html.append(".summary{background:#fff;border-radius:10px;padding:12px;margin-bottom:8px;box-shadow:0 1px 2px rgba(0,0,0,.04);}\n");
+        html.append(".summary .t{font-size:14px;font-weight:600;margin-bottom:6px;}\n");
+        html.append(".summary .s{font-size:12px;color:#555;line-height:1.6;word-break:break-all;}\n");
+        html.append(".summary .hint{font-size:12px;color:#999;margin-top:8px;}\n");
+        html.append(".bigbtn{display:block;width:100%;border:none;border-radius:10px;background:#007aff;color:#fff;font-size:15px;padding:12px;margin-top:10px;cursor:pointer;}\n");
+        html.append(".overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.92);z-index:100;overflow:auto;}\n");
+        html.append(".overlay .close{position:fixed;top:14px;right:14px;color:#fff;font-size:26px;padding:8px 12px;cursor:pointer;z-index:101;}\n");
+        html.append(".overlay .media-wrap{padding:52px 6px 20px;}\n");
+        html.append(".overlay video,.overlay img{max-width:100%;max-height:78vh;display:block;margin:0 auto;background:#000;}\n");
+        html.append(".overlay .cap{text-align:center;color:#ddd;font-size:14px;margin-top:10px;}\n");
+        html.append(".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:8px;}\n");
+        html.append(".grid .ph{position:relative;border-radius:8px;overflow:hidden;background:#ddd;aspect-ratio:4/3;}\n");
+        html.append(".grid .ph img{width:100%;height:100%;object-fit:cover;display:block;}\n");
+        html.append(".grid .ph span{position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,.45);color:#fff;font-size:10px;padding:2px 5px;}\n");
+        html.append("</style>\n</head>\n<body>\n");
+        html.append("<div class='header'><h1>豪越L四眼卫士</h1>\n");
+        html.append("<div class='tabs'><div class='tab active' id='tab-video' onclick=\"switchTab('video')\">视频</div>\n");
+        html.append("<div class='tab' id='tab-photo' onclick=\"switchTab('photo')\">照片</div></div></div>\n");
+        html.append("<div class='content' id='content'><div class='empty'>加载中...</div></div>\n");
+        html.append("<div id='overlay-root'></div>\n");
+        html.append("<script>\n");
+        html.append("var DATA=null;\n");
+        html.append("var WEIXIN=navigator.userAgent.toLowerCase().indexOf('micromessenger')>=0;\n");
+        html.append("function switchTab(t){\n");
+        html.append("  document.getElementById('tab-video').classList.toggle('active',t==='video');\n");
+        html.append("  document.getElementById('tab-photo').classList.toggle('active',t==='photo');\n");
+        html.append("  render(t);\n");
+        html.append("}\n");
+        html.append("function dl(url,name){\n");
+        html.append("  if(!WEIXIN){var a=document.createElement('a');a.href=url;a.download=name;a.click();return;}\n");
+        html.append("  var x=new XMLHttpRequest();x.open('GET',url,true);x.responseType='blob';x.onload=function(){\n");
+        html.append("    if(x.status==200){var b=URL.createObjectURL(x.response);var a=document.createElement('a');a.href=b;a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(b);},5000);}};\n");
+        html.append("  x.send();\n");
+        html.append("}\n");
+        html.append("function showOverlay(html){\n");
+        html.append("  var o=document.createElement('div');o.className='overlay';o.id='m-overlay';\n");
+        html.append("  o.innerHTML=\"<span class='close' onclick=\\\"document.getElementById('m-overlay').remove()\\\">&#10005;</span>\"+html;\n");
+        html.append("  document.getElementById('overlay-root').appendChild(o);\n");
+        html.append("}\n");
+        html.append("function playVideo(p,name){\n");
+        html.append("  var url='/download/'+encodeURIComponent(p);\n");
+        html.append("  showOverlay(\"<div class='media-wrap'><video controls autoplay playsinline src='\"+url+\"'></video><div class='cap'>\"+name+\"</div></div>\");\n");
+        html.append("}\n");
+        html.append("function showPhoto(p,name){\n");
+        html.append("  var url='/download/'+encodeURIComponent(p);\n");
+        html.append("  showOverlay(\"<div class='media-wrap'><img src='\"+url+\"'><div class='cap'>\"+name+\"</div></div>\");\n");
+        html.append("}\n");
+        html.append("function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}\n");
+        html.append("function renderList(items,kind){\n");
+        html.append("  if(!items.length)return \"<div class='empty'>没有找到\"+(kind==='video'?'视频':'照片')+'文件</div>';\n");
+        html.append("  var html='';var curDate='';\n");
+        html.append("  for(var i=0;i<items.length;i++){\n");
+        html.append("    var it=items[i];\n");
+        html.append("    if(it.date!==curDate){curDate=it.date;html+=\"<div class='date-head'>\"+curDate+'</div>';}\n");
+        html.append("    var url='/download/'+encodeURIComponent(it.path);\n");
+        html.append("    if(kind==='video'){\n");
+        html.append("      html+=\"<div class='item'><div class='icon'>&#127909;</div><div class='info'><div class='line1'>\"+it.time+(it.pos?\" · \"+it.pos:\"\")+\"</div><div class='line2'>\"+esc(it.name)+\" · \"+it.size+\"</div></div>\";\n");
+        html.append("      html+=\"<button class='btn btn-play' onclick=\\\"playVideo('\"+encodeURIComponent(it.path)+\"','\"+esc(it.name)+\"')\\\">播放</button>\";\n");
+        html.append("      html+=\"<button class='btn btn-dl' onclick=\\\"dl('\"+url+\"','\"+esc(it.name)+\"')\\\">下载</button></div>\";\n");
+        html.append("    }else{\n");
+        html.append("      html+=\"<div class='item'><div class='icon photo'>&#128247;</div><div class='info'><div class='line1'>\"+it.time+\"</div><div class='line2'>\"+esc(it.name)+\" · \"+it.size+\"</div></div>\";\n");
+        html.append("      html+=\"<button class='btn btn-play' onclick=\\\"showPhoto('\"+encodeURIComponent(it.path)+\"','\"+esc(it.name)+\"')\\\">查看</button>\";\n");
+        html.append("      html+=\"<button class='btn btn-dl' onclick=\\\"dl('\"+url+\"','\"+esc(it.name)+\"')\\\">下载</button></div>\";\n");
+        html.append("    }\n");
+        html.append("  }\n");
+        html.append("  return html;\n");
+        html.append("}\n");
+        html.append("function render(kind){\n");
+        html.append("  var c=document.getElementById('content');\n");
+        html.append("  var items=kind==='video'?DATA.videos:DATA.photos;\n");
+        html.append("  c.innerHTML=renderList(items,kind);\n");
+        html.append("}\n");
+        html.append("var x=new XMLHttpRequest();x.open('GET','/api/videos',true);\n");
+        html.append("x.onload=function(){\n");
+        html.append("  if(x.status!==200){document.getElementById('content').innerHTML=\"<div class='empty'>加载失败</div>\";return;}\n");
+        html.append("  DATA=JSON.parse(x.responseText);\n");
+        html.append("  render('video');\n");
+        html.append("};\n");
+        html.append("x.onerror=function(){document.getElementById('content').innerHTML=\"<div class='empty'>网络错误</div>\";};\n");
+        html.append("x.send();\n");
+        html.append("</script>\n</body>\n</html>\n");
+        Response response = newFixedLengthResponse(Response.Status.OK, "text/html; charset=UTF-8", html.toString());
+        addCorsHeaders(response);
+        return response;
+    }
+
+    // ==================== 扫码看日志页面 ====================
+
+    private Response serveLogsJson() {
+        // 先把内存缓冲落盘，保证读到最新日志
+        try {
+            AppLog.saveToPersistentLog(context);
+        } catch (Exception e) {
+            AppLog.e(TAG, "落盘当前日志失败: " + e.getMessage());
+        }
+
+        ArrayList<File> logFiles = new ArrayList<>();
+        // 会话日志 + 探测报告（应用私有目录，由本服务器代为提供）
+        File sessionDir = AppLog.getLogSessionDir(context);
+        File[] sessionFiles = sessionDir.listFiles();
+        if (sessionFiles != null) {
+            for (File f : sessionFiles) {
+                if (f.isFile() && f.length() > 0) logFiles.add(f);
+            }
+        }
+        // 历史导出的日志（Download/EVCam_Log）
+        File exportDir = StorageHelper.getLogDir(context, false);
+        File[] exports = (exportDir.exists() && exportDir.isDirectory()) ? exportDir.listFiles() : null;
+        if (exports != null) {
+            for (File f : exports) {
+                if (f.isFile() && (f.getName().toLowerCase(Locale.US).endsWith(".txt") || f.getName().toLowerCase(Locale.US).endsWith(".log"))) {
+                    logFiles.add(f);
+                }
+            }
+        }
+        // 会话日志在前，导出日志按时间从新到旧
+        Collections.sort(logFiles, (a, b) -> {
+            boolean aSession = a.getParentFile().equals(sessionDir);
+            boolean bSession = b.getParentFile().equals(sessionDir);
+            if (aSession != bSession) return aSession ? -1 : 1;
+            return Long.compare(b.lastModified(), a.lastModified());
+        });
+
+        StringBuilder items = new StringBuilder();
+        int count = 0;
+        for (File f : logFiles) {
+            if (count >= 30) break;
+            String label;
+            if (f.getName().equals("current_session.log")) {
+                label = "本次运行日志";
+            } else if (f.getName().equals("previous_session.log")) {
+                label = "上次运行日志";
+            } else if (f.getName().startsWith("capture_probe_")) {
+                label = "探测报告 " + f.getName().substring("capture_probe_".length());
+            } else {
+                label = f.getName();
+            }
+            if (count > 0) items.append(",");
+            items.append("{");
+            items.append("\"name\":\"").append(escapeJson(label)).append("\",");
+            items.append("\"path\":\"").append(escapeJson(f.getAbsolutePath())).append("\",");
+            items.append("\"size\":\"").append(formatFileSize(f.length())).append("\"");
+            items.append("}");
+            count++;
+        }
+        String summary;
+        try {
+            summary = CaptureProbe.buildQuickLine(context);
+        } catch (Throwable t) {
+            summary = "探测摘要失败: " + t;
+        }
+        String result = "{\"success\":true,\"summary\":\"" + escapeJson(summary)
+                + "\",\"logs\":[" + items + "]}";
+        Response response = newFixedLengthResponse(Response.Status.OK, "application/json; charset=UTF-8", result);
+        addCorsHeaders(response);
+        return response;
+    }
+
+    /**
+     * 一键打包诊断包：本次/上次日志 + 所有探测报告 + 最新一份完整探测 + 设备信息。
+     * 手机扫码后点“下载诊断包”，把 zip 发给作者即可完成反馈。
+     */
+    private Response serveLogsZip() {
+        File zipFile = new File(context.getCacheDir(), "evcam_diagnostics.zip");
+        try {
+            AppLog.saveToPersistentLog(context);
+        } catch (Throwable ignored) {
+        }
+        try (ZipOutputStream zos = new ZipOutputStream(
+                new java.io.FileOutputStream(zipFile))) {
+            File sessionDir = AppLog.getLogSessionDir(context);
+
+            // 1) 现场完整探测报告（含 root/magisk/模块/socket/帧）
+            String report;
+            try {
+                report = CaptureProbe.buildReport(context, "manual-export", null, true);
+            } catch (Throwable t) {
+                report = "生成探测报告失败: " + t;
+            }
+            putZipEntry(zos, "probe_report.txt", report);
+            putZipEntry(zos, "device_info.txt", CaptureProbe.buildQuickLine(context));
+
+            // 2) 会话日志 + 历史探测报告
+            File[] files = sessionDir.listFiles();
+            if (files != null) {
+                for (File f : files) {
+                    if (!f.isFile() || f.length() <= 0) continue;
+                    String name = f.getName();
+                    if (name.equals("current_session.log") || name.equals("previous_session.log")
+                            || name.startsWith("capture_probe_")) {
+                        putZipEntry(zos, name, readText(f, 3 * 1024 * 1024));
+                    }
+                }
+            }
+
+            // 3) 摄像头诊断报告（CameraDiagnostics 落盘在 files/diagnostics 或外部目录）
+            File diagDir = new File(context.getFilesDir(), "diagnostics");
+            File externalDiag = context.getExternalFilesDir("diagnostics");
+            appendLatestDiagnostics(zos, diagDir);
+            appendLatestDiagnostics(zos, externalDiag);
+
+            // 4) 反馈说明
+            putZipEntry(zos, "readme.txt",
+                    "EVCam 诊断包\n"
+                            + "1. 请把本 zip 直接发给作者（机哥微信）。\n"
+                            + "2. 说明车型年份、安装的是普通版还是平台版、是否已安装 AVM 采集模块。\n"
+                            + "3. 说明现象：黑屏 / 只有部分机位 / 过一会断开 / 提示 EVS 启动失败等。\n");
+        } catch (Throwable t) {
+            AppLog.e(TAG, "打包诊断包失败", t);
+            Response response = newFixedLengthResponse(Response.Status.INTERNAL_ERROR,
+                    MIME_PLAINTEXT, "打包失败: " + t.getMessage());
+            addCorsHeaders(response);
+            return response;
+        }
+        try {
+            Response response = newFixedLengthResponse(Response.Status.OK,
+                    "application/zip", new FileInputStream(zipFile), zipFile.length());
+            response.addHeader("Content-Disposition",
+                    "attachment; filename=\"evcam_diagnostics.zip\"");
+            addCorsHeaders(response);
+            return response;
+        } catch (Throwable t) {
+            AppLog.e(TAG, "返回诊断包失败", t);
+            Response response = newFixedLengthResponse(Response.Status.INTERNAL_ERROR,
+                    MIME_PLAINTEXT, "读取诊断包失败: " + t.getMessage());
+            addCorsHeaders(response);
+            return response;
+        }
+    }
+
+    private void appendLatestDiagnostics(ZipOutputStream zos, File dir) {
+        try {
+            if (dir == null || !dir.isDirectory()) return;
+            File[] list = dir.listFiles();
+            if (list == null) return;
+            File latest = null;
+            for (File f : list) {
+                if (f.isFile() && f.getName().startsWith("camera_diag_")
+                        && (latest == null || f.lastModified() > latest.lastModified())) {
+                    latest = f;
+                }
+            }
+            if (latest != null) {
+                putZipEntry(zos, latest.getName(),
+                        readText(latest, 2 * 1024 * 1024));
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void putZipEntry(ZipOutputStream zos, String name, String content) throws IOException {
+        if (content == null) content = "";
+        ZipEntry entry = new ZipEntry(name);
+        zos.putNextEntry(entry);
+        byte[] bom = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+        zos.write(bom, 0, bom.length);
+        byte[] bytes = content.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        zos.write(bytes, 0, bytes.length);
+        zos.closeEntry();
+    }
+
+    /** 读取文本；超过 maxBytes 时保留末尾（日志更有价值的是最后部分）。 */
+    private String readText(File file, int maxBytes) {
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(file, "r")) {
+            long len = raf.length();
+            long start = len > maxBytes ? len - maxBytes : 0;
+            raf.seek(start);
+            byte[] buf = new byte[(int) (len - start)];
+            int off = 0;
+            while (off < buf.length) {
+                int n = raf.read(buf, off, buf.length - off);
+                if (n <= 0) break;
+                off += n;
+            }
+            String text = new String(buf, 0, off, java.nio.charset.StandardCharsets.UTF_8);
+            return start > 0 ? "（仅保留末尾 " + (maxBytes / 1024) + "KB）\n" + text : text;
+        } catch (Throwable t) {
+            return "(读取失败: " + t + ")";
+        }
+    }
+
+    private Response serveLogsPage() {
+        StringBuilder html = new StringBuilder();
+        html.append("<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n");
+        html.append("<meta charset='UTF-8'>\n");
+        html.append("<meta name='viewport' content='width=device-width, initial-scale=1.0'>\n");
+        html.append("<title>豪越L四眼卫士</title>\n");
+        html.append("<style>\n");
+        html.append("*{margin:0;padding:0;box-sizing:border-box;}\n");
+        html.append("body{font-family:-apple-system,'PingFang SC',sans-serif;background:#f2f2f7;color:#333;}\n");
+        html.append(".header{position:sticky;top:0;background:#fff;padding:14px 16px 10px;box-shadow:0 1px 4px rgba(0,0,0,.06);z-index:10;}\n");
+        html.append("h1{font-size:18px;text-align:center;}\n");
+        html.append(".content{padding:12px;}\n");
+        html.append(".item{display:flex;align-items:center;background:#fff;border-radius:10px;padding:12px;margin-bottom:8px;box-shadow:0 1px 2px rgba(0,0,0,.04);}\n");
+        html.append(".item .icon{width:40px;height:40px;border-radius:8px;background:#e8f1ff;display:flex;align-items:center;justify-content:center;font-size:20px;margin-right:10px;flex-shrink:0;}\n");
+        html.append(".item .info{flex:1;min-width:0;}\n");
+        html.append(".item .line1{font-size:15px;font-weight:500;}\n");
+        html.append(".item .line2{font-size:12px;color:#999;margin-top:2px;}\n");
+        html.append(".btn{border:none;border-radius:6px;padding:7px 12px;font-size:13px;color:#fff;cursor:pointer;margin-left:6px;flex-shrink:0;}\n");
+        html.append(".btn-view{background:#4CAF50;}\n");
+        html.append(".btn-dl{background:#007aff;}\n");
+        html.append(".empty{padding:60px 20px;text-align:center;color:#999;font-size:14px;}\n");
+        html.append(".summary{background:#fff;border-radius:10px;padding:12px;margin-bottom:8px;box-shadow:0 1px 2px rgba(0,0,0,.04);}\n");
+        html.append(".summary .t{font-size:14px;font-weight:600;margin-bottom:6px;}\n");
+        html.append(".summary .s{font-size:12px;color:#555;line-height:1.6;word-break:break-all;}\n");
+        html.append(".summary .hint{font-size:12px;color:#999;margin-top:8px;}\n");
+        html.append(".bigbtn{display:block;width:100%;border:none;border-radius:10px;background:#007aff;color:#fff;font-size:15px;padding:12px;margin-top:10px;cursor:pointer;}\n");
+        html.append(".overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:#111;z-index:100;overflow:auto;}\n");
+        html.append(".overlay .top{position:sticky;top:0;background:#1a1a1a;padding:10px 12px;display:flex;gap:8px;align-items:center;z-index:2;}\n");
+        html.append(".overlay .top input{flex:1;padding:8px 10px;border-radius:6px;border:none;font-size:14px;background:#333;color:#eee;}\n");
+        html.append(".overlay .top span{color:#fff;font-size:22px;cursor:pointer;padding:4px 8px;}\n");
+        html.append(".overlay pre{color:#9cdcfe;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all;padding:12px;font-family:Menlo,Consolas,monospace;}\n");
+        html.append(".overlay .hl{background:#613d00;color:#ffd666;border-radius:2px;}\n");
+        html.append("</style>\n</head>\n<body>\n");
+        html.append("<div class='header'><h1>豪越L四眼卫士 · 日志</h1></div>\n");
+        html.append("<div class='content'>");
+        html.append("<div class='summary' id='summary'><div class='t'>诊断摘要</div>");
+        html.append("<div class='s' id='summary-text'>加载中...</div>");
+        html.append("<div class='hint'>没有画面 / 提示启动失败时，先下载诊断包再发给作者。</div>");
+        html.append("<button class='bigbtn' onclick=\"location.href='/logs.zip'\">下载诊断包（日志 + 探测报告）</button>");
+        html.append("</div>");
+        html.append("<div id='content'><div class='empty'>加载中...</div></div>");
+        html.append("</div>\n");
+        html.append("<div id='overlay-root'></div>\n");
+        html.append("<script>\n");
+        html.append("function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}\n");
+        html.append("var x=new XMLHttpRequest();x.open('GET','/api/logs',true);\n");
+        html.append("x.onload=function(){\n");
+        html.append("  if(x.status!==200){document.getElementById('content').innerHTML=\"<div class='empty'>加载失败</div>\";return;}\n");
+        html.append("  var data=JSON.parse(x.responseText);\n");
+        html.append("  if(data.summary){document.getElementById('summary-text').textContent=data.summary;}\n");
+        html.append("  var c=document.getElementById('content');\n");
+        html.append("  if(!data.logs.length){c.innerHTML=\"<div class='empty'>暂无日志文件</div>\";return;}\n");
+        html.append("  var html='';\n");
+        html.append("  for(var i=0;i<data.logs.length;i++){\n");
+        html.append("    var it=data.logs[i];\n");
+        html.append("    var url='/download/'+encodeURIComponent(it.path);\n");
+        html.append("    html+=\"<div class='item'><div class='icon'>&#128196;</div><div class='info'><div class='line1'>\"+esc(it.name)+'</div><div class=\\'line2\\'>'+it.size+'</div></div>';\n");
+        html.append("    html+=\"<button class='btn btn-view' onclick=\\\"viewLog('\"+encodeURIComponent(it.path)+\"','\"+esc(it.name)+\"')\\\">查看</button>\";\n");
+        html.append("    html+=\"<button class='btn btn-dl' onclick=\\\"dl('\"+url+\"')\\\">下载</button></div>\";\n");
+        html.append("  }\n");
+        html.append("  c.innerHTML=html;\n");
+        html.append("};\n");
+        html.append("x.send();\n");
+        html.append("function dl(url){\n");
+        html.append("  var weixin=navigator.userAgent.toLowerCase().indexOf('micromessenger')>=0;\n");
+        html.append("  if(!weixin){var a=document.createElement('a');a.href=url;a.download='log.txt';a.click();return;}\n");
+        html.append("  var x2=new XMLHttpRequest();x2.open('GET',url,true);x2.responseType='blob';x2.onload=function(){\n");
+        html.append("    if(x2.status==200){var b=URL.createObjectURL(x2.response);var a=document.createElement('a');a.href=b;a.download='log.txt';a.click();setTimeout(function(){URL.revokeObjectURL(b);},5000);}};\n");
+        html.append("  x2.send();\n");
+        html.append("}\n");
+        html.append("function viewLog(path,name){\n");
+        html.append("  var url='/download/'+path;\n");
+        html.append("  var o=document.createElement('div');o.className='overlay';o.id='log-overlay';\n");
+        html.append("  o.innerHTML=\"<div class='top'><span onclick=\\\"document.getElementById('log-overlay').remove()\\\">&#10005;</span><input id='log-filter' placeholder='输入关键字过滤...' /></div><pre id='log-pre'>加载中...</pre>\";\n");
+        html.append("  document.getElementById('overlay-root').appendChild(o);\n");
+        html.append("  var x3=new XMLHttpRequest();x3.open('GET',url,true);\n");
+        html.append("  x3.onload=function(){\n");
+        html.append("    if(x3.status!==200)return;\n");
+        html.append("    var el=document.getElementById('log-pre');\n");
+        html.append("    var text=x3.responseText;\n");
+        html.append("    var LIMIT=500000;\n");
+        html.append("    var truncated=false;\n");
+        html.append("    if(text.length>LIMIT){text=text.slice(-LIMIT);truncated=true;}\n");
+        html.append("    el.setAttribute('data-full',text);\n");
+        html.append("    el.textContent=truncated?'（内容过长，仅显示末尾部分）\\n\\n'+text:text;\n");
+        html.append("    var filter=document.getElementById('log-filter');\n");
+        html.append("    filter.oninput=function(){\n");
+        html.append("      var kw=filter.value.trim();\n");
+        html.append("      var full=el.getAttribute('data-full');\n");
+        html.append("      if(!kw){el.textContent=full;return;}\n");
+        html.append("      var lines=full.split('\\n');var out=[];\n");
+        html.append("      for(var i=0;i<lines.length;i++){if(lines[i].indexOf(kw)>=0)out.push(lines[i]);}\n");
+        html.append("      var htmlOut=out.map(function(l){\n");
+        html.append("        var idx=l.indexOf(kw);\n");
+        html.append("        return esc(l.slice(0,idx))+\"<span class='hl'>\"+esc(kw)+'</span>'+esc(l.slice(idx+kw.length));\n");
+        html.append("      }).join('\\n');\n");
+        html.append("      el.innerHTML=htmlOut;\n");
+        html.append("    };\n");
+        html.append("  };\n");
+        html.append("  x3.send();\n");
+        html.append("}\n");
+        html.append("</script>\n</body>\n</html>\n");
+        Response response = newFixedLengthResponse(Response.Status.OK, "text/html; charset=UTF-8", html.toString());
+        addCorsHeaders(response);
+        return response;
     }
 
     private Response serveFileListJson() {
@@ -953,7 +1549,7 @@ public class FileTransferServer extends NanoHTTPD {
                     // 先排序：文件夹在前，文件在后
                     java.util.List<File> fileList = new java.util.ArrayList<>();
                     for (File f : files) {
-                        if (!f.isHidden()) {
+                        if (!f.isHidden() && !LicenseRecoveryStore.isRecoveryFile(f)) {
                             fileList.add(f);
                         }
                     }
@@ -1171,9 +1767,9 @@ public class FileTransferServer extends NanoHTTPD {
         return json.indexOf(pathWithQuotes) >= 0;
     }
 
-    private Response serveFile(String fileId, IHTTPSession session) {
+    private Response serveFile(IHTTPSession session, String fileId) {
         File file = pendingFiles.get(fileId);
-        
+
         // 如果不在预设文件中，尝试作为路径解析
         if (file == null) {
             file = new File(fileId);
@@ -1182,15 +1778,15 @@ public class FileTransferServer extends NanoHTTPD {
                 file = null;
             }
         }
-        
-        if (file == null || !file.exists()) {
+
+        if (file == null || !file.exists() || LicenseRecoveryStore.isRecoveryFile(file)) {
             Response response = newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "File not found");
             addCorsHeaders(response);
             return response;
         }
 
         AppLog.i(TAG, "开始传输文件: " + file.getName());
-        
+
         if (callback != null) {
             callback.onFileRequested(file.getName());
         }
@@ -1198,87 +1794,102 @@ public class FileTransferServer extends NanoHTTPD {
         try {
             String mimeType = getMimeType(file.getName());
             long fileLength = file.length();
-            String range = session.getHeaders().get("range");
-            long start = 0;
-            long end = fileLength - 1;
-            boolean partial = false;
-            if (inlinePreview && range != null && range.startsWith("bytes=")) {
-                String[] bounds = range.substring(6).trim().split("-", 2);
-                if (bounds.length != 2 || fileLength == 0) {
-                    Response response = newFixedLengthResponse(Response.Status.RANGE_NOT_SATISFIABLE,
-                            MIME_PLAINTEXT, "Invalid byte range");
-                    response.addHeader("Content-Range", "bytes */" + fileLength);
+
+            // HTTP Range 支持：视频拖进度条、iOS Safari 播放都依赖 206 分段响应
+            String rangeHeader = session.getHeaders().get("range");
+            if (rangeHeader != null && rangeHeader.startsWith("bytes=") && fileLength > 0) {
+                long[] range = parseRange(rangeHeader, fileLength);
+                if (range != null) {
+                    long start = range[0];
+                    long end = range[1];
+                    long length = end - start + 1;
+
+                    FileInputStream fis = new FileInputStream(file);
+                    long remaining = start;
+                    while (remaining > 0) {
+                        long skipped = fis.skip(remaining);
+                        if (skipped <= 0) break;
+                        remaining -= skipped;
+                    }
+
+                    Response response = newFixedLengthResponse(Response.Status.PARTIAL_CONTENT, mimeType, fis, length);
+                    response.addHeader("Content-Range", "bytes " + start + "-" + end + "/" + fileLength);
+                    response.addHeader("Accept-Ranges", "bytes");
+                    addCorsHeaders(response);
+
+                    if (callback != null) {
+                        callback.onFileTransferred(file.getName(), true);
+                    }
                     return response;
                 }
-                if (bounds[0].isEmpty()) {
-                    long suffixLength = Long.parseLong(bounds[1]);
-                    if (suffixLength <= 0) throw new IllegalArgumentException("Invalid suffix range");
-                    start = Math.max(0, fileLength - suffixLength);
-                } else {
-                    start = Long.parseLong(bounds[0]);
-                    if (!bounds[1].isEmpty()) end = Long.parseLong(bounds[1]);
-                }
-                if (start < 0 || start >= fileLength || end < start) {
-                    Response response = newFixedLengthResponse(Response.Status.RANGE_NOT_SATISFIABLE,
-                            MIME_PLAINTEXT, "Invalid byte range");
-                    response.addHeader("Content-Range", "bytes */" + fileLength);
-                    return response;
-                }
-                end = Math.min(end, fileLength - 1);
-                partial = true;
-            }
-            FileInputStream fis = new FileInputStream(file);
-            long skipped = 0;
-            while (skipped < start) {
-                long count = fis.skip(start - skipped);
-                if (count <= 0) throw new IOException("Unable to seek to requested byte range");
-                skipped += count;
+                // Range 无法满足（起点超出文件大小）时返回 416
+                Response response = newFixedLengthResponse(Response.Status.RANGE_NOT_SATISFIABLE, MIME_PLAINTEXT, "Range not satisfiable");
+                response.addHeader("Content-Range", "bytes */" + fileLength);
+                addCorsHeaders(response);
+                return response;
             }
 
-            Response response = newFixedLengthResponse(
-                    partial ? Response.Status.PARTIAL_CONTENT : Response.Status.OK,
-                    mimeType, fis, end - start + 1);
+            FileInputStream fis = new FileInputStream(file);
+
+            Response response = newChunkedResponse(Response.Status.OK, mimeType, fis);
+            response.addHeader("Content-Disposition", "attachment; filename=\"" + file.getName() + "\"");
             response.addHeader("Accept-Ranges", "bytes");
-            if (partial) response.addHeader("Content-Range",
-                    "bytes " + start + "-" + end + "/" + fileLength);
-            String safeName = file.getName().replace("\\", "_").replace("\"", "_")
-                    .replace("\r", "_").replace("\n", "_");
-            response.addHeader("Content-Disposition", (inlinePreview ? "inline" : "attachment")
-                    + "; filename=\"" + safeName + "\"; filename*=UTF-8''"
-                    + URLEncoder.encode(file.getName(), "UTF-8").replace("+", "%20"));
             addCorsHeaders(response);
-            
+
             if (callback != null) {
                 callback.onFileTransferred(file.getName(), true);
             }
-            
+
             return response;
         } catch (Exception e) {
             AppLog.e(TAG, "文件传输失败: " + file.getName(), e);
             if (callback != null) {
                 callback.onFileTransferred(file.getName(), false);
             }
-            Response response = newFixedLengthResponse(Response.Status.INTERNAL_ERROR, MIME_PLAINTEXT, 
+            Response response = newFixedLengthResponse(Response.Status.INTERNAL_ERROR, MIME_PLAINTEXT,
                     "Error: " + e.getMessage());
             addCorsHeaders(response);
             return response;
         }
     }
 
-    private Response serveFileHead(String fileId) {
-        File file = pendingFiles.get(fileId);
-        if (file == null) file = new File(fileId);
-        if (!file.exists() || file.isDirectory()) {
-            Response response = newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "File not found");
-            addCorsHeaders(response);
-            return response;
+    /**
+     * 解析 Range 请求头（仅支持单区间，如 "bytes=100-" 或 "bytes=100-200"）。
+     * 返回 {start, end}（闭区间），无法满足时返回 null。
+     */
+    private long[] parseRange(String rangeHeader, long fileLength) {
+        try {
+            String spec = rangeHeader.substring("bytes=".length()).trim();
+            int comma = spec.indexOf(',');
+            if (comma >= 0) {
+                spec = spec.substring(0, comma).trim(); // 多区间只取第一个，浏览器极少使用
+            }
+            int dash = spec.indexOf('-');
+            if (dash < 0) return null;
+
+            String startStr = spec.substring(0, dash).trim();
+            String endStr = spec.substring(dash + 1).trim();
+
+            long start;
+            long end;
+            if (startStr.isEmpty()) {
+                // 后缀形式 "bytes=-500"：取文件末尾 500 字节
+                long suffix = Long.parseLong(endStr);
+                if (suffix <= 0) return null;
+                start = Math.max(0, fileLength - suffix);
+                end = fileLength - 1;
+            } else {
+                start = Long.parseLong(startStr);
+                end = endStr.isEmpty() ? fileLength - 1 : Long.parseLong(endStr);
+            }
+
+            if (start < 0 || start >= fileLength) return null;
+            if (end >= fileLength) end = fileLength - 1;
+            if (end < start) return null;
+            return new long[]{start, end};
+        } catch (NumberFormatException e) {
+            return null;
         }
-        Response response = newFixedLengthResponse(Response.Status.OK, getMimeType(file.getName()), "");
-        response.addHeader("Content-Length", String.valueOf(file.length()));
-        response.addHeader("Accept-Ranges", "bytes");
-        response.addHeader("Content-Disposition", "inline");
-        addCorsHeaders(response);
-        return response;
     }
 
     public void addFile(String fileId, File file) {
@@ -1341,15 +1952,20 @@ public class FileTransferServer extends NanoHTTPD {
     }
 
     private String getMimeType(String fileName) {
-        fileName = fileName.toLowerCase(java.util.Locale.ROOT);
-        if (fileName.endsWith(".txt")) return "text/plain; charset=UTF-8";
-        if (fileName.endsWith(".mp4")) return "video/mp4";
-        if (fileName.endsWith(".avi")) return "video/x-msvideo";
-        if (fileName.endsWith(".mov")) return "video/quicktime";
-        if (fileName.endsWith(".jpg") || fileName.endsWith(".jpeg")) return "image/jpeg";
-        if (fileName.endsWith(".png")) return "image/png";
-        if (fileName.endsWith(".gif")) return "image/gif";
-        if (fileName.endsWith(".mp3")) return "audio/mpeg";
+        String lower = fileName.toLowerCase();
+        if (lower.endsWith(".mp4")) return "video/mp4";
+        if (lower.endsWith(".avi")) return "video/x-msvideo";
+        if (lower.endsWith(".mov")) return "video/quicktime";
+        if (lower.endsWith(".mkv")) return "video/x-matroska";
+        if (lower.endsWith(".webm")) return "video/webm";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".gif")) return "image/gif";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".mp3")) return "audio/mpeg";
+        if (lower.endsWith(".wav")) return "audio/wav";
+        if (lower.endsWith(".txt") || lower.endsWith(".log")) return "text/plain; charset=UTF-8";
+        if (lower.endsWith(".pdf")) return "application/pdf";
         return "application/octet-stream";
     }
 

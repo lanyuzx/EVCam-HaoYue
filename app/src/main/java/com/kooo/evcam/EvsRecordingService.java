@@ -266,12 +266,15 @@ public class EvsRecordingService extends Service {
             new java.util.concurrent.atomic.AtomicBoolean(false);
     /** 360/倒车检测轮询：100ms，尽量在原车引擎打开摄像头前释放 EVS */
     private static final long AVM_WATCH_INTERVAL_MS = 100;
+    /** 授权/试用检查间隔：没必要每 6 秒读一次试用记录。 */
+    private static final long TRIAL_CHECK_INTERVAL_MS = 60_000;
 
     private final Object lifecycleLock = new Object();
     private volatile EvsRawClient client;
     private volatile EvsRecordingManager manager;
     private PowerManager.WakeLock wakeLock;
     private NotificationManager notificationManager;
+    private EvsUsbRelay usbRelay;
 
     private volatile boolean running = false;
     private volatile boolean destroyed = false;
@@ -285,15 +288,16 @@ public class EvsRecordingService extends Service {
     private volatile long lastRestartAt = 0;
     private volatile boolean lastHealthy = true;
     private int staleChecks = 0;
+    private volatile long lastTrialCheckAt = 0;
 
     // 360 / 倒车占用摄像头时暂停 EVS，避免和原生 AVM 抢 EVS camera
     private volatile boolean avmPaused = false;
     private volatile boolean avmResuming = false;
 
     public static void start(Context context) {
-        // 未激活时不允许启动 EVS 录制（开机自启、远程拉起都会被这里拦住）。
-        if (!LicenseManager.isActivated(context)) {
-            AppLog.w(TAG, "未激活，忽略 EVS 录制启动请求");
+        // 未激活但试用期内允许录制；试用到期后拒绝启动。
+        if (!LicenseManager.isActivated(context) && !TrialManager.isActive(context)) {
+            AppLog.w(TAG, "未激活或试用期已届满，忽略 EVS 录制启动请求");
             return;
         }
         Intent intent = new Intent(context, EvsRecordingService.class);
@@ -326,9 +330,9 @@ public class EvsRecordingService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        // 未激活时即使被系统/外部拉起也立即退出，避免无授权录制。
-        if (!LicenseManager.isActivated(this)) {
-            AppLog.w(TAG, "未激活，EVS 录制服务退出");
+        // 未激活且不在试用期时，即使被系统/外部拉起也立即退出。
+        if (!LicenseManager.isActivated(this) && !TrialManager.isActive(this)) {
+            AppLog.w(TAG, "未激活或试用期已届满，EVS 录制服务退出");
             startForegroundInternal();
             stopSelf();
             return START_NOT_STICKY;
@@ -345,6 +349,7 @@ public class EvsRecordingService extends Service {
         serviceStartedAt = SystemClock.uptimeMillis();
         lastRestartAt = serviceStartedAt;
         acquireWakeLock();
+        usbRelay = new EvsUsbRelay(this);
         new Thread(this::startRecording, "EvsServiceStart").start();
         startWatchdog();
         startAvmWatch();
@@ -419,6 +424,7 @@ public class EvsRecordingService extends Service {
             // 只有“已确认”的 AVM 才避让；单纯 VIDEO_REQUEST_AVM=1 不会触发，
             // 避免属性常驻 1 的车辆被误判成永久暂停、界面空白。
             final boolean hookMode = AppConfig.isAvmHookDevice();
+            AppLog.i(TAG, "采集启动: " + CaptureProbe.buildQuickLine(this));
             boolean avmAtStart = false;
             if (!hookMode) {
                 try {
@@ -513,6 +519,15 @@ public class EvsRecordingService extends Service {
                     break;
                 }
                 if (!watchdogRunning) break;
+                long uptime = SystemClock.uptimeMillis();
+                if (uptime - lastTrialCheckAt >= TRIAL_CHECK_INTERVAL_MS) {
+                    lastTrialCheckAt = uptime;
+                    if (!LicenseManager.isActivated(this) && !TrialManager.isActive(this)) {
+                        AppLog.w(TAG, "试用期已届满，停止 EVS 录制服务");
+                        stopSelf();
+                        break;
+                    }
+                }
                 checkHealth();
             }
         }, "EvsWatchdog");
@@ -649,11 +664,25 @@ public class EvsRecordingService extends Service {
         }, "EvsAvmResume").start();
     }
 
+    /** 距离最近一帧的时间；从未出帧返回 Long.MAX_VALUE。 */
+    private long lastFrameAgeMs() {
+        long last = getEvsLastFrameUptime();
+        if (last <= 0) return Long.MAX_VALUE;
+        return SystemClock.uptimeMillis() - last;
+    }
+
     private void checkHealth() {
         try {
             // 首轮 ensure() 可能还在执行（本地 ADB 最坏 20 多秒），先别抢着重启。
             if (!initialStartDone || avmPaused || avmResuming) return;
             if (AppConfig.isAvmHookDevice()) {
+                // 没出流时先留证据（每分钟一条探测摘要），再尝试自愈。
+                if (!EvsRecordingService.isEvsConnected()
+                        || lastFrameAgeMs() > 3000) {
+                    CaptureProbe.periodic(this, "hook-health", null);
+                }
+                // 采集端缺失时自动恢复：装模块 / 重启 AVM / 校验原厂健康。
+                // 已在监听时 checkAvmCapture 内部直接返回，不会重复动作。
                 checkAvmCapture();
                 return;
             }
@@ -838,6 +867,10 @@ public class EvsRecordingService extends Service {
         avmResuming = false;
         stopWatchdog();
         stopAvmWatch();
+        if (usbRelay != null) {
+            usbRelay.stop();
+            usbRelay = null;
+        }
         synchronized (lifecycleLock) {
             if (manager != null) {
                 manager.stop();

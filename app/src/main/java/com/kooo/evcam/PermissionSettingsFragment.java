@@ -647,14 +647,15 @@ public class PermissionSettingsFragment extends Fragment {
 
         new MaterialAlertDialogBuilder(getContext(), R.style.Theme_Cam_MaterialAlertDialog)
                 .setTitle("风险提醒")
-                .setMessage("此操作将修改车机系统分区的配置文件，请仔细阅读：\n\n"
+                .setMessage("按《风险与免责声明》第02条「风险自担」与第06条「使用即视为同意」：\n"
+                        + "此操作产生的一切问题与损失由使用者自行承担，继续操作即表示已知悉并接受。\n\n"
+                        + "此操作将修改车机系统分区的配置文件：\n\n"
                         + "1. 仅适用于银河E5（E245）车机\n"
                         + "2. 需要设备已打开USB调试\n"
                         + "3. 将修改 system 和 vendor 分区的 3 个 XML 文件\n"
                         + "4. 修改前会自动备份原文件到 /sdcard/evcam_backup/\n"
                         + "5. 修改完成后需要重启车机才能生效\n"
-                        + "6. 本脚本理论上不会对车机造成危害，但出现任何问题均请自行承担后果\n"
-                        + "7. 如果设备不是 E245，脚本会自动检测并中止。\n\n"
+                        + "6. 如果设备不是 E245，脚本会自动检测并中止。\n\n"
                         + "确认要继续执行吗？")
                 .setPositiveButton("确认执行", (dialog, which) -> startWhitelistSetup())
                 .setNegativeButton("取消", null)

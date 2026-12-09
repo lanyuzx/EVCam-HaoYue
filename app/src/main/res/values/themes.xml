@@ -13,7 +13,7 @@
         <item name="colorOnSurface">#FFFFFF</item>
         <item name="android:statusBarColor">#2A2A2A</item>
         <item name="android:navigationBarColor">#000000</item>
-        <!-- 启动画面背景颜色（偏蓝色） -->
+        <!-- 普通界面背景；启动 Logo 只给 MainActivity 用 -->
         <item name="android:windowBackground">@color/page_background</item>
         <!-- Android 12+ 启动画面背景 -->
         <item name="android:windowSplashScreenBackground">@color/page_background</item>
@@ -21,6 +21,11 @@
     </style>
 
     <style name="Theme.Cam" parent="Base.Theme.Cam" />
+
+    <!-- 主界面启动画面：背景 + 居中 Logo（Android 9 也生效） -->
+    <style name="Theme.Cam.Launch" parent="Theme.Cam">
+        <item name="android:windowBackground">@drawable/launch_screen</item>
+    </style>
 
     <!-- 全屏播放器主题 -->
     <style name="Theme.Cam.Fullscreen" parent="Theme.Cam">

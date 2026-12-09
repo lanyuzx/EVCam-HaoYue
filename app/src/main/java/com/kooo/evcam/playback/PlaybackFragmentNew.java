@@ -33,6 +33,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import android.widget.PopupMenu;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.kooo.evcam.EvsUsbRelay;
 import com.kooo.evcam.MainActivity;
 import com.kooo.evcam.R;
 import com.kooo.evcam.StorageHelper;
@@ -64,7 +65,8 @@ public class PlaybackFragmentNew extends Fragment {
     private TextView emptyText;
     private TextView currentDatetime;
     private View noSelectionHint;
-    private Button btnMenu, btnRefresh, btnMultiSelect, btnHome, btnQrRecordings;
+    private Button btnMenu, btnRefresh, btnMultiSelect, btnHome;
+    private Button btnQrView;
     private Button btnSelectAll, btnDeleteSelected, btnCancelSelect, btnShareSelected;
     private TextView selectedCount;
     private View toolbar, multiSelectToolbar;
@@ -78,7 +80,6 @@ public class PlaybackFragmentNew extends Fragment {
 
     // 播放控制组件
     private Button btnPlayPause, btnViewMode, btnSpeed;
-    private QrTransferDialog activeQrDialog;
     private SeekBar seekBar;
     private TextView currentTime, totalTime;
 
@@ -118,8 +119,8 @@ public class PlaybackFragmentNew extends Fragment {
         btnMenu = view.findViewById(R.id.btn_menu);
         btnRefresh = view.findViewById(R.id.btn_refresh);
         btnMultiSelect = view.findViewById(R.id.btn_multi_select);
+        btnQrView = view.findViewById(R.id.btn_qr_view);
         btnHome = view.findViewById(R.id.btn_home);
-        btnQrRecordings = view.findViewById(R.id.btn_qr_recordings);
         currentDatetime = view.findViewById(R.id.current_datetime);
 
         // 多选工具栏
@@ -282,7 +283,6 @@ public class PlaybackFragmentNew extends Fragment {
 
         // 刷新
         btnRefresh.setOnClickListener(v -> updateVideoList());
-        btnQrRecordings.setOnClickListener(v -> showQrForCurrentGroup());
 
         // 多选模式
         btnMultiSelect.setOnClickListener(v -> toggleMultiSelectMode());
@@ -290,6 +290,22 @@ public class PlaybackFragmentNew extends Fragment {
         btnCancelSelect.setOnClickListener(v -> exitMultiSelectMode());
         btnDeleteSelected.setOnClickListener(v -> deleteSelected());
         btnShareSelected.setOnClickListener(v -> shareSelected());
+
+        // 扫码看回放：手机在同一 WiFi 下扫码即可浏览全部视频与照片
+        View qrViewButton = btnQrView;
+        if (qrViewButton != null) {
+            qrViewButton.setOnClickListener(v -> {
+                android.app.Activity activity = getActivity();
+                if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+                try {
+                    new com.kooo.evcam.transfer.QrLinkDialog(activity, "/videos", "扫码看回放",
+                            "手机需与车机连接同一 WiFi").show();
+                } catch (Exception e) {
+                    Log.e(TAG, "打开扫码看回放失败", e);
+                    Toast.makeText(getContext(), "无法打开扫码观看: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
+        }
 
         // 列表项点击
         adapter.setOnItemClickListener((group, position) -> {
@@ -605,13 +621,13 @@ public class PlaybackFragmentNew extends Fragment {
         dateSections.clear();
 
         File saveDir = StorageHelper.getVideoDir(getContext());
-        if (!saveDir.exists() || !saveDir.isDirectory()) {
-            showEmptyState();
-            return;
-        }
-
         File[] files = saveDir.listFiles((dir, name) -> name.toLowerCase().endsWith(".mp4"));
         List<File> allFiles = new ArrayList<>();
+        File[] pending = EvsUsbRelay.getPendingDirectory(requireContext()).listFiles(
+                (dir, name) -> name.endsWith(".mp4"));
+        if (pending != null) {
+            allFiles.addAll(Arrays.asList(pending));
+        }
         if (files != null) {
             allFiles.addAll(Arrays.asList(files));
         }
@@ -883,25 +899,6 @@ public class PlaybackFragmentNew extends Fragment {
             videoFiles);
     }
 
-    private void showQrForCurrentGroup() {
-        if (currentGroup == null) {
-            Toast.makeText(getContext(), "请先选择一组录像", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        List<File> files = new ArrayList<>();
-        String[] positions = {VideoGroup.POSITION_FRONT, VideoGroup.POSITION_BACK,
-                VideoGroup.POSITION_LEFT, VideoGroup.POSITION_RIGHT};
-        for (String position : positions) {
-            File file = currentGroup.getVideoFile(position);
-            if (file != null && file.exists() && file.length() > 0) files.add(file);
-        }
-        if (files.isEmpty()) {
-            Toast.makeText(getContext(), "当前录像不存在", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        showQrTransferDialog(files, true);
-    }
-
     /**
      * 显示分享选项对话框（自定义布局）
      */
@@ -952,10 +949,6 @@ public class PlaybackFragmentNew extends Fragment {
      * 显示扫码互传对话框
      */
     private void showQrTransferDialog(List<File> videoFiles) {
-        showQrTransferDialog(videoFiles, false);
-    }
-
-    private void showQrTransferDialog(List<File> videoFiles, boolean inlinePreview) {
         // 使用 getActivity() 获取 Activity 上下文，避免 Fragment detached 问题
         android.app.Activity activity = getActivity();
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
@@ -972,8 +965,7 @@ public class PlaybackFragmentNew extends Fragment {
         
         try {
             // 使用 Activity 上下文而不是 Fragment 上下文，确保对话框在 Activity 生命周期内
-            QrTransferDialog dialog = new QrTransferDialog(activity, videoFiles, inlinePreview);
-            activeQrDialog = dialog;
+            QrTransferDialog dialog = new QrTransferDialog(activity, videoFiles);
             dialog.show();
             Log.d(TAG, "扫码互传对话框已显示");
         } catch (Exception e) {

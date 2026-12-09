@@ -102,9 +102,9 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:minWidth="110dp"
-                android:text="扫码查看"
+                android:text="扫码"
                 android:textColor="@color/button_text"
-                android:backgroundTint="#008577" />
+                android:backgroundTint="#2196F3" />
 
             <Button
                 android:id="@+id/btn_diag_close"

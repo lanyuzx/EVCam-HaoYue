@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 EVCam is an Android dashcam app for the 2024/2025 Geely Haoyue L (ECARX VX11_A3). The current release is fixed to this model: the car-model selector and multi-model branches have been removed from the UI/runtime. The primary capture path is a root EVS HAL daemon (surround-view cameras are not exposed through Camera2). Camera2 code is retained internally as a development fallback but is not used on Haoyue L. It supports up to 4 simultaneous cameras, segmented recording, blind-spot overlays, and remote control via DingTalk, Telegram, and Feishu. Licensed under GPL-3.0.
 
-Current release line: v1.7.3 / versionCode 113 (`standard` and `platform` product flavors).
+Current release line: v1.7.3 / versionCode 148 (`standard` and `platform` product flavors).
 
 ## Build Commands
 
@@ -75,13 +75,12 @@ Single-module Android project (`app/`). Package: `com.kooo.evcam`.
 - **EvsCaptureStarter** — Copies/starts/restarts the EVS daemon via direct `su` or local ADB
 - **EvsRawClient** — Connects to `@evcam_evs`, parses 40-byte frames + YUYV
 - **EvsRecordingManager** — Maps `cam0..3` to `back/right/left/front`, segment rotation and cleanup
-- **EvsVideoRecorder** — YUYV → NV12 → MediaCodec H.264 → MediaMuxer
+- **EvsVideoRecorder** — YUYV → NV12 → MediaCodec H.264 → MediaMuxer (HEVC disabled since driver purple-frame bug); burns a top-right timestamp via `EvsTimestampOverlay`
 - **EvsRecordingService** — Foreground EVS recording service with watchdog and AVM pause/resume
 - **AvmForegroundMonitor** — Detects native 360/reverse foreground and pauses EVS
 - **BlindSpotService** — Blind-spot monitoring triggered by turn signals and doors
 - **VhalSignalObserver** — Vehicle API client for turn signal and door detection
 - **StorageHelper** — Storage path management with USB drive detection and fallback
-- **FloatingWindowService** — Overlay floating button showing recording status
 - **CameraForegroundService** — Foreground service for background Camera2 recording
 - **KeepAliveManager/Receiver/Worker/AccessibilityService/Provider** — Multi-layered keep-alive system
 
@@ -106,9 +105,11 @@ Single-module Android project (`app/`). Package: `com.kooo.evcam`.
   `ensure()` / `restartDaemon()` also refuse to start while AVM is confirmed active.
 - Daemon assets live in `app/src/main/assets/evs_hook/`; source lives in `../avm_probe/`.
 - EVS recording quality is `AppConfig.getEvsQuality()`: standard 2 Mbps/lane,
-  clear 4 Mbps/lane (default), evidence 6 Mbps/lane; all 10 fps. The daemon is patched
+  clear 3 Mbps/lane (default), evidence 6 Mbps/lane; all 10 fps. HEVC is disabled
+  (driver produces purple P/B frames); recording is AVC-only. The daemon is patched
   to 10 fps (`SEND_INTERVAL_MS=100`); `DAEMON_VERSION` forces an upgrade on app update.
-  `EvsVideoRecorder` re-reads quality per segment, prefers CBR, and enables H.264 High Profile
+  `EvsVideoRecorder` re-reads quality per segment, prefers CBR, enables H.264 High Profile,
+  and burns `yyyy-MM-dd HH:mm:ss` into the top-right corner by default
   when supported. Video storage is capped at 10 GB (v113).
 - Design/evolution details: `../docs/EVS_HAL_CLIENT_PROBE.md`.
 
