@@ -41,6 +41,16 @@ public class EvsCaptureStarter {
      * 它本身就属于 shell 组，可以直接执行 /system/xbin/su，不需要 adb key。
      */
     private static volatile int sDirectSu = -1;
+    /** 上次 su 检测时间（elapsedRealtime），用于让失败结果过期重试。 */
+    private static volatile long sSuCheckedAt = 0;
+    /**
+     * su 检测结果的缓存时间。
+     *
+     * <p>成功结果一直有效；但 <b>失败必须能重试</b>：
+     * Magisk 的授权弹窗是异步的，App 首次启动时往往还没点"允许"，
+     * 如果失败结果被永久缓存，整个进程生命周期就再也拿不到 root。
+     */
+    private static final long SU_FAILURE_RETRY_MS = 15_000L;
     private static volatile String sSuPath;
     private static volatile String sSuError = "";
     private static volatile String sLastStatus = "none";
@@ -84,9 +94,7 @@ public class EvsCaptureStarter {
         }
         try {
             String cmd = "tail -n 60 /data/local/tmp/evs_camera_daemon.log 2>/dev/null";
-            String out = canExecuteSu()
-                    ? runDirectSu(cmd, 8000)
-                    : AdbLocalShell.runRoot(context, "su 0 sh -c '" + cmd + "'");
+            String out = runRootCommand(context, cmd);
             if (out == null || out.trim().isEmpty()) {
                 return "(empty or not readable)";
             }
@@ -119,7 +127,14 @@ public class EvsCaptureStarter {
 
     private static boolean canExecuteSu() {
         int cached = sDirectSu;
-        if (cached != -1) return cached == 1;
+        if (cached == 1) return true;
+        // 失败结果会过期：Magisk 授权弹窗是异步的，首次检测失败很常见，
+        // 过一会儿应重试，而不是永久判定"没有 root"。
+        if (cached == 0) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (now - sSuCheckedAt < SU_FAILURE_RETRY_MS) return false;
+            AppLog.i(TAG, "su re-check after " + (now - sSuCheckedAt) + "ms (previous failed)");
+        }
         String[] candidates = {
                 "su", "/system/xbin/su", "/system/bin/su", "/sbin/su",
                 "/su/bin/su", "/debug_ramdisk/su"
@@ -143,21 +158,34 @@ public class EvsCaptureStarter {
         }
         sSuError = errors.toString();
         sDirectSu = ok ? 1 : 0;
+        sSuCheckedAt = android.os.SystemClock.elapsedRealtime();
         AppLog.i(TAG, "direct su available=" + ok + " path=" + sSuPath
                 + " error=" + sSuError + " " + describeSuFailure(errors.toString()));
         return ok;
     }
 
-    /** 给界面用的一行 root 状态：直接 su 还是本地 ADB。 */
+    /** 给界面用的一行 root 状态：直接 shell / 直接 su / 本地 ADB。 */
     public static String describeRootAccess(Context context) {
+        if (canRunDaemonDirectly()) {
+            // 平台版：本进程就是 shell，先看能不能直接跑
+            String direct = runShellDirect("id -u", 3000);
+            if (direct != null && direct.trim().startsWith("2000")) {
+                return "direct shell (platform)";
+            }
+        }
         if (canExecuteSu()) return "direct su";
         // 本地 ADB 用 su 0 执行时，uid 是 0 但固件标识仍在输出里。
         // 只有 su 被拒或 key 未授权时，才会出现 shell uid(2000) 或认证字样。
         String adb = runRootCommand(context, "id -u; getprop ro.build.fingerprint");
         String text = adb == null ? "" : adb.trim();
-        if (text.contains("ecarx/IHU518G")) return "local adb root";
+        String lower = text.toLowerCase(java.util.Locale.US);
+        // ADB 成功：能看到 uid=0，或能读到完整的固件指纹。
+        // 不再写死某个具体机型字符串，避免其它批次/固件被误判成未授权。
+        if (text.contains("uid=0") || lower.contains("ecarx/")) {
+            return "local adb root";
+        }
         if (text.contains("2000")) return "local adb shell (su denied): " + tail(text, 80);
-        if (text.toLowerCase(java.util.Locale.US).contains("authentication")) {
+        if (lower.contains("authentication") || lower.contains("unauthorized")) {
             return "local adb unauthorized";
         }
         return "no root channel: " + tail(text, 80);
@@ -226,15 +254,7 @@ public class EvsCaptureStarter {
         sLastStatus = "stop: starting";
         try {
             String command = "killall evs_camera_daemon 2>/dev/null; echo DAEMON_STOPPED";
-            String output;
-            if (canExecuteSu()) {
-                AppLog.i(TAG, "stopping daemon via direct su");
-                output = runDirectSu(command, 12000);
-            } else {
-                AppLog.i(TAG, "stopping daemon via local adb");
-                output = AdbLocalShell.runRoot(context,
-                        "su 0 sh -c '" + command + "'");
-            }
+            String output = runRootWithTimeout(context, command, 12000);
             AppLog.i(TAG, "daemon stop output: " + output);
             sLastStatus = "stop: " + output.trim();
             return new Result(output.contains("DAEMON_STOPPED"), output.trim());
@@ -247,11 +267,22 @@ public class EvsCaptureStarter {
 
     /** 检查当前数据源 socket 是否已在监听（EVS daemon 或 23 款 AVM hook）。 */
     public static boolean isSocketAvailable() {
-        return isSocketAvailable(AppConfig.isAvmHookDevice()
-                ? EvsRawClient.SOCKET_AVM : EvsRawClient.SOCKET_EVS);
+        if (!AppConfig.isAvmHookDevice()) {
+            return isSocketAvailable(EvsRawClient.SOCKET_EVS);
+        }
+        // 23 款：优先尝试所有候选 socket 名，兼容不同批次。
+        for (String name : CarFirmwareAdapter.avmSocketCandidates()) {
+            if (isSocketAvailable(name)) return true;
+        }
+        return false;
     }
 
     private static boolean isSocketAvailable(String name) {
+        return canConnectAbstract(name);
+    }
+
+    /** 判断任意抽象 socket 能否连接（供环境探测使用）。 */
+    public static boolean canConnectAbstract(String name) {
         android.net.LocalSocket socket = new android.net.LocalSocket();
         try {
             socket.connect(new android.net.LocalSocketAddress(
@@ -310,24 +341,53 @@ public class EvsCaptureStarter {
         if (isSocketAvailable()) {
             return new Result(true, "AVM hook already running");
         }
+        // 进程名不写死：不同批次的 23 款原厂 AVM 进程名可能不同，
+        // 用实测值优先，否则用候选表里第一个。
+        final String proc = CarProfileStore.effectiveAvmProcess(context);
+        final String real = proc.endsWith(".real") ? proc : proc + ".real";
+        final String svc = proc.endsWith(".real") ? proc.substring(0, proc.length() - 5) : proc;
+        // 先确认这个 svc 是有效的 init 服务名，否则 stop/start 会静默失败。
+        String check = runRootCommand(context, "service check " + svc + " 2>/dev/null");
+        if (!serviceExists(check)) {
+            AppLog.w(TAG, "reloadAvmHook: '" + svc + "' is not a known init service, trying candidates");
+            String fallback = findInitService(context);
+            if (fallback != null && !fallback.equals(svc)) {
+                appLogFallback(svc, fallback);
+                return reloadWithService(context, fallback);
+            }
+            return new Result(false, "no valid AVM init service found (tried " + svc + ")");
+        }
+        return reloadWithService(context, svc);
+    }
+
+    /**
+     * 用指定的 init 服务名重启 AVM 并等待 hook 生效。
+     *
+     * @param svc 必须是有效的 init 服务名（已由 {@link #reloadAvmHook} 校验过）
+     */
+    private static Result reloadWithService(Context context, final String svc) {
+        final String real = svc + ".real";
         String script = "MOD=/data/adb/modules/evcam_avm_hook\n"
                 + "LOG=/data/local/tmp/evcam_avm_module.log\n"
                 + "if [ ! -d \"$MOD\" ] || [ -e \"$MOD/disable\" ] || [ ! -f /vendor/lib64/evcam_avm_hook.so ]; then echo HOOK_MODULE_UNAVAILABLE; exit 2; fi\n"
-                + "pids=\"$(pidof ecarx_avm 2>/dev/null) $(pidof ecarx_avm.real 2>/dev/null)\"; set -- $pids\n"
+                + "pids=\"$(pidof " + svc + " 2>/dev/null) $(pidof " + real + " 2>/dev/null)\"; set -- $pids\n"
                 + "if [ $# -gt 1 ]; then echo MULTIPLE_AVM_INSTANCES:$pids; exit 3; fi\n"
-                + "stop ecarx_avm\n"
-                + "i=0; while { pidof ecarx_avm >/dev/null 2>&1 || pidof ecarx_avm.real >/dev/null 2>&1; } && [ $i -lt 10 ]; do sleep 1; i=$((i+1)); done\n"
-                + "if pidof ecarx_avm >/dev/null 2>&1 || pidof ecarx_avm.real >/dev/null 2>&1; then echo AVM_STOP_TIMEOUT; exit 4; fi\n"
-                + "start ecarx_avm\n"
-                + "i=0; while [ $i -lt 12 ]; do p=\"$(pidof ecarx_avm.real 2>/dev/null)\"; "
+                + "stop " + svc + "\n"
+                + "i=0; while { pidof " + svc + " >/dev/null 2>&1 || pidof " + real + " >/dev/null 2>&1; } && [ $i -lt 10 ]; do sleep 1; i=$((i+1)); done\n"
+                + "if pidof " + svc + " >/dev/null 2>&1 || pidof " + real + " >/dev/null 2>&1; then echo AVM_STOP_TIMEOUT; exit 4; fi\n"
+                + "start " + svc + "\n"
+                + "i=0; while [ $i -lt 12 ]; do p=\"$(pidof " + real + " 2>/dev/null)\"; "
                 + "if [ -n \"$p\" ] && grep -q 'evcam_avm_hook.so' /proc/$p/environ 2>/dev/null; then echo AVM_HOOK_PROCESS:$p; exit 0; fi; "
                 + "sleep 1; i=$((i+1)); done\n"
-                + "echo AVM_HOOK_NOT_CONFIRMED; tail -20 \"$LOG\" 2>/dev/null; exit 5\n";
+                // hook 没起来也要保证原厂 AVM 在跑，否则原车 360/倒车影像就没了。
+                + "echo AVM_HOOK_NOT_CONFIRMED\n"
+                + "if ! pidof " + svc + " >/dev/null 2>&1 && ! pidof " + real + " >/dev/null 2>&1; then "
+                + "echo ENSURE_STOCK_START; start " + svc + "; fi\n"
+                + "tail -20 \"$LOG\" 2>/dev/null; exit 5\n";
+        AppLog.i(TAG, "reloadAvmHook using service=" + svc + " real=" + real);
         try {
-            String output = canExecuteSu()
-                    ? runDirectSu("sh -c '" + script.replace("'", "'\\''") + "'", 25000)
-                    : AdbLocalShell.runRoot(context,
-                            "su 0 sh -c '" + script.replace("'", "'\\''") + "'");
+            // 统一走 runRootWithTimeout：平台版会直接用 shell 执行，不再依赖 ADB。
+            String output = runRootWithTimeout(context, script, 25000);
             if (output.contains("AVM_HOOK_PROCESS:") && waitSocket(12000)) {
                 sLastStatus = "hook: reloaded " + output.trim();
                 return new Result(true, output.trim());
@@ -344,6 +404,96 @@ public class EvsCaptureStarter {
             AppLog.e(TAG, "reloadAvmHook failed", t);
             return new Result(false, message);
         }
+    }
+
+    /**
+     * 从 `service list` 输出里挑出像 AVM 的服务名（纯字符串，便于单测）。
+     *
+     * <p>输出格式示例：
+     * <pre>
+     * Found 180 services:
+     *    0 cycle: [android.hardware.cycleservice.ICycle]
+     *   12 ecarx_avm: [vendor.ecarx.avm.IAvm]
+     * </pre>
+     *
+     * @return 第一个匹配的服务名；没有返回 null
+     */
+    static String pickAvmServiceName(String serviceList) {
+        if (serviceList == null || serviceList.startsWith("(failed")) return null;
+        for (String line : serviceList.split("\n")) {
+            String t = line.trim();
+            if (t.isEmpty() || t.startsWith("Found")) continue;
+            String name = t;
+            int colon = name.indexOf(':');
+            if (colon > 0) name = name.substring(0, colon);
+            String[] parts = name.trim().split("\\s+");
+            if (parts.length == 0) continue;
+            name = parts[parts.length - 1];
+            String lower = name.toLowerCase(java.util.Locale.US);
+            boolean looksAvm = lower.contains("avm") || lower.contains("surround")
+                    || lower.contains("panorama");
+            if (looksAvm && !lower.contains("kooo")
+                    && !lower.contains("evcam") && !lower.endsWith(".real")) {
+                return name;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * `service check` 的输出是否说明服务真实存在（纯逻辑，便于单测）。
+     *
+     * <p>Android 的 service check 输出形如：
+     * <ul>
+     *   <li>存在：{@code Service ecarx_avm: found}</li>
+     *   <li>不存在：{@code Service ecarx_avm: not found}</li>
+     * </ul>
+     * 关键是<b>命令执行失败</b>时 {@link #runRootCommand} 返回 {@code "(failed: ...)"}，
+     * 它不含 "not found"，不能当成存在，必须显式排除。
+     */
+    static boolean serviceExists(String checkOutput) {
+        if (checkOutput == null) return false;
+        String s = checkOutput.trim();
+        if (s.isEmpty()) return false;
+        String lower = s.toLowerCase(java.util.Locale.US);
+        // 执行失败一律视为不存在
+        if (lower.startsWith("(failed")) return false;
+        if (lower.contains("not found")) return false;
+        if (lower.contains("could not find")) return false;
+        // 必须明确说 found，避免任何异常输出被当成存在
+        return lower.contains("found");
+    }
+
+    /**
+     * 在候选表和服务列表里找真正存在的 AVM init 服务名。
+     *
+     * <p>兜底用：万一探测到的进程名不是 init 服务，直接问 init 有哪些服务，
+     * 从中挑名字像 AVM 的。这样即使某个批次的命名完全没被候选表覆盖也能恢复。
+     *
+     * @return 找到的服务名；找不到返回 null
+     */
+    static String findInitService(Context context) {
+        // 1. 候选表里第一个 service check 通过的就是它
+        for (String name : CarFirmwareAdapter.avmProcessCandidates()) {
+            if (name.endsWith(".real")) continue;  // .real 不是服务名
+            String r = runRootCommand(context, "service check " + name + " 2>/dev/null");
+            if (serviceExists(r)) return name;
+        }
+        // 2. 枚举 init 服务，找名字像 AVM 的
+        String list = runRootCommand(context, "service list 2>/dev/null");
+        String name = pickAvmServiceName(list);
+        if (name != null) {
+            String r = runRootCommand(context, "service check " + name + " 2>/dev/null");
+            if (serviceExists(r)) {
+                AppLog.i(TAG, "findInitService: discovered " + name);
+                return name;
+            }
+        }
+        return null;
+    }
+
+    private static void appLogFallback(String from, String to) {
+        AppLog.w(TAG, "AVM init service '" + from + "' invalid, falling back to '" + to + "'");
     }
 
     /**
@@ -465,17 +615,67 @@ public class EvsCaptureStarter {
     }
 
     /**
-     * 执行一条 root 命令（优先直接 su，否则本地 ADB）。
-     * 供诊断报告读取 lshal / ps 使用。
+     * 执行一条 root 命令，按可用性依次尝试：
+     * <ol>
+     *   <li>uid=2000（平台版）→ 本进程就是 shell，直接执行，不需要 su/ADB</li>
+     *   <li>直接 su</li>
+     *   <li>本地 ADB（普通版）</li>
+     * </ol>
+     *
+     * <p>平台版最关键的一条是第 1 条：以前漏了它，导致平台版即使已经是 shell uid，
+     * 只要 su 不被 Magisk 放行就退到 ADB；而平台版根本不该依赖 ADB。
      */
-    public static String runRootCommand(Context context, String command) {
+    /**
+     * 以 root 身份执行命令，带超时与来源选择（平台版 shell → su → 本地 ADB）。
+     *
+     * <p>与 {@link #runRootCommand} 相同，但允许指定超时（重启 AVM 这类长操作需要）。
+     * 所有需要 root 的路径都应走这里，避免漏掉平台版的 direct shell。
+     */
+    public static String runRootWithTimeout(Context context, String command, long timeoutMs) {
         try {
+            if (canRunDaemonDirectly()) {
+                String direct = runShellDirect(command, timeoutMs);
+                if (direct != null && !direct.startsWith("(failed")) {
+                    return direct;
+                }
+                AppLog.w(TAG, "shell direct exec failed, fallback: "
+                        + (direct == null ? "null" : direct));
+            }
             if (canExecuteSu()) {
-                return runDirectSu(command, 8000);
+                return runDirectSu(command, timeoutMs);
+            }
+            if (context == null) {
+                return "(failed: no root channel and no context for adb)";
             }
             return AdbLocalShell.runRoot(context, "su 0 sh -c '" + command + "'");
         } catch (Throwable t) {
             return "(failed: " + t + ")";
+        }
+    }
+
+    public static String runRootCommand(Context context, String command) {
+        return runRootWithTimeout(context, command, 8000);
+    }
+
+    /**
+     * 以当前进程身份直接跑一条 shell 命令（不经过 su）。
+     * 仅对 shell uid(2000) 有意义：shell 组本身就有相当权限。
+     *
+     * @return 输出；失败返回 null（调用方据此回退）
+     */
+    static String runShellDirect(String command, long timeoutMs) {
+        try {
+            Process p = new ProcessBuilder("sh", "-c", command)
+                    .redirectErrorStream(true).start();
+            String out = readProcess(p, timeoutMs);
+            // 命令不存在/被拒时常见输出，视为失败以便回退
+            String lower = out == null ? "" : out.toLowerCase(java.util.Locale.US);
+            if (lower.contains("permission denied") || lower.contains("not found")) {
+                return "(failed: direct exec: " + out.trim() + ")";
+            }
+            return out;
+        } catch (Throwable t) {
+            return "(failed: direct exec: " + t + ")";
         }
     }
 
