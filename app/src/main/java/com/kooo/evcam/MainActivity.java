@@ -298,6 +298,9 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         instance = this;  // 设置静态实例引用
         AppLog.init(this);
+        // 尽早应用上次识别到的车型结论（只读缓存，不跑 root）：
+        // 保证后续任何 isAvmHookDevice() 查询都基于真实识别结果，而不是只靠 Build 字段。
+        CarProfileStore.applyCachedOverride(this);
 
         // 离线授权：未激活时不允许进入主界面，也不启动 EVS/录制。
         if (!LicenseManager.isActivated(this)) {
@@ -1267,20 +1270,32 @@ public class MainActivity extends AppCompatActivity {
         if (AppConfig.isAvmHookDevice()) {
             final boolean adbUnauthorized = reason != null
                     && (reason.contains("ADB 未授权") || reason.contains("Authentication"));
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed() || avmSetupDialog != null
-                        || hasRecentEvsFrame()) return;
+            // describeChain 要跑多条 root 命令，放后台算，避免卡住 UI。
+            new Thread(() -> {
+                String chainText;
                 try {
-                    String message = (EvsRecordingService.isEvsConnected()
-                            ? "已连接 AVM 采集端，正在等待画面。读取超时后 EVCam 会自动重连。\n\n"
-                            : "AVM 采集端没有启动。EVCam 会在停车、原车影像空闲时自动恢复一次；"
-                            + "行驶中或原车 360/倒车正在使用时不会动作。\n\n"
-                            + (EvsRecordingService.getAvmRecoveryNote() == null ? ""
-                            : EvsRecordingService.getAvmRecoveryNote() + "\n\n"))
-                            + (adbUnauthorized
-                            ? "应用内置 ADB 尚未获得车机授权，可复制命令进行一次性授权。\n\n"
-                            : "如果自动恢复后仍无画面，请检查 Magisk 中 EVCam AVM 采集模块是否已启用。")
-                            + (reason == null || adbUnauthorized ? "" : "\n\n原因：" + shortError(reason));
+                    chainText = com.kooo.evcam.AvmColdStartRecovery.describeChain(this);
+                } catch (Throwable t) {
+                    chainText = "自检失败：" + t;
+                }
+                final String chain = chainText;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || avmSetupDialog != null
+                            || hasRecentEvsFrame()) return;
+                    try {
+                        String message = (EvsRecordingService.isEvsConnected()
+                                ? "已连接 AVM 采集端，正在等待画面。读取超时后 EVCam 会自动重连。\n\n"
+                                : "AVM 采集端没有启动。EVCam 会在停车、原车影像空闲时自动恢复一次；"
+                                + "行驶中或原车 360/倒车正在使用时不会动作。\n\n"
+                                + (EvsRecordingService.getAvmRecoveryNote() == null ? ""
+                                : EvsRecordingService.getAvmRecoveryNote() + "\n\n"))
+                                + "—— 采集链路自检 ——\n"
+                                + chain
+                                + "\n\n"
+                                + (adbUnauthorized
+                                ? "应用内置 ADB 尚未获得车机授权，可复制命令进行一次性授权。\n\n"
+                                : "如果自动恢复后仍无画面，请检查 Magisk 中 EVCam AVM 采集模块是否已启用。")
+                                + (reason == null || adbUnauthorized ? "" : "\n\n原因：" + shortError(reason));
                     android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(this)
                             .setTitle("AVM 采集状态")
                             .setMessage(message)
@@ -1298,7 +1313,8 @@ public class MainActivity extends AppCompatActivity {
                 } catch (Throwable t) {
                     AppLog.w(TAG, "hook dialog failed: " + t.getMessage());
                 }
-            });
+                });
+            }, "AvmChainDiag").start();
             return;
         }
         if (evsSetupDialogShown) return;

@@ -35,9 +35,9 @@ import fi.iki.elonen.NanoHTTPD;
  */
 public class MjpegStreamServer extends NanoHTTPD implements FrameStreamServer {
     private static final String TAG = "MjpegStreamServer";
-    private static final String BOUNDARY = "frame";
-    private static final String CONTENT_TYPE_STREAM =
-            "multipart/x-mixed-replace; boundary=" + BOUNDARY;
+    // 边界和 Content-Type 统一由 MjpegFraming 提供，避免两处不一致导致黑屏。
+    private static final String BOUNDARY = MjpegFraming.BOUNDARY;
+    private static final String CONTENT_TYPE_STREAM = MjpegFraming.contentType();
     private static final int PIPE_BUF = 256 * 1024;
 
     private final MjpegFrameHolder frameHolder;
@@ -130,15 +130,7 @@ public class MjpegStreamServer extends NanoHTTPD implements FrameStreamServer {
                     continue;
                 }
                 lastSent = jpg;
-
-                ByteArrayOutputStream frame = new ByteArrayOutputStream(64 + jpg.length);
-                frame.write(("--" + BOUNDARY + "\r\n").getBytes());
-                frame.write("Content-Type: image/jpeg\r\n".getBytes());
-                frame.write(("Content-Length: " + jpg.length + "\r\n\r\n").getBytes());
-                frame.write(jpg);
-                frame.write("\r\n".getBytes());
-
-                pos.write(frame.toByteArray());
+                pos.write(framePart(jpg));
                 pos.flush();
             }
         } catch (IOException e) {
@@ -151,6 +143,16 @@ public class MjpegStreamServer extends NanoHTTPD implements FrameStreamServer {
             streamThreads.remove(Thread.currentThread());
             try { pos.close(); } catch (IOException ignored) {}
         }
+    }
+
+    /**
+     * 按 MJPEG multipart 格式封装一帧（委托 {@link MjpegFraming}，便于单测）。
+     *
+     * @param jpg 完整 JPEG 字节
+     * @return 可直接写入 socket 的分帧字节
+     */
+    static byte[] framePart(byte[] jpg) throws IOException {
+        return MjpegFraming.framePart(jpg);
     }
 
     private Response snapshot() {

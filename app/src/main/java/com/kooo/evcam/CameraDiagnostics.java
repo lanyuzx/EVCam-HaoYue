@@ -733,6 +733,10 @@ public final class CameraDiagnostics {
             sb.append("avmDetect error = ").append(t).append("\n");
         }
         sb.append("ro.boot.selinux = ").append(getSystemProp("ro.boot.selinux")).append("\n");
+        // 判断平台版能否生效：只有 test-keys 车机才认 AOSP 公共 platform 签名。
+        sb.append("ro.build.tags = ").append(getSystemProp("ro.build.tags"))
+                .append(" (test-keys 才支持 platform 版)\n");
+        sb.append("ro.build.type = ").append(getSystemProp("ro.build.type")).append("\n");
         sb.append("VIDEO_REQUEST_AVM = ").append(getSystemProp("VIDEO_REQUEST_AVM")).append("\n");
         sb.append("VIDEO_REQUEST_AVM_PROCESS = ")
                 .append(getSystemProp("VIDEO_REQUEST_AVM_PROCESS")).append("\n");

@@ -59,7 +59,27 @@ public class EvsRecordingService extends Service {
 
     private static boolean hasAnyPreviewListener() {
         return sPreviewListener != null || sAuxPreviewListener != null
-                || sPreviewCardListener != null || sWidgetListener != null;
+                || sPreviewCardListener != null || sWidgetListener != null
+                || sStreamListener != null;
+    }
+
+    /**
+     * MJPEG/网络推流的订阅者（23 款 EVS 路径用）。
+     *
+     * <p>Camera2 路径由 GL 直接读帧，无需此监听；EVS 路径没有 GL，
+     * 只能从预览分发里取 Bitmap 转 JPEG 推流。
+     */
+    private static volatile EvsRawClient.Listener sStreamListener = null;
+
+    public static void setStreamListener(EvsRawClient.Listener listener) {
+        sStreamListener = listener;
+        EvsRecordingService service = sInstance;
+        EvsRawClient c = service != null ? service.client : null;
+        if (c != null) {
+            // 推流需要哪一路由调用方在帧回调里自己筛，这里放开全部。
+            c.setWantedCameraMask(0);
+            c.setPreviewListener(hasAnyPreviewListener() ? dispatchListener() : null);
+        }
     }
 
     /** 补盲等辅助模块订阅预览帧（与 Activity 预览共用同一路采集）。 */
@@ -142,6 +162,8 @@ public class EvsRecordingService extends Service {
                 if (c != null) c.onFrame(cameraId, bitmap);
                 EvsRawClient.Listener w = sWidgetListener;
                 if (w != null) w.onFrame(cameraId, bitmap);
+                EvsRawClient.Listener s = sStreamListener;
+                if (s != null) s.onFrame(cameraId, bitmap);
             }
 
             @Override public void onConnectionChanged(boolean connected) {
@@ -187,12 +209,33 @@ public class EvsRecordingService extends Service {
         String msg = r.message == null ? "" : r.message;
         if (r.ok) return "AVM 采集端已恢复。";
         if (msg.contains("retry gap")) return "自动恢复已尝试过，稍后会自动重试。";
+        if (msg.contains("需要重启车机")) {
+            return "已自动安装 AVM 采集模块，需要重启车机一次才能生效。\n\n"
+                    + "重启后 EVCam 会自动接管采集，不需要再做任何设置。";
+        }
+        if (msg.contains("请重启车机一次")) {
+            return "AVM 采集模块已安装但还没生效，请重启车机一次。\n\n"
+                    + "重启后 EVCam 会自动接管采集。";
+        }
+        if (msg.contains("自动安装失败")) {
+            return "AVM 采集模块自动安装失败。\n" + rootDiagLine() + "\n" + msg;
+        }
+        // 附带身份/诊断信息，用户截图就能定位是"签名没生效"还是"授权掉了"。
+        String diag = rootDiagLine();
+        if (msg.contains("local adb unauthorized")) {
+            return "EVCam 拿不到 root：本地 ADB 未授权。\n"
+                    + diag + "\n\n"
+                    + "请任选一种方式，装好后重新打开 EVCam：\n"
+                    + "① 装「platform（平台版）」APK（需先卸载普通版），它会自带 shell 权限；\n"
+                    + "② 或在车机「开发者选项」里打开 USB 调试，重新授权一次。";
+        }
         if (msg.startsWith("root command failed")) {
-            return "EVCam 的 root 通道不稳定，自动恢复命令没有成功：" + msg;
+            return "自动恢复命令没有成功。\n" + diag + "\n原因：" + msg
+                    + "\n\n请检查 Magisk 是否允许 EVCam 使用 root，或改用 platform（平台版）。";
         }
         if (msg.startsWith("root unavailable")) {
-            return "自动恢复需要 root 权限，当前 EVCam 无法执行 su。"
-                    + "请在 Magisk 中允许 EVCam 使用 root，或按模块说明完成一次授权。";
+            return "自动恢复需要 root 权限，当前 EVCam 无法执行 su。\n" + diag
+                    + "\n\n请在 Magisk 中允许 EVCam 使用 root，或改用 platform（平台版）。";
         }
         if (msg.startsWith("unsupported firmware")) {
             return "当前固件不支持自动恢复：" + msg;
@@ -308,9 +351,70 @@ public class EvsRecordingService extends Service {
         return START_STICKY;
     }
 
+    /**
+     * 识别车辆环境并应用到 {@link AppConfig}，失败不影响录制。
+     */
+    private void applyCarProfile() {
+        try {
+            CarEnvironmentProbe.Profile profile = CarProfileStore.ensureDetected(this);
+            AppConfig.setAvmHookOverride(profile == CarEnvironmentProbe.Profile.AVM_HOOK);
+            // 首次安装时 hook 可能还没起来，名字没探到；每次启动补探一次。
+            CarProfileStore.retryNameProbeIfNeeded(this);
+            AppLog.i(TAG, "car profile = " + profile
+                    + " fp=" + CarProfileStore.cachedFingerprint(this)
+                    + " proc=" + CarProfileStore.avmProcess(this)
+                    + " pkg=" + CarProfileStore.factoryPackage(this)
+                    + " socket=" + CarProfileStore.avmSocket(this));
+        } catch (Throwable t) {
+            AppLog.w(TAG, "applyCarProfile failed: " + t);
+        }
+    }
+
+    /**
+     * 一行 root 身份诊断，直接显示在恢复失败的提示里。
+     *
+     * <p>区分三种情况，用户截图即可定位：
+     * <ul>
+     *   <li>uid=2000 → 平台版已生效，是 Magisk 没给授权</li>
+     *   <li>uid≠2000 但装的是平台版 → 系统没认这个签名，sharedUserId 没生效</li>
+     *   <li>uid≠2000 → 装的是普通版，需要 ADB 授权</li>
+     * </ul>
+     */
+    private static String rootDiagLine() {
+        int uid = android.os.Process.myUid();
+        String who = uid == 2000 ? "platform/shell（平台版已生效）" : "普通 App";
+        EvsRecordingService svc = sInstance;
+        String su;
+        try {
+            su = EvsCaptureStarter.describeRootAccess(svc == null ? null : svc.getApplicationContext());
+        } catch (Throwable t) {
+            su = "describe failed: " + t;
+        }
+        return "当前身份：uid=" + uid + " " + who
+                + "；test-keys=" + isTestKeys()
+                + "；su=" + su;
+    }
+
+    /** 车机是否是 test-keys 构建（决定 platform 平台签名能否生效）。 */
+    private static String isTestKeys() {
+        try {
+            Process p = Runtime.getRuntime().exec(new String[]{"getprop", "ro.build.tags"});
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(p.getInputStream()));
+            String tags = r.readLine();
+            r.close();
+            return tags == null ? "unknown" : tags.trim();
+        } catch (Throwable t) {
+            return "unknown";
+        }
+    }
+
     private void startRecording() {
         try {
             if (destroyed) return;
+            // 先做一次车辆环境识别：不同批次的 23 款固件号不同，
+            // 按平台代号归类后再决定采集方案，避免固件号写死导致识别失败。
+            applyCarProfile();
             // 启动时先确认 360/倒车是否已经在前台。
             // 只有“已确认”的 AVM 才避让；单纯 VIDEO_REQUEST_AVM=1 不会触发，
             // 避免属性常驻 1 的车辆被误判成永久暂停、界面空白。
@@ -364,7 +468,7 @@ public class EvsRecordingService extends Service {
                     }
                 }
             }, true, AppConfig.isAvmHookDevice()
-                    ? EvsRawClient.SOCKET_AVM : EvsRawClient.SOCKET_EVS);
+                    ? CarProfileStore.effectiveAvmSocket(this) : EvsRawClient.SOCKET_EVS);
             // 预览转换与 Activity 是否在前台无关：补盲窗等辅助模块也要持续拿到帧。
             newClient.setPreviewListener(dispatchListener());
             EvsRecordingManager newManager = new EvsRecordingManager(this);
@@ -382,6 +486,13 @@ public class EvsRecordingService extends Service {
                     : (EvsCaptureStarter.wasForceUsed() ? NOTIF_FORCE : NOTIF_OK));
             AppLog.i(TAG, "EVS recording service started, force="
                     + EvsCaptureStarter.wasForceUsed());
+            // 23 款推流：录制服务是唯一持续拿帧的地方，在这里拉起最可靠。
+            // ensureRunning 内部会判断开关和是否已运行，幂等。
+            try {
+                com.kooo.evcam.stream.MjpegStreamManager.ensureRunning(this);
+            } catch (Throwable t) {
+                AppLog.w(TAG, "ensureRunning stream failed: " + t);
+            }
         } catch (Throwable t) {
             AppLog.e(TAG, "start recording failed", t);
         } finally {

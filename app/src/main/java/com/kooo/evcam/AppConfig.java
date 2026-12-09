@@ -640,16 +640,64 @@ public class AppConfig {
      * 23 款 VF11-A2 / IHU518G（Android 9，无 EVS）。
      * 该车机由 ecarx_avm 独占相机，EVCam 通过注入 AVM 的 LD_PRELOAD hook
      * 从 @evcam_avm 取四路帧；不需要也不应该再启动 evs_camera_daemon。
+     *
+     * <p>固件号只作记录不参与判断：不同批次的 23 款固件号不同（226/218/230…），
+     * 按平台代号归类，见 {@link CarEnvironmentProbe}。
      */
+    /** 兜底 socket 探测的缓存，避免频繁 connect 拖慢调用方。 */
+    private static volatile long sSocketProbeAt = 0;
+    private static volatile boolean sSocketProbeResult = false;
+    private static final long SOCKET_PROBE_TTL_MS = 5000;
+
     public static boolean isAvmHookDevice() {
-        String s = (android.os.Build.PRODUCT + "|" + android.os.Build.DEVICE
-                + "|" + android.os.Build.MODEL).toLowerCase(java.util.Locale.US);
-        return s.contains("vf11") || s.contains("ihu518");
+        if (sAvmHookOverride != null) return sAvmHookOverride;
+        CarEnvironmentProbe.Profile byBuild = CarEnvironmentProbe.classify(
+                new CarEnvironmentProbe.Env(android.os.Build.FINGERPRINT,
+                        android.os.Build.PRODUCT, android.os.Build.DEVICE,
+                        android.os.Build.MODEL, null, null));
+        if (byBuild == CarEnvironmentProbe.Profile.AVM_HOOK) return true;
+
+        // 兜底：型号/固件都认不出（UNKNOWN）时，如果 hook socket 已经在监听，
+        // 说明 AVM hook 模块确实注入成功了——这时候按 23 款运行是安全的只读判断，
+        // 不会去动原厂进程。覆盖"固件号被厂商改得完全认不出"的批次。
+        if (byBuild == CarEnvironmentProbe.Profile.UNKNOWN) {
+            return probeHookSocketCached();
+        }
+        return false;
+    }
+
+    /** 带 5 秒缓存的 socket 探测，避免高频调用时反复 connect。 */
+    private static boolean probeHookSocketCached() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - sSocketProbeAt < SOCKET_PROBE_TTL_MS) return sSocketProbeResult;
+        boolean found = false;
+        for (String socket : CarFirmwareAdapter.avmSocketCandidates()) {
+            if (EvsCaptureStarter.canConnectAbstract(socket)) {
+                AppLog.i("AppConfig", "UNKNOWN model but hook socket @" + socket
+                        + " is listening -> treat as AVM hook device");
+                found = true;
+                break;
+            }
+        }
+        sSocketProbeResult = found;
+        sSocketProbeAt = now;
+        return found;
+    }
+
+    /** 探测/手动强制得到的结论覆盖 Build 静态判断；null 表示用 Build 兜底。 */
+    private static volatile Boolean sAvmHookOverride;
+
+    /** 由 {@link CarProfileStore} 在识别完成后写入，避免每次走 Build 字符串比较。 */
+    public static void setAvmHookOverride(Boolean avmHook) {
+        sAvmHookOverride = avmHook;
+        AppLog.i("AppConfig", "AVM hook override = " + avmHook);
     }
 
     /** EVS 原始帧 socket：EVS 车机 @evcam_evs，23 款 AVM hook @evcam_avm。 */
     public String getEvsSocketName() {
-        return isAvmHookDevice() ? "evcam_avm" : "evcam_evs";
+        return isAvmHookDevice()
+                ? CarProfileStore.effectiveAvmSocket(context)
+                : "evcam_evs";
     }
 
     /**
@@ -3435,8 +3483,10 @@ public class AppConfig {
      * （实车日志 START cmp=ecarx.pdc/.MainActivity 确认）；其它车型沿用吉利默认值。
      */
     public String getAvmAvoidanceActivity() {
+        // 原厂 360 包名不写死：不同固件的 23 款包名可能不同，
+        // 用探测到的实际包名，探测不到时回退到实测默认值。
         String fallback = isAvmHookDevice()
-                ? "ecarx.pdc.MainActivity"
+                ? CarProfileStore.effectiveFactoryComponent(context)
                 : "com.geely.avm_app.AvmRenderActivity";
         return prefs.getString(KEY_AVM_AVOIDANCE_ACTIVITY, fallback);
     }

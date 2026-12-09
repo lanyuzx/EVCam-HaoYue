@@ -37,9 +37,12 @@ import java.util.Locale;
 public class VendorVisionTestActivity extends Activity {
 
     private static final String TAG = "VendorVisionTest";
-    /** 23 款：AVM hook 的采集成端是 @evcam_avm；其他机型是 @evcam_evs。 */
-    private final String socketName =
-            AppConfig.isAvmHookDevice() ? "evcam_avm" : "evcam_evs";
+    /** 23 款：AVM hook 的采集端是 @evcam_avm；其他机型是 @evcam_evs。 */
+    private String socketName() {
+        return AppConfig.isAvmHookDevice()
+                ? CarProfileStore.effectiveAvmSocket(this)
+                : "evcam_evs";
+    }
     private static final int HEADER_SIZE = 40;
     private static final int MAGIC = 0x45564331;
     private static final int MAX_FRAME_BYTES = 64 * 1024 * 1024;
@@ -125,17 +128,18 @@ public class VendorVisionTestActivity extends Activity {
     private void connectLoop(int gen) {
         if (!running || connecting || gen != generation) return;
         connecting = true;
-        updateStatus("连接 @" + socketName + " ...");
+        final String name = socketName();
+        updateStatus("连接 @" + name + " ...");
 
         readThread = new Thread(() -> {
             LocalSocket local = null;
             try {
                 local = new LocalSocket();
-                local.connect(new LocalSocketAddress(socketName,
+                local.connect(new LocalSocketAddress(name,
                         LocalSocketAddress.Namespace.ABSTRACT));
                 socket = local;
                 connectedAt = System.currentTimeMillis();
-                AppLog.i(TAG, "connected to @" + socketName);
+                AppLog.i(TAG, "connected to @" + name);
                 mainHandler.post(() -> updateStatus("已连接，等待原始帧..."));
 
                 DataInputStream dis = new DataInputStream(local.getInputStream());

@@ -56,6 +56,20 @@ public class MjpegStreamManager {
                 // 已运行：联动模式下若摄像头管理器变了（如重建），刷新一下引用
                 return;
             }
+            // 23 款 EVS/AVM 路径：没有 MultiCameraManager，直接从预览分发取帧推流。
+            if (cfg.isEvsModeEnabled() && com.kooo.evcam.AppConfig.isAvmHookDevice()) {
+                String cam = cfg.getMjpegStreamCamera();
+                int camId = evsCameraIdFromPosition(cam);
+                AppLog.i(TAG, "ensureRunning: EVS mode, camera=" + cam + " id=" + camId);
+                MjpegStreamManager m = new MjpegStreamManager(context, cfg, cam);
+                String url = m.startFromEvs(camId);
+                if (url != null) {
+                    sInstance = m;
+                } else {
+                    AppLog.w(TAG, "ensureRunning: EVS stream start failed, will retry later");
+                }
+                return;
+            }
             // 需要启动：等相机管理器就绪
             com.kooo.evcam.camera.MultiCameraManager cm =
                     com.kooo.evcam.camera.CameraManagerHolder.getInstance().getCameraManager();
@@ -74,6 +88,18 @@ public class MjpegStreamManager {
             }
         } catch (Exception e) {
             AppLog.e(TAG, "ensureRunning error: " + e.getMessage(), e);
+        }
+    }
+
+    /** 把摄像头位置字符串映射到 EVS 机位 id（0=后 1=右 2=左 3=前）。 */
+    public static int evsCameraIdFromPosition(String pos) {
+        if (pos == null) return 0;
+        switch (pos.trim().toLowerCase(java.util.Locale.US)) {
+            case "right": return 1;
+            case "left": return 2;
+            case "front": return 3;
+            case "back":
+            default: return 0;
         }
     }
 
@@ -111,6 +137,16 @@ public class MjpegStreamManager {
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile int currentWidth;
     private volatile int currentHeight;
+
+    // ---- EVS / AVM 路径（23 款） ----
+    /** 非 null 表示当前是 EVS 直取帧模式，没有 GL 编码器。 */
+    private volatile boolean evsMode = false;
+    /** 从 Bitmap 转 JPEG 的线程。 */
+    private Thread evsEncodeThread;
+    /** 要推流的机位：0=后 1=右 2=左 3=前（与 EvsRecordingManager 映射一致）。 */
+    private volatile int evsCameraId = 0;
+    /** 最新一帧 Bitmap，由 EVS 回调写入，编码线程消费。 */
+    private volatile android.graphics.Bitmap evsLatestBitmap;
 
     // 联动模式
     private volatile boolean linkageMode;
@@ -289,6 +325,175 @@ public class MjpegStreamManager {
         return getAccessUrl();
     }
 
+    /**
+     * 23 款 EVS/AVM 路径启动推流：不建 GL、不绑 Camera2，
+     * 直接从 {@code EvsRecordingService} 的预览分发里拿 Bitmap 转 JPEG。
+     *
+     * <p>和 Camera2 路径共用同一套 HTTP/TCP/UDP 服务器和编码线程逻辑，
+     * 区别只在帧来源。
+     *
+     * @param cameraId 要推流的机位（0=后 1=右 2=左 3=前）
+     * @return 启动成功返回访问 URL，失败返回 null
+     */
+    public String startFromEvs(int cameraId) {
+        if (running.get()) {
+            AppLog.w(TAG, "already running");
+            return getAccessUrl();
+        }
+        this.evsMode = true;
+        this.evsCameraId = cameraId;
+        this.lastClientCount = -1;
+        // EVS 路径没有 MultiCameraManager，联动模式无意义，强制关闭。
+        this.linkageMode = false;
+
+        int port = appConfig.getMjpegStreamPort();
+        currentWidth = appConfig.getMjpegStreamWidth();
+        currentHeight = appConfig.getMjpegStreamHeight();
+
+        frameHolder = new MjpegFrameHolder();
+        String mode = appConfig.getMjpegStreamMode();
+        String proto = normalizeProtocolForMode(appConfig.getMjpegStreamProtocol(), mode);
+
+        if (isClientMode(mode)) {
+            String clientHost = appConfig.getMjpegStreamClientHost().trim();
+            int clientPort = appConfig.getMjpegStreamClientPort();
+            if (clientHost.isEmpty()) {
+                if (appConfig.isMjpegStreamAutoDiscover()) {
+                    startWithDiscovery(proto);
+                } else {
+                    AppLog.e(TAG, "evs client mode: no host configured");
+                    evsMode = false;
+                    return null;
+                }
+            } else if (!startClientTransport(clientHost, clientPort, proto)) {
+                evsMode = false;
+                return null;
+            }
+        } else {
+            try {
+                server = createServer(proto, port, frameHolder);
+                server.startServer();
+            } catch (IOException e) {
+                AppLog.e(TAG, "evs server create failed on port " + port, e);
+                // 端口可能已经被占用：确保已创建的 server 释放掉，避免泄漏。
+                if (server != null) {
+                    try { server.stopServer(); } catch (Throwable ignored) {}
+                    server = null;
+                }
+                evsMode = false;
+                return null;
+            }
+        }
+        AppLog.i(TAG, "EVS stream transport started: mode=" + mode + " proto=" + proto
+                + " cameraId=" + cameraId);
+
+        // 必须先置 running=true，再起编码线程：
+        // 编码线程的循环条件是 while(running.get())，否则起线程后立刻退出、永远没帧。
+        running.set(true);
+
+        // 订阅 EVS 预览帧，同时起 JPEG 编码线程
+        com.kooo.evcam.EvsRecordingService.setStreamListener(evsListener);
+        startEvsEncoder();
+
+        pollHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        pollHandler.postDelayed(pollRunnable, 200);
+
+        AppLog.i(TAG, "EVS stream started: cameraId=" + cameraId);
+        return getAccessUrl();
+    }
+
+    /** EVS 帧回调：只保留要推流的那一路，其余忽略。 */
+    private final com.kooo.evcam.EvsRawClient.Listener evsListener =
+            new com.kooo.evcam.EvsRawClient.Listener() {
+                @Override public void onFrame(int cameraId, android.graphics.Bitmap bitmap) {
+                    if (cameraId != evsCameraId) return;
+                    evsLatestBitmap = bitmap;
+                }
+
+                @Override public void onConnectionChanged(boolean connected) {
+                    if (!connected) evsLatestBitmap = null;
+                }
+            };
+
+    /** 起一个线程把最新 Bitmap 转成 JPEG 写入 frameHolder。 */
+    private void startEvsEncoder() {
+        evsEncodeThread = new Thread(() -> {
+            while (running.get()) {
+                // 没有客户端连接时不编码，省 CPU（这是 24 小时后台运行的关键）。
+                if (lastClientCount <= 0) {
+                    try { Thread.sleep(200); } catch (InterruptedException e) { return; }
+                    continue;
+                }
+                android.graphics.Bitmap bmp = evsLatestBitmap;
+                if (bmp == null || bmp.isRecycled()) {
+                    try { Thread.sleep(20); } catch (InterruptedException e) { return; }
+                    continue;
+                }
+                MjpegFrameHolder holder = frameHolder;
+                if (holder == null) {
+                    try { Thread.sleep(50); } catch (InterruptedException e) { return; }
+                    continue;
+                }
+                try {
+                    // 关键：EvsRawClient 的 Bitmap 是双缓冲复用的，
+                    // 直接拿去 compress 会被下一帧覆盖（花屏/撕裂）。
+                    // 先复制一份独立快照再编码，快照由本线程负责释放。
+                    android.graphics.Bitmap snapshot = bmp.copy(
+                            android.graphics.Bitmap.Config.RGB_565, false);
+                    if (snapshot == null) {
+                        try { Thread.sleep(20); } catch (InterruptedException e) { return; }
+                        continue;
+                    }
+                    android.graphics.Bitmap scaled = fitToTarget(snapshot, currentWidth, currentHeight);
+                    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG,
+                            appConfig.getMjpegStreamQuality(), out);
+                    holder.update(out.toByteArray());
+                    if (scaled != snapshot) scaled.recycle();
+                    snapshot.recycle();
+                } catch (Throwable t) {
+                    AppLog.w(TAG, "evs jpeg encode failed: " + t);
+                }
+                try { Thread.sleep(70); } catch (InterruptedException e) { return; }
+            }
+        }, "EvsJpegEncoder");
+        evsEncodeThread.setDaemon(true);
+        evsEncodeThread.start();
+    }
+
+    /**
+     * 把 Bitmap 等比缩放到不超过 (maxW, maxH)，保持原始宽高比。
+     *
+     * <p>不能直接缩成 maxW×maxH：EVS 单路是 1280×800（16:10），
+     * 而推流默认 820×320，直接缩会把画面压扁。
+     *
+     * @return 原图（无需缩放时）或新创建的缩放图（调用方负责 recycle）
+     */
+    static android.graphics.Bitmap fitToTarget(android.graphics.Bitmap src, int maxW, int maxH) {
+        if (src == null) return null;
+        int sw = src.getWidth();
+        int sh = src.getHeight();
+        if (sw <= 0 || sh <= 0) return src;
+        int[] size = fitSize(sw, sh, maxW, maxH);
+        if (size[0] == sw && size[1] == sh) return src;
+        return android.graphics.Bitmap.createScaledBitmap(src, size[0], size[1], false);
+    }
+
+    /**
+     * 计算等比缩放后的尺寸，只缩小不放大，保持宽高比。
+     *
+     * @return {宽, 高}
+     */
+    public static int[] fitSize(int srcW, int srcH, int maxW, int maxH) {
+        if (srcW <= 0 || srcH <= 0 || maxW <= 0 || maxH <= 0) {
+            return new int[]{srcW, srcH};
+        }
+        float ratio = Math.min((float) maxW / srcW, (float) maxH / srcH);
+        if (ratio >= 1f) return new int[]{srcW, srcH};
+        return new int[]{Math.max(1, Math.round(srcW * ratio)),
+                Math.max(1, Math.round(srcH * ratio))};
+    }
+
     private boolean startClientTransport(String host, int port, String proto) {
         String clientProto = normalizeProtocolForMode(proto, "CLIENT");
         FrameStreamServer client = new StreamClient(host, port, clientProto, frameHolder);
@@ -362,7 +567,7 @@ public class MjpegStreamManager {
             if (encoderThread != null) encoderThread.setActive(n > 0);
 
             // 联动摄像头切换
-            if (linkageMode) {
+            if (linkageMode && !evsMode) {
                 checkLinkageSwitch();
             }
 
@@ -484,6 +689,18 @@ public class MjpegStreamManager {
             pollHandler = null;
         }
         discoveryRunning = false;
+
+        // EVS 路径：先解订阅，再停编码线程
+        if (evsMode) {
+            com.kooo.evcam.EvsRecordingService.setStreamListener(null);
+            evsLatestBitmap = null;
+            evsMode = false;
+        }
+        if (evsEncodeThread != null) {
+            evsEncodeThread.interrupt();
+            try { evsEncodeThread.join(500); } catch (InterruptedException ignored) {}
+            evsEncodeThread = null;
+        }
 
         if (targetCamera != null) {
             targetCamera.setStreamSurface(null, null);
