@@ -328,17 +328,41 @@ setFilters(new InputFilter.LengthFilter(9))   // 最多 9 位
 
 ## 10. 与当前工作分支的实际差异
 
-已核对 `feature/haoyue-l-2023`（合并后）与 `feature/avm-hook-share`：
+已逐字节核对 `feature/haoyue-l-2023`（合并后）与 `feature/avm-hook-share`：
 
-| 文件 | 差异 |
+| 文件 | Git blob | 结果 |
+|---|---|---|
+| `LicenseManager.java` | `8522d694` | **完全相同** |
+| `LicenseActivity.java` | `33dd7acb` | **完全相同** |
+| `LicenseRecoveryStore.java` | `729c4095` | **完全相同** |
+| `tools/license/keygen.py` | `cd7ea9db` | **完全相同** |
+| `app/build.gradle.kts` 的密钥注入 | — | **一致** |
+| `TrialManager.java` | — | **不同**（+190 / -28 行） |
+
+**结论：激活逻辑两边完全一致，不需要同步。**
+
+已用 `LicenseCodeContractTest` 把这一点固化下来（纯 JVM，5 个用例）：
+
+- App 端与 keygen.py 的算法对 8 个安装码输出逐字相同
+- 注册码恒为 9 位纯数字
+- 前导零不丢失
+- 分隔符归一化一致
+
+### 关于 6 位码
+
+`6 位` 只存在于历史：
+
+| 提交 | 事件 |
 |---|---|
-| `LicenseManager.java` | **完全相同** |
-| `LicenseActivity.java` | **完全相同** |
-| `LicenseRecoveryStore.java` | **完全相同** |
-| `TrialManager.java` | **不同**（+190 / -28 行） |
-| `app/build.gradle.kts` | 已对齐（`LEGACY_LICENSE_SECRET` 注入一致） |
+| `de33cb0` | 引入 6 位注册码 |
+| `780d4d7` | 改成 9 位，**移除 6 位** |
+| `286b924` | 进一步收紧授权 |
 
-`TrialManager` 的核心常量两边一致：
+当前两个分支都只有 9 位实现，没有残留的 6 位分支。
+
+### `TrialManager` 的差异
+
+核心常量两边一致：
 
 ```java
 TRIAL_MS          = 24 * 60 * 60 * 1000   // 1 天
@@ -346,8 +370,8 @@ TRIAL_LABEL       = "1 天"
 CHECK_INTERVAL_MS = 30_000                // 30 秒复查
 ```
 
-差异在**防篡改的具体实现**（多位置存储策略、高水位落盘细节）。
+差异仅在**防篡改的具体实现**（多位置存储策略、高水位落盘细节）。
+不影响授权本身，暂不同步。
 
-> 本文档第 6 节描述的是 `avm-hook-share` 分支的实现。
-> 若要把两边的 `TrialManager` 统一，应单独做一次 diff 评审，
-> 不要顺带在其它合并里处理——试用期逻辑改动会影响已有用户的剩余试用时长。
+> 若日后要统一 `TrialManager`，应单独做一次 diff 评审——
+> 改试用期逻辑会影响已有用户的剩余试用时长。
