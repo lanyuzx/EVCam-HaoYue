@@ -269,10 +269,26 @@ public final class AvmForegroundMonitor {
     }
 
     private static boolean isAvmPackage(String pkg) {
+        return matchesAvmPackage(pkg);
+    }
+
+    /**
+     * 包名是否是原厂 360 / 泊车界面（纯逻辑，便于单测）。
+     *
+     * <p>覆盖：常见吉利/ECARX 包名 + 23 款适配器候选表（含实测的 {@code ecarx.pdc}）。
+     */
+    static boolean matchesAvmPackage(String pkg) {
         if (pkg == null) return false;
-        return AVM_PACKAGE.equals(pkg)
-                || GEELY_AVM_PACKAGE.equals(pkg)
-                || ECARX_AVM_PACKAGE.equals(pkg);
+        if (AVM_PACKAGE.equals(pkg) || GEELY_AVM_PACKAGE.equals(pkg)
+                || ECARX_AVM_PACKAGE.equals(pkg)) {
+            return true;
+        }
+        // 23 款：实测包名是 ecarx.pdc，其它批次可能不同，
+        // 统一走适配器的候选表，避免漏掉某个批次导致补盲不避让。
+        for (String candidate : CarFirmwareAdapter.factoryAvmPackages()) {
+            if (candidate.equalsIgnoreCase(pkg)) return true;
+        }
+        return false;
     }
 
     private static String configuredActivity(Context context) {

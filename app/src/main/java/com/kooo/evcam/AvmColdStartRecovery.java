@@ -28,9 +28,19 @@ public final class AvmColdStartRecovery {
     private static final String TAG = "AvmColdStart";
     private static final String MODULE_LOG = "/data/adb/evcam_avm_boot.log";
 
-    /** 只在这台车机的固件上动作，避免误伤其他车型。 */
-    private static final String FIRMWARE_FINGERPRINT =
-            "ecarx/IHU518G/IHU518G:9/PQ2A.190405.003/226:user/dev-keys";
+    /**
+     * 固件是否属于 23 款豪越 L 平台，忽略版本号后缀。
+     *
+     * <p>委托给 {@link CarEnvironmentProbe#isSupportedFirmware}，
+     * 由它按平台代号（IHU518G / VF11 / VF11-A2 …）归类，不再比较具体版本号。
+     *
+     * <p><b>注意</b>：这只是诊断/展示用途。是否允许恢复由
+     * {@link CarEnvironmentProbe#mayTouchStockAvm} 决定，不再用固件号拦截，
+     * 否则版本号认不出的合法批次会被误拒。
+     */
+    static boolean isSupportedFirmware(String fingerprint) {
+        return CarEnvironmentProbe.isSupportedFirmware(fingerprint);
+    }
 
     /** 上次尝试时间，避免重复触发把 AVM 反复重启。 */
     private static volatile long sLastAttemptAt;
@@ -164,19 +174,51 @@ public final class AvmColdStartRecovery {
         if (!AppConfig.isAvmHookDevice()) {
             return new Result(false, false, "not a VF11 unit");
         }
-        // 已经能取流就不用动原厂进程。
+        // 已经能取流就不用动原厂进程——这一步放在 profile 检查之前：
+        // 型号认不出但 hook 已在跑的批次，这边直接判定"已就绪"，不需要重启。
         if (EvsCaptureStarter.isSocketAvailable()) {
             return new Result(false, true, "hook already listening");
         }
+        // 安全护栏：只有识别为 AVM_HOOK 才允许动原厂进程。
+        // UNKNOWN / EVS 一律拒绝，避免误伤其它车型导致原厂 360 或倒车影像出问题。
+        CarEnvironmentProbe.Profile profile = CarProfileStore.ensureDetected(context);
+        if (!CarEnvironmentProbe.mayTouchStockAvm(profile)) {
+            return new Result(false, false, "profile " + profile + " not allowed to touch stock AVM");
+        }
         // 原厂进程先于模块覆盖启动时，进程里既没有 wrapper 也没有 hook；
-        // 这种情况下重启一次会走 wrapper，所以这里只拦“wrapper 已生效但 hook 没加载”。
+        // 这种情况下重启一次会走 wrapper，所以这里不拦，继续往下恢复。
+        // 以前这里直接 return "请重新安装模块"，导致用户卡死、只能手动操作；
+        // 现在模块会自动安装/更新，重启 AVM 就能让 wrapper 重新加载 hook。
         if (isHookLoadedButBroken(context)) {
-            return new Result(false, false,
-                    "模块已生效但 hook 未加载，请重新安装模块并重启");
+            AppLog.w(TAG, "hook loaded but broken, will restart AVM to re-run wrapper");
         }
         long now = android.os.SystemClock.elapsedRealtime();
         if (!force && sLastAttemptAt != 0 && now - sLastAttemptAt < MIN_RETRY_GAP_MS) {
             return new Result(false, false, "retry gap");
+        }
+
+        // 模块缺失/版本旧：先自动安装，再继续重启 AVM。
+        // 以前这一步只能靠用户手动在 Magisk 里刷，装完 APK 不刷模块就永远起不来。
+        String moduleFix = ensureModuleInstalled(context);
+        if (moduleFix != null) {
+            // 无论安装成功还是失败都记一次时间，避免模块装不上时每分钟重试解压+写盘。
+            sLastAttemptAt = now;
+            AppLog.i(TAG, "module installed/updated: " + moduleFix);
+            if (moduleFix.startsWith("自动安装失败")) {
+                return new Result(false, false, moduleFix);
+            }
+            // 刚写入的模块要下一次开机才会被 Magisk 挂到 /vendor。
+            // 此时重启 AVM 也只会跑原厂二进制，白费一次恢复机会，直接提示重启。
+            if (!isOverlayActive(context)) {
+                return new Result(false, false,
+                        "已自动安装 AVM 采集模块，需要重启车机一次才能生效");
+            }
+        }
+        // 模块装了但 overlay 没生效（例如刚装完还没重启），重启 AVM 无效。
+        if (!isOverlayActive(context)) {
+            sLastAttemptAt = now;
+            return new Result(false, false,
+                    "AVM 采集模块未生效（/vendor 里还是原厂程序），请重启车机一次");
         }
 
         String fingerprint = getprop(context, "ro.build.fingerprint");
@@ -189,9 +231,9 @@ public final class AvmColdStartRecovery {
             }
             return new Result(false, false, "root unavailable (" + root + ")");
         }
-        if (!FIRMWARE_FINGERPRINT.equals(fingerprint)) {
-            return new Result(false, false, "unsupported firmware: " + fingerprint);
-        }
+        // 固件号只记录不放行判断：profile 已由 CarEnvironmentProbe 按平台代号确认，
+        // 不同批次的版本号（226/218/230…）不应影响能否恢复。
+        AppLog.i(TAG, "tryRecover fingerprint=" + fingerprint + " profile=" + profile);
 
         Probe first = probe(context);
         if (first == null) {
@@ -253,9 +295,86 @@ public final class AvmColdStartRecovery {
         return null;
     }
 
+    /**
+     * 读取原厂 AVM 的 dumpsys。服务名在不同固件上可能不同，
+     * 依次尝试实测进程名和常见变体，返回第一个有内容的。
+     */
+    static String dumpsysAvm(Context context) {
+        java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
+        names.add(CarProfileStore.effectiveAvmProcess(context));
+        names.add("ecarx_avm");
+        names.add("ecarx_avm.real");
+        names.add("avm");
+        for (String n : names) {
+            String out = EvsCaptureStarter.runRootCommand(context, "dumpsys " + n + " 2>/dev/null");
+            if (out != null && !out.startsWith("(failed")
+                    && out.contains("AVM") && out.contains(":")) {
+                return out;
+            }
+        }
+        return evsDumpsysFallback(context);
+    }
+
+    private static String evsDumpsysFallback(Context context) {
+        return EvsCaptureStarter.runRootCommand(context, "dumpsys ecarx_avm 2>/dev/null");
+    }
+
+    /**
+     * 模块 overlay 是否已经生效。
+     *
+     * <p>Magisk 只在<b>下一次开机</b>把模块文件挂到 /vendor。
+     * 判断依据：/vendor/bin/ecarx_avm 是不是 wrapper 脚本（首行 #!），
+     * 而不是原厂 ELF 二进制（开头 \x7fELF）。
+     *
+     * <p>只认 {@code #!}：以前还检查 {@code contains("sh")}，
+     * 但 ELF 前 20 字节里可能碰巧出现 "sh"，会误判成已生效。
+     */
+    public static boolean isOverlayActive(Context context) {
+        // 同一次恢复流程里会查多次，缓存 3 秒避免重复跑 root 命令。
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (sOverlayCheckedAt != 0 && now - sOverlayCheckedAt < OVERLAY_CACHE_MS) {
+            return sOverlayActive;
+        }
+        String out = EvsCaptureStarter.runRootCommand(context,
+                "head -c 4 /vendor/bin/ecarx_avm 2>/dev/null");
+        if (out == null || out.startsWith("(failed")) {
+            sOverlayActive = false;
+        } else {
+            sOverlayActive = out.startsWith("#!");
+        }
+        sOverlayCheckedAt = now;
+        return sOverlayActive;
+    }
+
+    private static volatile boolean sOverlayActive = false;
+    private static volatile long sOverlayCheckedAt = 0;
+    private static final long OVERLAY_CACHE_MS = 3000;
+
+    /**
+     * 确保内置模块已装到设备且版本与 APK 一致；不一致就自动重装。
+     *
+     * @return null 表示无需动作；否则返回动作说明（用于日志/界面）
+     */
+    static String ensureModuleInstalled(Context context) {
+        String installed = readInstalledModuleVersion(context);
+        boolean missing = installed.isEmpty();
+        boolean outdated = !missing && !BUNDLED_MODULE_VERSION.equals(installed);
+        if (!missing && !outdated) return null;
+
+        String reason = missing
+                ? "模块缺失，自动安装"
+                : "模块版本 " + installed + " → " + BUNDLED_MODULE_VERSION;
+        AvmModuleInstaller.Result r = AvmModuleInstaller.install(context, true);
+        AppLog.i(TAG, "ensureModuleInstalled (" + reason + "): " + r);
+        if (!r.ok) {
+            return "自动安装失败：" + r.message;
+        }
+        return reason + "，已写入模块";
+    }
+
     /** 读取一次原厂 AVM 状态；任何一步失败都返回 null。 */
     static Probe probe(Context context) {
-        String dump = EvsCaptureStarter.runRootCommand(context, "dumpsys ecarx_avm");
+        String dump = dumpsysAvm(context);
         if (dump == null || dump.startsWith("(failed")) return null;
         boolean hidden = false;
         boolean camClosed = false;
@@ -276,7 +395,8 @@ public final class AvmColdStartRecovery {
 
         // 用原厂 AVM 进程自己的日志判定挡位/车速/倒车，避免用缓存状态。
         String pid = firstLine(EvsCaptureStarter.runRootCommand(context,
-                "pidof ecarx_avm.real 2>/dev/null || pidof ecarx_avm 2>/dev/null"));
+                "pidof " + realName(context) + " 2>/dev/null || pidof "
+                        + serviceName(context) + " 2>/dev/null"));
         if (pid == null || !pid.matches("\\d+")) return null;
         // 只取该 AVM 进程最近 15 秒内的状态行：旧缓存行不能当作当前挡位。
         // 原厂每 3 秒上报一次挡位/车速，用 epoch 秒比较；拿不到时间戳时退回最近 200 行。
@@ -337,6 +457,50 @@ public final class AvmColdStartRecovery {
         return p == null ? "probe unavailable" : p.toString();
     }
 
+    /**
+     * 采集链路完整自检，逐项给出「是/否」，用于界面直接展示。
+     *
+     * <p>用户看到"采集端没启动"时，这一行行能立刻指出卡在哪：
+     * 模块没装 / hook 没加载 / 原厂进程没跑 / socket 没监听。
+     * 全部只读，不会动原厂进程。
+     */
+    public static String describeChain(Context context) {
+        StringBuilder sb = new StringBuilder();
+        // 1. 身份
+        int uid = android.os.Process.myUid();
+        sb.append("身份：uid=").append(uid)
+                .append(uid == 2000 ? "（平台版 shell）" : "（普通 App）").append('\n');
+        // 2. root 通道
+        sb.append("root：").append(EvsCaptureStarter.describeRootAccess(context)).append('\n');
+        // 3. 模块
+        String installed = readInstalledModuleVersion(context);
+        sb.append("模块：").append(installed.isEmpty() ? "未安装" : installed);
+        if (!installed.isEmpty() && isModuleOutdated(context)) {
+            sb.append("（版本旧，建议更新）");
+        }
+        sb.append('\n');
+        // 4. 原厂 AVM 进程
+        String svc = serviceName(context);
+        String pid = EvsCaptureStarter.runRootCommand(context,
+                "pidof " + svc + " 2>/dev/null; pidof " + realName(context) + " 2>/dev/null");
+        boolean running = pid != null && !pid.startsWith("(failed)") && !pid.trim().isEmpty();
+        sb.append("原厂 AVM 进程：").append(running ? "在运行" : "没在运行").append('\n');
+        // 5. hook 是否注入
+        boolean wrapper = isWrapperProcess(context);
+        boolean broken = isHookLoadedButBroken(context);
+        sb.append("hook 注入：").append(broken ? "模块生效但 hook 未加载（需重装模块并重启）"
+                : (wrapper ? "已加载" : "未加载（原厂进程不是 wrapper 启动）")).append('\n');
+        // 6. 数据 socket
+        sb.append("采集 socket：").append(EvsCaptureStarter.isSocketAvailable() ? "已监听" : "未监听")
+                .append('\n');
+        // 7. 模块日志尾部
+        String log = readModuleLog(context, 300);
+        if (!log.isEmpty()) {
+            sb.append("模块日志：\n").append(log).append('\n');
+        }
+        return sb.toString().trim();
+    }
+
     /** APK 内置的模块 zip（构建时由 app/build.gradle.kts 从 magisk/ 目录生成）。 */
     public static final String MODULE_ASSET = "avm/evcam_avm_hook_selfheal.zip";
 
@@ -380,11 +544,24 @@ public final class AvmColdStartRecovery {
         return !installed.isEmpty() && !BUNDLED_MODULE_VERSION.equals(installed);
     }
 
-    /** 进程是否已由 wrapper 启动（`/proc/<pid>/exe` 指向 `ecarx_avm.real`）。 */
+    /** 原厂 AVM 的真实进程名（wrapper 启动后的 user 进程）。 */
+    private static String realName(Context context) {
+        String p = CarProfileStore.effectiveAvmProcess(context);
+        return p.endsWith(".real") ? p : p + ".real";
+    }
+
+    /** 原厂 AVM 的 init 服务名（去掉 .real 后缀）。 */
+    private static String serviceName(Context context) {
+        String p = CarProfileStore.effectiveAvmProcess(context);
+        return p.endsWith(".real") ? p.substring(0, p.length() - 5) : p;
+    }
+
+    /** 进程是否已由 wrapper 启动（`/proc/<pid>/exe` 指向 `<avm>.real`）。 */
     public static boolean isWrapperProcess(Context context) {
+        String real = realName(context);
         String out = EvsCaptureStarter.runRootCommand(context,
-                "for p in $(pidof ecarx_avm.real 2>/dev/null); do readlink /proc/$p/exe; done");
-        return out != null && out.contains("/vendor/bin/ecarx_avm.real");
+                "for p in $(pidof " + real + " 2>/dev/null); do readlink /proc/$p/exe; done");
+        return out != null && !out.startsWith("(failed") && out.contains("/" + real);
     }
 
     /**
@@ -395,8 +572,9 @@ public final class AvmColdStartRecovery {
      * 必须重新刷模块，界面应直接提示而不是让用户反复点恢复。
      */
     public static boolean isHookLoadedButBroken(Context context) {
+        String real = realName(context);
         String out = EvsCaptureStarter.runRootCommand(context,
-                "for p in $(pidof ecarx_avm.real 2>/dev/null); do "
+                "for p in $(pidof " + real + " 2>/dev/null); do "
                         + "tr '\\0' '\\n' < /proc/$p/environ | grep -qx 'EVCAM_AVM_HOOK_LOADED=1' "
                         + "&& echo LOADED && exit 0; done; echo NOT_LOADED");
         if (out == null || out.startsWith("(failed")) return false;

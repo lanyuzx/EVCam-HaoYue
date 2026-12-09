@@ -29,8 +29,14 @@ final class AvmTurnLightLogObserver {
     private static final String TAG = "AvmTurnLightLog";
     private static final Pattern VALUE = Pattern.compile("turnLight=(\\d+)");
     private static final Pattern SPEED = Pattern.compile("setEventIpkSpeed\\(\\d+\\)\\s+speed=(-?\\d+)");
-    private static final String FILTER = "avm_service_adatper";
-    private static final String SPEED_FILTER = "ecarx_avm_state";
+    /**
+     * logcat 内容正则：同时匹配转向灯和车速。
+     *
+     * <p>不按 tag 过滤——不同批次/固件的日志 tag 名可能不同（实测是
+     * {@code avm_service_adatper} + {@code ecarx_avm_state}），
+     * 按内容匹配只要字段还在就能收到，适配面更宽。
+     */
+    private static final String CONTENT_FILTER = "turnLight=|setEventIpkSpeed";
 
     interface Listener {
         /** @param indicators 0 关闭，1 左，2 右，3 双闪 */
@@ -81,26 +87,24 @@ final class AvmTurnLightLogObserver {
                 cmd.add("logcat");
                 cmd.add("-v");
                 cmd.add("brief");
-                // 按 tag 过滤，两类内容合在一起读：
-                //   avm_service_adatper —— 转向灯（只在变化时打印）
-                //   ecarx_avm_state     —— 车速（每秒一条）
-                // 不用 -e 内容过滤：多个 -e 是「或」关系且车速行每秒一条，
-                // 会把稀疏的 turnLight 行淹没。
-                cmd.add(FILTER + ":V");
-                cmd.add(SPEED_FILTER + ":V");
-                cmd.add("*:S");
+                // 不按 tag 过滤：不同批次/固件的 tag 名可能不同，
+                // 按内容正则过滤最稳，只要日志行里有字段就能收到。
+                // 一个 -e 同时匹配转向灯和车速，避免多个 -e 的"或"关系把稀疏行淹没。
+                cmd.add("-e");
+                cmd.add(CONTENT_FILTER);
+                cmd.add("*:V");
                 p = Runtime.getRuntime().exec(cmd.toArray(new String[0]));
                 process = p;
-                AppLog.i(TAG, "turn-light/speed log observer started ("
-                        + FILTER + ", " + SPEED_FILTER + ")");
+                AppLog.i(TAG, "turn-light/speed log observer started (content filter: "
+                        + CONTENT_FILTER + ")");
                 try (BufferedReader reader =
                              new BufferedReader(new InputStreamReader(p.getInputStream()))) {
                     String line;
                     while (running && (line = reader.readLine()) != null) {
                         Listener l = listener;
                         if (l == null) continue;
-                        // 这两个 tag 合计每秒上百行，先用最便宜的 contains 粗筛，
-                        // 命中再做正则匹配，避免行驶中白白占用 CPU。
+                        // 内容已由 logcat -e 原生过滤，这里再做一次粗筛+正则，
+                        // 既防御不同版本的 -e 行为差异，也便于取具体数值。
                         if (line.contains("turnLight=")) {
                             Matcher m = VALUE.matcher(line);
                             if (m.find()) {

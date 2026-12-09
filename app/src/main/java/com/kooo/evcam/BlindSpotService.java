@@ -968,10 +968,39 @@ public class BlindSpotService extends Service {
      *
      * @return null 表示读不到
      */
+    /**
+     * 上次 dumpsys 成功的服务名。避免每次都从第一候选试起：
+     * 这个方法在补盲采样线程里每 100ms 调一次，失败时试 3 个名字会放大 3 倍开销。
+     */
+    private volatile String lastDumpsysService = null;
+
     private AvmRuntimeState readAvmRuntimeState() {
+        // 优先用上次成功的名字
+        String hit = lastDumpsysService;
+        if (hit != null) {
+            AvmRuntimeState st = dumpsysOne(hit);
+            if (st != null) return st;
+            lastDumpsysService = null;
+        }
+        // 否则按候选顺序找一次，找到就记住
+        java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
+        names.add(CarProfileStore.effectiveAvmProcess(this));
+        names.add("ecarx_avm");
+        names.add("avm");
+        for (String name : names) {
+            AvmRuntimeState st = dumpsysOne(name);
+            if (st != null) {
+                lastDumpsysService = name;
+                return st;
+            }
+        }
+        return null;
+    }
+
+    private AvmRuntimeState dumpsysOne(String serviceName) {
         try {
             java.lang.Process p = Runtime.getRuntime().exec(
-                    new String[]{"dumpsys", "ecarx_avm"});
+                    new String[]{"dumpsys", serviceName});
             boolean showing = false;
             boolean camOpen = false;
             boolean sawAny = false;
