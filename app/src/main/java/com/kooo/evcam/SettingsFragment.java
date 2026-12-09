@@ -510,8 +510,6 @@ public class SettingsFragment extends Fragment {
             }
         }
 
-        initRecordingFloatingSettings(view);
-
         // 初始化录制悬浮按钮设置
         initRecordingFloatingSettings(view);
 

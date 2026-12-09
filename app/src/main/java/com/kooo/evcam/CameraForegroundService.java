@@ -452,6 +452,13 @@ public class CameraForegroundService extends Service {
      * @param content 通知内容
      */
     public static void start(Context context, String title, String content) {
+        // 23 款（VF11-A2 / IHU518G）走 AVM hook 采集，没有可用的 Camera2 摄像头。
+        // 这个服务只是 Camera2 的保活壳，对 23 款没有任何作用：
+        // 启动只会白跑一个 repair 循环，还占用一个前台通知位。
+        if (AppConfig.isAvmHookDevice()) {
+            AppLog.d(TAG, "skip camera foreground service: AVM hook device uses EvsRecordingService");
+            return;
+        }
         // 没有 CAMERA 权限时不要用 startForegroundService 启动：
         // Android 14+ 的 camera 类型前台服务必须持有该权限，否则 5 秒后
         // 直接抛 ForegroundServiceDidNotStartInTimeException 崩进程。
