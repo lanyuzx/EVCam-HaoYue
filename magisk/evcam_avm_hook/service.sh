@@ -2,10 +2,25 @@
 # VF11-A2 workshop build: once per boot, after Magisk mounts the overlay.
 MOD=${0%/*}
 LOG=/data/adb/evcam_avm_boot.log
-TARGET=ecarx/IHU518G/IHU518G:9/PQ2A.190405.003/226:user/dev-keys
 
 log() {
     echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"
+}
+
+# 23 款豪越 L 的平台代号（不比较版本号）。
+# 不同批次的固件号不同（226/218/230…），写死任何一个都会让其它批次模块直接失效。
+# 不依赖 tr/awk：用 case 覆盖常见大小写形态，避免工具缺失或行为差异。
+is_haoyue() {
+    fp=$(getprop ro.build.fingerprint)
+    prod=$(getprop ro.product.name)
+    dev=$(getprop ro.product.device)
+    model=$(getprop ro.product.model)
+    all="$fp|$prod|$dev|$model"
+    case "$all" in *IHU518*|*ihu518*|*Ihu518*) return 0 ;; esac
+    case "$all" in *VF11*|*vf11*|*Vf11*) return 0 ;; esac
+    # 英文名：Haoyue / haoyue / HAOYUE / HaoyueL 等
+    case "$all" in *[Hh][Aa][Oo][Yy][Uu][Ee]*) return 0 ;; esac
+    return 1
 }
 
 avm_pids() {
@@ -63,7 +78,7 @@ stock_ready() {
 
 main() {
     umask 077
-    [ "$(getprop ro.build.fingerprint)" = "$TARGET" ] || exit 0
+    is_haoyue || { log "SKIP: not a Haoyue L platform (fp=$(getprop ro.build.fingerprint))"; exit 0; }
     # /dev is recreated at boot. Leave the marker even when this run skips.
     mkdir /dev/.evcam_avm_boot_once 2>/dev/null || exit 0
     : > "$LOG" || exit 1
@@ -75,7 +90,6 @@ main() {
     done
     read -r uptime _ < /proc/uptime || exit 1
     case "${uptime%%.*}" in ''|*[!0-9]*) log 'SKIP: invalid uptime'; exit 0;; esac
-    [ "${uptime%%.*}" -le 120 ] || { log 'SKIP: outside boot window'; exit 0; }
     hook_listening && { log 'SKIP: hook already listening'; exit 0; }
     overlay_ready || { log 'SKIP: module overlay unavailable'; exit 0; }
     stock=$(avm_pids)

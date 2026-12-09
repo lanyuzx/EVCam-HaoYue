@@ -1,6 +1,6 @@
 id=evcam_avm_hook
-name=EVCam AVM Hook (VF11/23 boot test)
-version=v3-boot-test
-versionCode=3
+name=EVCam AVM Hook (Haoyue L / IHU518 / VF11)
+version=v5-self-heal
+versionCode=5
 author=EVCam
-description=VF11 firmware 226 workshop test: one guarded AVM restart per boot if parked and idle.
+description=Geely Haoyue L (IHU518/VF11) all firmware: hooks the stock AVM and exposes @evcam_avm for EVCam. Matches by platform, not firmware version.
