@@ -220,6 +220,13 @@ public class EvsRecordingService extends Service {
         if (msg.contains("自动安装失败")) {
             return "AVM 采集模块自动安装失败。\n" + rootDiagLine() + "\n" + msg;
         }
+        if (msg.contains("与采集 hook 不兼容")) {
+            return "本批次车机的原厂 AVM 与采集方式不兼容。\n\n"
+                    + "EVCam 靠替换 liblitecamdev.so 里的 LiteCameraFrame 抓帧，"
+                    + "这台车的 AVM 里没有这个接口，所以重启多少次都不会有画面。\n\n"
+                    + "这不是配置问题，也不是模块没装好——请把下面这行发给作者：\n"
+                    + msg;
+        }
         // 附带身份/诊断信息，用户截图就能定位是"签名没生效"还是"授权掉了"。
         String diag = rootDiagLine();
         if (msg.contains("local adb unauthorized")) {

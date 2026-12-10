@@ -82,6 +82,37 @@ hook_listening() {
         END { exit !ok }' /proc/net/unix
 }
 
+# hook 真正依赖的目标库与符号（与 avm_probe/avm_hook_points.h 保持一致）。
+# hook 通过替换 Mtk::LiteCameraFrame 的 vtable 抓帧；库里没有这个 vtable
+# 或 getImgBuffer 时，LD_PRELOAD 即使加载成功也抓不到帧——这是
+# 「模块装了但没画面」的第二种原因，与进程名无关。
+HOOK_TARGET_LIB="liblitecamdev.so"
+HOOK_SYMBOLS="_ZTVN3Mtk15LiteCameraFrameE _ZN3Mtk15LiteCameraFrame12getImgBufferEv"
+
+# 检查 AVM 进程里 liblitecamdev.so 是否含 hook 目标符号。
+# 输出 "<命中数> <总数>[ 缺失符号...]"，全部命中时返回 0。
+probe_hook_symbols() {
+    pid=$1
+    lib=$(grep -o "/[^ ]*${HOOK_TARGET_LIB}" "/proc/$pid/maps" 2>/dev/null | head -1)
+    if [ -z "$lib" ] || [ ! -f "$lib" ]; then
+        echo "0 0 NO_TARGET_LIB"
+        return 1
+    fi
+    hit=0
+    total=0
+    missing=''
+    for sym in $HOOK_SYMBOLS; do
+        total=$((total+1))
+        if strings "$lib" 2>/dev/null | grep -qx "$sym"; then
+            hit=$((hit+1))
+        else
+            missing="$missing $sym"
+        fi
+    done
+    echo "$hit $total$missing"
+    [ "$hit" -eq "$total" ]
+}
+
 parked_sample() {
     pid=$1
     svc=$2
@@ -162,6 +193,17 @@ main() {
     # 原厂在跑且尚未被 wrapper 接管
     [ "$(getprop "init.svc.$svc")" = running ] || { log "SKIP: init.svc.$svc not running"; exit 0; }
     [ "$(readlink "/proc/$pid/exe")" != "/vendor/bin/${svc}.real" ] || { log 'SKIP: already wrapped'; exit 0; }
+
+    # 符号预检：hook 是符号级注入（dlsym RTLD_NEXT），
+    # AVM 里没有 vc_avm_set_input_buffers_camid_* / vc_bp_get_buffer 时，
+    # 重启也抓不到帧。宁可不动，也不要把原厂 360 重启一遍。
+    symresult=$(probe_hook_symbols "$pid")
+    if [ $? -ne 0 ]; then
+        log "SYMBOLS: incomplete -> $symresult"
+        log 'SKIP: stock AVM has no hooks for this library; leaving it untouched'
+        exit 0
+    fi
+    log "SYMBOLS: ok -> $symresult"
 
     parked_sample "$pid" "$svc" && sleep 1 && parked_sample "$pid" "$svc" && overlay_ready || {
         log 'SKIP: P/zero speed/AVM idle not confirmed'; exit 0;

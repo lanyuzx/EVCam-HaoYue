@@ -192,6 +192,15 @@ public final class AvmColdStartRecovery {
         if (isHookLoadedButBroken(context)) {
             AppLog.w(TAG, "hook loaded but broken, will restart AVM to re-run wrapper");
         }
+        // 符号兼容性预检：本批次 AVM 若没有 hook 需要的符号（换过采集接口），
+        // 重启多少次都抓不到帧。这里直接返回明确结论，不再反复重启原厂进程。
+        SymbolSupport sym = probeSymbolSupport(context);
+        if (sym.state == SymbolSupport.SymbolState.MISSING) {
+            sLastAttemptAt = android.os.SystemClock.elapsedRealtime();
+            AppLog.w(TAG, "hook symbols missing: " + sym.detail);
+            return new Result(false, false,
+                    "本批次 AVM 与采集 hook 不兼容（" + sym.detail + "），重启无效");
+        }
         long now = android.os.SystemClock.elapsedRealtime();
         if (!force && sLastAttemptAt != 0 && now - sLastAttemptAt < MIN_RETRY_GAP_MS) {
             return new Result(false, false, "retry gap");
@@ -458,6 +467,92 @@ public final class AvmColdStartRecovery {
     }
 
     /**
+     * 检查原厂 AVM 进程里有没有 hook 依赖的符号。
+     *
+     * <p>hook 是<b>符号级注入</b>：靠 {@code dlsym(RTLD_NEXT, ...)} 拦截
+     * {@code vc_avm_set_input_buffers_camid_*} 和 {@code vc_bp_get_buffer}。
+     * 如果某个批次的原厂 AVM 没有这些符号（换了一套采集接口），
+     * LD_PRELOAD 即使加载成功也抓不到帧——这与"进程名不同"是两回事，
+     * 重启多少次都没用，只能换方案。
+     *
+     * @return 人类可读的结论
+     */
+    public static String describeSymbolSupport(Context context) {
+        String[] symbols = HOOK_SYMBOLS;
+        // 直接找 liblitecamdev.so 在进程里映射的绝对路径，再查符号表。
+        // 这不是"猜"：符号存在与否是 ELF 里的客观事实，缺就是缺。
+        StringBuilder cmd = new StringBuilder();
+        cmd.append("PIDS=\"$(pidof ").append(serviceName(context))
+                .append(" 2>/dev/null) $(pidof ").append(realName(context)).append(" 2>/dev/null)\"; ")
+                .append("[ -z \"$PIDS\" ] && { echo NO_PROCESS; exit 0; }; ")
+                .append("PID=$(echo $PIDS | cut -d' ' -f1); ")
+                .append("LIB=$(cat /proc/$PID/maps 2>/dev/null | grep -o '/[^ ]*")
+                .append(HOOK_TARGET_LIB)
+                .append("' | head -1); ")
+                .append("[ -z \"$LIB\" ] && { echo NO_TARGET_LIB; exit 0; }; ")
+                .append("[ -f \"$LIB\" ] || { echo NO_TARGET_LIB; exit 0; }; ")
+                .append("HIT=0; MISS=''; ");
+        for (String s : symbols) {
+            cmd.append("if strings \"$LIB\" 2>/dev/null | grep -qx '").append(s).append("'; ")
+                    .append("then HIT=$((HIT+1)); else MISS=\"$MISS ").append(s).append("\"; fi; ");
+        }
+        cmd.append("echo \"$HIT ").append(symbols.length).append("$MISS\"");
+        String out = EvsCaptureStarter.runRootWithTimeout(context, cmd.toString(), 20000);
+        if (out == null) return "无法检测（root 命令无输出）";
+        String t = out.trim();
+        if (t.contains("NO_PROCESS")) return "原厂 AVM 没在跑，无法检测";
+        if (t.contains("NO_TARGET_LIB")) {
+            return "进程里没有 " + HOOK_TARGET_LIB + "，本批次不是 LiteCamera 架构，hook 无法抓帧";
+        }
+        String[] parts = t.split(" ", 3);
+        if (parts.length < 2) return "检测结果无法解析：" + t;
+        try {
+            int hit = Integer.parseInt(parts[0].trim());
+            int total = Integer.parseInt(parts[1].trim());
+            if (hit == total) {
+                return "完整（" + hit + "/" + total + "），本批次可正常注入";
+            }
+            String miss = parts.length > 2 ? parts[2].trim() : "";
+            return "不完整（" + hit + "/" + total + "），本批次 " + HOOK_TARGET_LIB
+                    + " 缺少 hook 目标，无法抓帧。缺失：" + (miss.isEmpty() ? "未知" : miss);
+        } catch (NumberFormatException e) {
+            return "检测结果无法解析：" + t;
+        }
+    }
+
+    /** 符号兼容性结论。 */
+    static final class SymbolSupport {
+        enum SymbolState { OK, MISSING, UNKNOWN }
+
+        final SymbolState state;
+        final String detail;
+
+        SymbolSupport(SymbolState state, String detail) {
+            this.state = state;
+            this.detail = detail;
+        }
+    }
+
+    /**
+     * 用结构化结果描述符号兼容性，供 {@link #tryRecover} 判断是否还有必要重启。
+     */
+    static SymbolSupport probeSymbolSupport(Context context) {
+        String text = describeSymbolSupport(context);
+        if (text.startsWith("完整")) return new SymbolSupport(SymbolSupport.SymbolState.OK, text);
+        if (text.startsWith("不完整")) return new SymbolSupport(SymbolSupport.SymbolState.MISSING, text);
+        return new SymbolSupport(SymbolSupport.SymbolState.UNKNOWN, text);
+    }
+
+    /** hook 真正依赖的符号（与 avm_probe/avm_hook_points.h 保持一致）。 */
+    private static final String[] HOOK_SYMBOLS = {
+            "_ZTVN3Mtk15LiteCameraFrameE",            // LiteCameraFrame vtable
+            "_ZN3Mtk15LiteCameraFrame12getImgBufferEv" // getImgBuffer()
+    };
+
+    /** hook 挂在哪个库里。 */
+    private static final String HOOK_TARGET_LIB = "liblitecamdev.so";
+
+    /**
      * 采集链路完整自检，逐项给出「是/否」，用于界面直接展示。
      *
      * <p>用户看到"采集端没启动"时，这一行行能立刻指出卡在哪：
@@ -490,10 +585,12 @@ public final class AvmColdStartRecovery {
         boolean broken = isHookLoadedButBroken(context);
         sb.append("hook 注入：").append(broken ? "模块生效但 hook 未加载（需重装模块并重启）"
                 : (wrapper ? "已加载" : "未加载（原厂进程不是 wrapper 启动）")).append('\n');
-        // 6. 数据 socket
+        // 6. 符号兼容性：hook 是符号级注入，缺符号时重启也没用
+        sb.append("符号兼容：").append(describeSymbolSupport(context)).append('\n');
+        // 7. 采集 socket
         sb.append("采集 socket：").append(EvsCaptureStarter.isSocketAvailable() ? "已监听" : "未监听")
                 .append('\n');
-        // 7. 模块日志尾部
+        // 8. 模块日志尾部
         String log = readModuleLog(context, 300);
         if (!log.isEmpty()) {
             sb.append("模块日志：\n").append(log).append('\n');
