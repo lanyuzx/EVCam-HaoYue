@@ -54,7 +54,11 @@ public class LogcatViewerActivity extends Activity {
         
         btnClear.setOnClickListener(v -> logTextView.setText(""));
         btnSave.setOnClickListener(v -> saveLogToFile());
-        findViewById(R.id.btn_qr_log).setOnClickListener(v -> showQrLogDialog());
+        // 扫码入口只在带该按钮的布局里存在；旧布局没有它，这里不能直接解引用。
+        Button btnQrLog = findViewById(R.id.btn_qr_log);
+        if (btnQrLog != null) {
+            btnQrLog.setOnClickListener(v -> showQrLogDialog());
+        }
         btnClose.setOnClickListener(v -> finish());
         
         startReadingLogs();

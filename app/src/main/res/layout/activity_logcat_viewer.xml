@@ -29,14 +29,12 @@
             android:textColor="#FFFFFF"
             android:layout_marginStart="8dp" />
 
+        <!-- 扫码看日志：旧界面不显示，保留控件以维持 R.id 可用 -->
         <Button
             android:id="@+id/btn_qr_log"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="扫码"
-            android:backgroundTint="#2196F3"
-            android:textColor="#FFFFFF"
-            android:layout_marginStart="8dp" />
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:visibility="gone" />
 
         <View
             android:layout_width="0dp"

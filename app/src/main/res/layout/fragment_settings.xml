@@ -108,51 +108,6 @@
                     android:textColor="@color/button_text" />
             </LinearLayout>
 
-            <!-- 日志与反馈入口（默认可见，车主可直接扫码导出日志） -->
-            <LinearLayout
-                android:id="@+id/layout_feedback_logs"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:padding="16dp"
-                android:background="@color/card_background"
-                android:layout_marginBottom="16dp">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="日志与反馈"
-                        android:textColor="@color/text_primary"
-                        android:textSize="20sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="没有画面 / 启动失败时，扫码导出日志与诊断包发给作者"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="14sp"
-                        android:layout_marginTop="4dp" />
-                </LinearLayout>
-
-                <Button
-                    android:id="@+id/btn_feedback_logs"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="扫码 →"
-                    android:textSize="16sp"
-                    android:minHeight="48dp"
-                    android:backgroundTint="#2196F3"
-                    android:textColor="@color/button_text" />
-            </LinearLayout>
-
             <!-- 使用提示入口 -->
             <LinearLayout
                 android:id="@+id/layout_usage_guide"
@@ -357,7 +312,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="运动/低光证据建议选「证据」；清晰约 5.4GB/h，证据约 10.8GB/h"
+                        android:text="标准约 2.6GB/h、清晰约 4.4GB/h、证据约 7GB/h（四路合计上限，静止画面更省）；需要看清车牌等细节时选「证据」"
                         android:textColor="@color/text_secondary"
                         android:textSize="14sp"
                         android:layout_marginTop="4dp" />
@@ -793,14 +748,11 @@
                         android:background="@drawable/spinner_background"
                         android:popupBackground="@color/card_background" />
 
-                    <TextView
-                        android:id="@+id/tv_usb_video_storage_policy"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="按U盘容量循环"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="14sp"
-                        android:visibility="gone" />
+                        <TextView
+                            android:id="@+id/tv_usb_video_storage_policy"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:visibility="gone" />
 
                     <TextView
                         android:id="@+id/tv_video_used_size"
@@ -862,7 +814,7 @@
                     android:id="@+id/tv_storage_cleanup_desc"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="内部录像上限可选 5GB / 10GB / 15GB；23 款四路录像写入 U 盘时按可用空间循环清理。"
+                    android:text="视频上限可选 5GB / 10GB / 15GB，默认 10GB；超限时删除较早录像，例如限制 10GB 则删到剩余 8GB"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp"
                     android:layout_marginTop="12dp" />
@@ -935,7 +887,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="在保存的视频/图片右上角添加时间水印；EVS 四路录制默认开启，格式 yyyy-MM-dd HH:mm:ss"
+                        android:text="在新录像和照片上显示车机日期及时间"
                         android:textColor="@color/text_secondary"
                         android:textSize="16sp"
                         android:layout_marginTop="4dp" />
@@ -1709,6 +1661,27 @@
                 android:layout_marginBottom="24dp"
                 android:visibility="gone">
 
+                <!-- 反馈入口（旧界面默认隐藏，仅为保持 R.id 可用） -->
+                <LinearLayout
+                    android:id="@+id/layout_feedback_logs"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
+
+                    <Button
+                        android:id="@+id/btn_feedback_logs"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:visibility="gone" />
+
+                    <Button
+                        android:id="@+id/btn_qr_logs"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:visibility="gone" />
+                </LinearLayout>
+
                 <Button
                     android:id="@+id/btn_save_logs"
                     android:layout_width="0dp"
@@ -1718,18 +1691,6 @@
                     android:textSize="18sp"
                     android:minHeight="56dp"
                     android:backgroundTint="@color/button_background"
-                    android:textColor="@color/button_text"
-                    android:layout_marginEnd="8dp" />
-
-                <Button
-                    android:id="@+id/btn_qr_logs"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="扫码看日志"
-                    android:textSize="18sp"
-                    android:minHeight="56dp"
-                    android:backgroundTint="#2196F3"
                     android:textColor="@color/button_text"
                     android:layout_marginEnd="8dp" />
 
@@ -1772,7 +1733,7 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="• 权限设置：管理应用所需的各项权限\n\n• 车型配置：选择对应车型以适配摄像头布局\n\n• 录制模式：\n  - 自动：根据车型自动选择最佳方案\n  - MediaRecorder：使用系统硬件编码\n  - MediaCodec：软编码方案\n\n• 分段时长：设置每段视频的最大时长\n  - 1分钟：文件小巧，便于分享\n  - 3分钟：平衡文件大小和连续性\n  - 5分钟：减少文件数量\n\n• 存储位置：\n  - 内部存储：/DCIM/EVCam_Video/\n  - U盘：U盘/DCIM/（需权限）\n  - 选择U盘时自动启用中转写入\n    （先写入内部存储，分段后异步传输到U盘）\n\n• 存储自动清理：\n  - 分别设置视频和图片的存储限制\n  - 冷启动30秒后和每小时自动检测\n  - 超限时删除最早的文件（留空或0不限制）\n\n• 录制状态显示：\n  - 录制时在右上角显示时间和分段数\n  - 双击可快速切换显示/隐藏\n\n• 时间角标：\n  - 在保存的视频/图片右上角添加时间水印\n  - 仅影响存储文件，预览界面不显示\n  - 视频角标仅支持MediaCodec模式\n\n• 开机自启动：系统启动后自动运行\n\n• 启动自动录制：\n  - 应用启动后自动开始录制\n  - 从后台返回前台时自动恢复录制\n  - 配合前台服务保持录制不被中断\n\n• 息屏录制（锁车录制）：\n  - 仅在启动自动录制开启时可用\n  - 开启：息屏（锁车黑屏）时继续录制\n  - 关闭：息屏10秒后自动停止录制\n  - 亮屏10秒后自动恢复录制\n\n• 定时保活：每15分钟唤醒保持活跃\n\n• 防止休眠：阻止系统深度休眠\n  - 开启后熄火也能接收远程消息\n  - 会增加电瓶功耗，按需开启\n\n• 悬浮窗：显示悬浮录制按钮"
+                android:text="• 权限设置：管理应用所需的各项权限\n\n• 车型配置：选择对应车型以适配摄像头布局\n\n• 录制模式：\n  - 自动：根据车型自动选择最佳方案\n  - MediaRecorder：使用系统硬件编码\n  - MediaCodec：软编码方案\n\n• 分段时长：设置每段视频的最大时长\n  - 1分钟：文件小巧，便于分享\n  - 3分钟：平衡文件大小和连续性\n  - 5分钟：减少文件数量\n\n• 存储位置：\n  - 内部存储：/DCIM/EVCam_Video/\n  - U盘：U盘/DCIM/（需权限）\n  - 选择U盘时自动启用中转写入\n    （先写入内部存储，分段后异步传输到U盘）\n\n• 存储自动清理：\n  - 分别设置视频和图片的存储限制\n  - 冷启动30秒后和每小时自动检测\n  - 超限时删除最早的文件（留空或0不限制）\n\n• 录制状态显示：\n  - 录制时在右上角显示时间和分段数\n  - 双击可快速切换显示/隐藏\n\n• 时间角标：\n  - 在保存的视频/图片左上角添加时间水印\n  - 仅影响存储文件，预览界面不显示\n  - 视频角标仅支持MediaCodec模式\n\n• 开机自启动：系统启动后自动运行\n\n• 启动自动录制：\n  - 应用启动后自动开始录制\n  - 从后台返回前台时自动恢复录制\n  - 配合前台服务保持录制不被中断\n\n• 息屏录制（锁车录制）：\n  - 仅在启动自动录制开启时可用\n  - 开启：息屏（锁车黑屏）时继续录制\n  - 关闭：息屏10秒后自动停止录制\n  - 亮屏10秒后自动恢复录制\n\n• 定时保活：每15分钟唤醒保持活跃\n\n• 防止休眠：阻止系统深度休眠\n  - 开启后熄火也能接收远程消息\n  - 会增加电瓶功耗，按需开启\n\n• 悬浮窗：显示悬浮录制按钮"
                 android:textColor="@color/text_secondary"
                 android:textSize="16sp"
                 android:lineSpacingExtra="4dp" />
