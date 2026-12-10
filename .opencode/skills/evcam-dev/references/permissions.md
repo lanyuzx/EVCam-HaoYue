@@ -51,18 +51,18 @@ helper.installApk(apkPath, callback);                         // 自升级
 车主执行 `su 0 sh /sdcard/evcam_setup.sh`，脚本会：检查安装 → 补存储权限 → 启动一次 App 生成 key
 → 追加到 `/data/misc/adb/adb_keys` → 打开 5555 → 提示重启。
 
-## 3. platform vs standard
+## 3. platform / system vs standard
 
-| | platform | standard |
-|---|---|---|
-| uid | 2000（shell） | 普通 App uid |
-| `su` | 直接可用 | 需本地 ADB 代执行 |
-| Camera2/任务栈等受限 API | 可读 | 多数被拒 |
-| 360 检测 | 4 种手段全可用 | 主要靠无障碍 + UsageStats |
-| 安装 | 车机须为同款平台签名（test-keys） | 任意 root 车机 |
-| 覆盖安装 | 两者互斥，必须先卸载 | 同左 |
+| | platform | system | standard |
+|---|---|---|---|
+| uid | 2000（shell） | 1000（system） | 普通 App uid |
+| `su` | 运行时探测，可用则直接执行 | 运行时探测；不可用时走 `canRunAsSystem()` 直接 exec | 需本地 ADB 代执行 |
+| Camera2/任务栈等受限 API | 可读 | 可读 | 多数被拒 |
+| 360 检测 | 4 种手段全可用 | 4 种手段全可用 | 主要靠无障碍 + UsageStats |
+| 安装 | 车机须为同款平台签名（test-keys） | 同左 | 任意 root 车机 |
+| 覆盖安装 | 三者互斥，必须先卸载 | 同左 | 同左 |
 
-代码里的判定：`Process.myUid() == 2000`（`MainActivity.isEvsMode()`、`EvsCaptureStarter.canRunDaemonDirectly()`）。
+代码里的判定：`isEvsMode()` 判 `Process.myUid() == 2000`；特权执行走 `canExecuteSu() || canRunAsSystem()`（`canRunAsSystem()` 判 uid==1000），system 版运行时目录为 `/data/system/evcam`。
 
 ## 4. 保活四层
 
@@ -100,5 +100,5 @@ helper.installApk(apkPath, callback);                         // 自升级
 - [ ] 用到新权限先加 `<uses-permission>`，再考虑是否要 `tools:ignore="ProtectedPermissions"`
 - [ ] 是否需要在 `getRequiredPermissions()` 里申请
 - [ ] 是否需要在 `PermissionSettingsFragment` 加状态/跳转
-- [ ] 非 platform 版能否降级工作（不能就明确提示用户装 platform 版）
+- [ ] 非 platform/system 版能否降级工作（不能就明确提示用户装对应版本）
 - [ ] 权限被拒时不崩溃、有可读提示

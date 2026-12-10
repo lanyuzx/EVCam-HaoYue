@@ -150,7 +150,7 @@ EVS 服务另有轻量状态位：`sRunning` / `sAvmPaused`（`static volatile`�
 
 | 线程 | 周期 | 判据 | 动作 |
 |---|---|---|---|
-| `EvsWatchdog` | 6 s | 15 s 无帧，连续 2 次 | `restartDaemon()`，30 s 冷却 |
+| `EvsWatchdog` | 6 s | 出流后断流 >8 s 且连续 2 次；已连接无首帧 >5 s（1 次） | `restartDaemon()`，15 s 冷却 |
 | `EvsAvmWatch` | 100 ms | `isAvmActive()` | 暂停/恢复 |
 
 要点：
@@ -162,7 +162,7 @@ EVS 服务另有轻量状态位：`sRunning` / `sAvmPaused`（`static volatile`�
 
 | 场景 | 降级顺序 |
 |---|---|
-| daemon 启动 | 直接 su → uid=2000 直接 exec → 本地 ADB → 强制启动（停原车 EVS） |
+| daemon 启动 | 直接 su → uid=2000/1000 直接 exec → 本地 ADB → 强制启动（停原车 EVS） |
 | 360 检测 | 属性边沿 → 无障碍窗口 → 顶层 Activity → UsageStats |
 | 转向灯信号 | VHAL gRPC → CarSignalManager 反射 → logcat 关键字 |
 | 编码器 | 像素格式 NV12 → I420；码率模式 CBR → VBR；High Profile → 默认；编码器 HEVC → AVC 兜底（仅一次，`codecFallbackTried`） |
@@ -177,15 +177,15 @@ EVS 服务另有轻量状态位：`sRunning` / `sAvmPaused`（`static volatile`�
 因为系统不提供可靠回调。轮询要注意：
 
 - 分层缓存：属性直读（每轮）、顶层 Activity（200 ms）、UsageStats（2 s）。
-- 去抖：`RESUME_SETTLE_MS=7000`（v149 由 4 s 加长，含退出后 7 s 复查静默期）、`ACCESSIBILITY_HOLD_MS=15000`。
+- 去抖：`RESUME_SETTLE_MS=4000`（360 退出后 4 s 静默期）、`ACCESSIBILITY_HOLD_MS=15000`。
 - 只在状态变化时打日志（`lastActiveLogAt` 节流）。
 
 ## 12. 反模式（别复制）
 
 | 反模式 | 现状 | 正确做法 |
 |---|---|---|
-| Activity 过重 | `MainActivity` 6027 行，含远程编排、息屏策略 | 下沉到 Manager |
-| 超大类 | `AppConfig` 151KB、`BlindSpotService` 104KB | 新领域另建 Config/Service |
+| Activity 过重 | `MainActivity` 6,390 行，含远程编排、息屏策略 | 下沉到 Manager |
+| 超大类 | `AppConfig` 约 159KB、`BlindSpotService` 约 114KB | 新领域另建 Config/Service |
 | 逻辑重复 | 指令解析 4 份、上传服务 6 个近似 | 抽公共解析器/基类 |
 | 死代码 | 钉钉 4 个未引用类 | 新增前先确认是否已有实现 |
 | 魔法数字 | 部分帧率/分辨率写死 | 进 AppConfig 或 `static final` 常量 |

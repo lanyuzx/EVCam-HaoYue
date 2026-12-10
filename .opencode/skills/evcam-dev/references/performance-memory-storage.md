@@ -1,7 +1,7 @@
 # 性能 / 内存 / 存储经验（2026-12-06）
 
 > 适用：豪越 L / VX11_A3 / Android 11 / EVS 四路
-> 基线版本：`feature/avm-hook-share`，versionCode 162 / `1.7.3`（线上包）
+> 基线版本：`feature/avm-hook-share`；线上 v163 / `1.7.3`，下列性能数据采自 v162 包（2026-12-06）
 > 数据来源：`docs/测试报告_全量功能性能_20261206.md`、`docs/修复说明_停录预览与录像丢段_20261206.md`、`docs/性能信息采集_20261206.md`
 
 ---
@@ -84,7 +84,7 @@
 ### 水印 / 补盲
 
 - `TimeWatermark`：左上角「机位 + yyyy-MM-dd HH:mm:ss」，CPU/GPU 两条路径都支持。
-- v161 起时间水印默认开启；新增 GPS/速度第二行（`GpsWatermarkProvider`，需定位权限）。
+- v162 起时间水印默认开启；新增 GPS/速度第二行（`GpsWatermarkProvider`，需定位权限）。
 - 2026 分支另有 `EvsTimestampOverlay`：右上角纯时间、默认开启、清晰档 3 Mbps；**未合并到 AVM 分支**。
 - 补盲默认“豪越 L 自动探测”（CarSignalManager / VHAL / Logcat）；无副屏时隐藏副屏补盲入口。
 
@@ -221,5 +221,5 @@ adb logcat -d | grep -E "EVS segment rotate|EVS recorders started|segment close"
 - EVS 源头 1280×800@10fps；4K/60fps 不现实。
 - 本车只有 display 0，无副屏；副屏补盲入口隐藏。
 - 原厂 360 永远优先；只能避让/hook，不能接管 UI。
-- `directSu=false`；平台版依赖车机本地 ADB key，`su: setgid failed`。
+- `su` 不是固定可用：`EvsCaptureStarter.canExecuteSu()` 运行时探测；实测存在 `su: setgid failed`，此时靠 platform/system 自身 uid 或本地 ADB key。不要写死 `directSu`。
 - 录音、RTSP、真正 360 拼接、停车监控低功耗尚未实现。

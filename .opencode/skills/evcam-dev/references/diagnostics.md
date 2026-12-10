@@ -73,7 +73,7 @@ App 内还可直接调：
 | 状态条有连接但无画面 | `EvsRawClient` | `frames cam0/1/2/3=` 是否增长；`bad magic`、`bad frame size` |
 | 录像 0 字节 / 不可播 | `EvsVideoRecorder` | `segment open` / `segment close size=` / `drop empty segment`；检查释放顺序 |
 | 360 或倒挡卡死 | `AvmForegroundMonitor` | `AVM active: prop/accessibility/top/usage`；`pause EVS recording`；`stopDaemon` |
-| 360 退出后不恢复 | `EvsRecordingService` | `AVM left, resume`、`AVM re-entered before resume`、`settle=`；恢复前有 7 s 静默期（`RESUME_SETTLE_MS=7000`）属正常 |
+| 360 退出后不恢复 | `EvsRecordingService` | `AVM left, resume`、`AVM re-entered before resume`、`settle=`；恢复前有 4 s 静默期（`RESUME_SETTLE_MS=4000`）属正常 |
 | 后台一段时间停录 | 通知栏 + 保活 | 是否有「EVCam EVS 录制中」；`watchdog restart:`；电池优化/无障碍状态 |
 | 远程机器人无响应 | 平台 Manager | WebSocket/poll 错误、`allowed_chat_ids` 为空会放行所有人但也可能被 409 顶掉 |
 | 远程录制回「没有可用的相机」 | 已知缺陷 | EVS 模式下 `cameraManager == null`，属预期（见 architecture §5） |

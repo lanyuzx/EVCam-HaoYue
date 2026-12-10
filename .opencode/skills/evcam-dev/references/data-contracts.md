@@ -21,7 +21,7 @@
 机位映射（实车确认，勿凭直觉改）：`0=back, 1=right, 2=left, 3=front`。
 
 格式转换：
-- `EvsRawClient`：YUYV → ARGB（预览，1/4 采样）或 RGBA/RGBX 直转。
+- `EvsRawClient`：YUYV → ARGB（预览，1/2 边长采样 640×400）或 RGBA/RGBX 直转。
 - `EvsVideoRecorder`：YUYV → NV12（`COLOR_FormatYUV420SemiPlanar`）优先，I420 兜底；
   UV 取偶数行，属标准 4:2:0 下采样。
 - 未知 format → 灰度兜底（仅预览，便于定位）。
@@ -172,7 +172,7 @@ Body 字段：
 
 | 文件名 | 归属 | 主要 key |
 |---|---|---|
-| `app_config` | `AppConfig` | `evs_quality`、`segment_duration_minutes`、`video_storage_limit_gb`、`photo_storage_limit_gb`、`evs_mode_enabled`、`auto_start_on_boot`、`evs_auto_record_on_boot`、`screen_off_recording`、浮动窗/补盲/推流各域 |
+| `app_config` | `AppConfig` | `evs_quality`、`segment_duration_minutes`、`video_storage_limit_gb`、`photo_storage_limit_gb`、`evs_mode_enabled`、`auto_start_on_boot`、`evs_auto_record_on_boot`、`screen_off_recording`、`evs_hook_share_enabled`、`evs_hook_share_safe_migration_v1`、`evs_hook_preview_mask`、浮动窗/补盲/推流各域 |
 | `evs_daemon` | `EvsCaptureStarter` | `daemon_version` |
 | `trial` | `TrialManager` | `start_at`（试用开始）、`last_seen`（高水位，防时钟回拨）；另有外部副本：App 外部 media 目录、公共存储根目录 `.evcam_trial`、`/data/local/tmp/evcam_trial`，均绑定设备指纹，读取取最早 start |
 | `license` | `LicenseManager` | `install_id`（安装码）、`install_code_v2`、`short_license`（9 位码）、`short_fail_count`（连错计数）、`short_lock_until`（锁定到期，错 5 次锁 30 s / 错 10 次锁 5 min）|

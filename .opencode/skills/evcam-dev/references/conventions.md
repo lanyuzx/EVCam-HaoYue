@@ -1,6 +1,6 @@
 # 编码规范
 
-> 来源：`AGENTS.md`、`CLAUDE.md`、`.cursor/rules/*.mdc`，并对照 171 个源文件（2026-12-06）的实际写法。
+> 来源：`AGENTS.md`、`CLAUDE.md`、`.cursor/rules/*.mdc`，并对照 171 个源文件（2026-12-09）的实际写法。
 
 ## 1. 分层职责
 
@@ -30,16 +30,14 @@ remoteCommandDispatcher.handleRecordingComplete(commandId, timestamp, callback);
 
 文件：`app/build.gradle.kts`
 
-文件：`app/build.gradle.kts`
-
 ```kotlin
-versionCode = 162                       // 仅正式发布时递增
-versionName = "1.7.3"                   // 线上版；后续开发改为 1.7.3-test-MMddHHmm
+versionCode = 164                       // 仅正式发布时递增（线上 v163，测试包 164）
+versionName = "1.7.3-test-12082150"     // 开发用时间戳；正式发布改回 "1.7.3"
 ```
 
 - 格式：`"<基础版本号>-test-MMddHHmm"`。
 - 已有 `-test-` 后缀就替换为新时间；没有就追加。
-- 基础版本号 1.7.3 与 `versionCode` 平时不动；正式发布时 `versionCode` 由作者 +1（当前 162）。
+- 基础版本号 1.7.3 与 `versionCode` 平时不动；正式发布时 `versionCode` 由作者 +1（当前 164）。
 - 例：线上版 `"1.7.3"`；后续开发 `"1.7.3-test-12062106"` 这种时间戳。
 
 ## 3. 新增配置项的三步
@@ -95,7 +93,7 @@ AppLog.e(TAG, "start recording failed", t);                 // 带堆栈
 ## 7. 命令与提交（跨平台）
 
 - **Windows 机**：所有 shell 命令参数**只用英文**（中文会乱码）：`git commit -m "fix: resume after AVM"`。
-- **macOS 主力机**：终端对中文参数无乱码问题，可直接 `git commit -m "[修复] 中文描述"`。
+- **Windows 主力机**：命令行参数只用英文；中文放 `-m` 引号内或提交说明正文。
 - 提交信息沿用项目风格：`[优化]`、`[修复]`、`[新功能]`、`[文档]`、`[界面]`、`[配置]` + 中文描述。
   近期示例：`[新功能] 1天试用、9位注册码与试用持久化`、`[修复] v151 试用时钟回拨与旧通用码`、`[界面] 更新应用图标与启动图标`。
 - 不要提交：`local.properties`、`build/`、`.gradle/`、`keystore/*.jks`（均已在 `.gitignore` 或按约定排除）。
@@ -119,11 +117,11 @@ AppLog.e(TAG, "start recording failed", t);                 // 带堆栈
 ## 10. 验证清单
 
 ```bash
-# 构建（macOS 主力机，JBR 在 Android Studio.app 内）
+# 构建（macOS；JBR 在 Android Studio.app 内）
 JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :app:assembleDebug
 JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :app:assembleStandardRelease
 
-# 构建（Windows 备用机）
+# 构建（Windows）
 gradlew.bat :app:assembleDebug
 gradlew.bat :app:assembleStandardRelease
 

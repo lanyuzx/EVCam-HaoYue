@@ -1,30 +1,30 @@
 # 文件索引
 
-> 自动生成，请勿手改：`bash .opencode/skills/evcam-dev/scripts/gen-file-index.sh`（Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File .opencode/skills/evcam-dev/scripts/gen-file-index.ps1`）
+> 自动生成，请勿手改：`powershell -NoProfile -ExecutionPolicy Bypass -File .opencode/skills/evcam-dev/scripts/gen-file-index.ps1`（macOS/Linux: `bash .opencode/skills/evcam-dev/scripts/gen-file-index.sh`）
 >
-> 生成时间 2026-12-06 21:47 ｜ 共 **171** 个类 / **82047** 行
+> 生成时间 2026-12-09 11:16 ｜ 共 **171** 个类 / **82336** 行
 
 ## (root)
 
 | 类 | 行数 | 职责 |
 |---|---:|---|
-| `MainActivity` | 6330 | — |
-| `AppConfig` | 4054 | 应用配置管理类 |
+| `MainActivity` | 6390 | — |
+| `AppConfig` | 4062 | 应用配置管理类 |
 | `BlindSpotService` | 2581 | 补盲选项服务 |
 | `SettingsFragment` | 2374 | 软件设置界面 Fragment |
 | `CustomLayoutManager` | 2320 | 自定义车型布局管理器 |
 | `BlindSpotFloatingWindowView` | 1340 | 独立补盲悬浮窗视图 |
+| `EvsRecordingService` | 1258 | 四路 EVS 循环录制服务。 |
 | `AdbPermissionHelper` | 1210 | ADB 权限授予助手 |
-| `EvsRecordingService` | 1167 | 四路 EVS 循环录制服务。 |
 | `CameraDiagnostics` | 1138 | 摄像头诊断工具。 |
 | `ResolutionSettingsFragment` | 956 | 画质设置界面 Fragment（分辨率、码率） |
 | `EvsVideoRecorder` | 932 | 把 EVS 的一路 YUYV 原始帧编码成 MP4。 |
 | `BlindSpotSettingsFragment` | 856 | 补盲选项设置界面 |
 | `PermissionSettingsFragment` | 779 | 权限设置界面 Fragment |
 | `MainFloatingWindowView` | 746 | 主屏悬浮窗视图 |
-| `EvsCaptureStarter` | 738 | App 自己启动 EVS 采集链路。 |
-| `ImageAdjustFloatingWindow` | 737 | 亮度/降噪调节悬浮窗 |
+| `EvsCaptureStarter` | 745 | App 自己启动 EVS 采集链路。 |
 | `StorageHelper` | 737 | 存储帮助类 |
+| `ImageAdjustFloatingWindow` | 737 | 亮度/降噪调节悬浮窗 |
 | `EvsRawClient` | 694 | 原始四路 EVS 帧客户端（复用组件）。 |
 | `RemoteServiceManager` | 677 | 远程服务管理器（单例） |
 | `CustomCameraConfigFragment` | 651 | 自定义摄像头配置界面 Fragment |
@@ -45,19 +45,20 @@
 | `SecondaryBlindSpotAdjustFragment` | 363 | — |
 | `BlindSpotStatusBarView` | 351 | 补盲悬浮窗状态栏 — 纯动效方向指示视图（无文字），半透明叠加在摄像头画面上方。 |
 | `AvmStreamTestActivity` | 343 | 直接测试车机私有 evs.render.engine 服务： |
+| `EvsHookShareController` | 325 | 实验：接管原厂 360 渲染进程，把四路原始帧旁路到 @evcam_evs_hook。 |
 | `BlindSpotCorrectionFragment` | 324 | — |
+| `GpuYuyvEncoder` | 321 | Single-lane GPU YUYV->RGB renderer feeding a MediaCodec input Surface. */ |
 | `PreviewCorrectionFloatingWindow` | 321 | 预览画面矫正悬浮窗 |
-| `GpuYuyvEncoder` | 320 | Single-lane GPU YUYV->RGB renderer feeding a MediaCodec input Surface. */ |
 | `AvmForegroundMonitor` | 315 | 判断原生 360 / 倒车影像是否在前台。 |
 | `TrialManager` | 287 | 1 天试用期（离线，尽量防止卸载重装续期）。 |
-| `EvsHookShareController` | 282 | 实验：接管原厂 360 渲染进程，把四路原始帧旁路到 @evcam_evs_hook。 |
-| `KeepAliveAccessibilityService` | 280 | 增强版保活无障碍服务 |
 | `RemoteViewFragment` | 280 | — |
+| `KeepAliveAccessibilityService` | 280 | 增强版保活无障碍服务 |
 | `VideoPlayerActivity` | 276 | 内置视频播放器 |
-| `EvsUsbRelay` | 259 | EVS 成片本身就是待转存队列，重启后无需恢复内存任务。 */ |
+| `EvsRecordingManager` | 273 | 四路 EVS 录制总控。 |
 | `VersionUpdateManager` | 259 | Checks a signed manifest on GitHub Releases and prepares a matching APK for Android's installer. */ |
-| `PhotoPlaybackFragment` | 253 | 图片回看Fragment |
+| `EvsUsbRelay` | 259 | EVS 成片本身就是待转存队列，重启后无需恢复内存任务。 */ |
 | `SystemMonitorOverlay` | 253 | 右上角系统状态浮层：CPU 温度 + 内存占用。 |
+| `PhotoPlaybackFragment` | 253 | 图片回看Fragment |
 | `LicenseActivity` | 251 | 离线授权激活页。 |
 | `PlaybackFragment` | 250 | 视频回看Fragment |
 | `CameraDiagnosticsActivity` | 228 | 车机端摄像头诊断页面。 |
@@ -65,10 +66,9 @@
 | `VideoAdapter` | 211 | 视频列表适配器 |
 | `PhotoViewerActivity` | 210 | 内置图片查看器 |
 | `PhotoAdapter` | 208 | 照片列表适配器 |
-| `ColorPickerView` | 206 | 扁平化 HSV 色盘选色器。上方色相条 + 下方饱和度/明度面板 + 底部预览条。 |
 | `LogcatSignalObserver` | 206 | Logcat 信号观察者 |
+| `ColorPickerView` | 206 | 扁平化 HSV 色盘选色器。上方色相条 + 下方饱和度/明度面板 + 底部预览条。 |
 | `TimeWatermark` | 199 | 录像时间水印：按“秒”缓存 ARGB 贴图，供 {@link EvsVideoRecorder} 在编码前 |
-| `EvsRecordingManager` | 194 | 四路 EVS 录制总控。 |
 | `TelegramFragment` | 192 | Telegram Bot 配置界面 |
 | `FeishuFragment` | 189 | 飞书 Bot 配置界面 |
 | `BlindSpotCorrection` | 184 | — |
@@ -212,8 +212,8 @@
 | 类 | 行数 | 职责 |
 |---|---:|---|
 | `RemoteCommandHandler` | 538 | 远程命令处理器抽象基类 |
-| `FeishuHandler` | 173 | 飞书远程命令处理器 |
 | `TelegramHandler` | 173 | Telegram 远程命令处理器 |
+| `FeishuHandler` | 173 | 飞书远程命令处理器 |
 | `DingTalkHandler` | 168 | 钉钉远程命令处理器 |
 
 ## remote/upload

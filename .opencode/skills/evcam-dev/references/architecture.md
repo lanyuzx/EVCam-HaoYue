@@ -1,6 +1,6 @@
 # 架构参考
 
-> 依据：2026-12-06 源码实测（171 个 Java 文件 / 82,047 行，含空行）。行号会随改动漂移，优先按类名与方法名定位。
+> 依据：2026-12-09 源码实测（171 个类 / 82,336 行，含空行）。行号会随改动漂移，优先按类名与方法名定位。
 > 性能/内存/存储的最新实测见 `performance-memory-storage.md`；分支问题见 `branch-strategy.md`。
 > 完整类清单见 `file-index.md`。
 
@@ -17,10 +17,10 @@ EvsRecordingService ──录制──→ EvsRawClient ──┘
 - Activity 只负责预览与 UI；退后台/被回收不影响录制。
 - Camera2 链路（`camera/`）保留但不在豪越 L 启用：`MainActivity.initCamera()` 在 `isEvsMode()` 时直接 return。
 
-`isEvsMode()` 判定（`MainActivity.java:161`）满足任一：
-1. `Process.myUid() == 2000`（platform 版 shell uid）；
+`isEvsMode()` 判定（`MainActivity.java:202`）满足任一：
+1. `Process.myUid() == 2000`（platform 版 shell uid；system 版 uid=1000 不在判定内，靠 `canRunAsSystem()`）；
 2. `AppConfig.isEvsModeEnabled()`；
-3. 已有 `evsRawClient` 或 `EvsRecordingService.isRunning()`。
+3. 已订阅预览（`evsPreviewSubscribed`）或 `EvsRecordingService.isRunning()`。
 
 ## 2. EVS 主链路
 
@@ -60,7 +60,7 @@ EvsRecordingService ──录制──→ EvsRawClient ──┘
 | 32 | timestamp_ns (long) |
 
 读线程规则：**只做一次拷贝，绝不阻塞**。daemon 有发送超时，读线程卡住会像"截图"。
-预览：3 fps 节流（`PREVIEW_INTERVAL_MS=333`）、1/4 分辨率隔行隔列采样、每路双缓冲 Bitmap。
+预览：90 ms 节流（`PREVIEW_INTERVAL_MS=90`，源 10 fps，实际约 10 fps）、1/2 边长采样（640×400，不再用 1/4）、每路双缓冲 Bitmap。
 录制：`RawListener.onRawFrame()` 先于预览节流回调。
 
 ### 2.3 预览
@@ -76,7 +76,7 @@ EvsRecordingService ──录制──→ EvsRawClient ──┘
 
 | 机制 | 参数 |
 |---|---|
-| 看门狗 | 6 s 巡检；15 s 无帧；连续 2 次判 stale；30 s 冷却 |
+| 看门狗 | 6 s 巡检；出流后断流 >8 s 且连续 2 次、已连接无首帧 >5 s（1 次）；重启冷却 15 s |
 | AVM 轮询 | 100 ms（`AVM_WATCH_INTERVAL_MS`） |
 | 试用巡检 | 每 60 s（`TRIAL_CHECK_INTERVAL_MS`）：`LicenseManager.isActivated() || TrialManager.isActive()`，都不满足则 `stopSelf()`，避免频繁做 4 处文件的试用 IO |
 | 首帧初始化 | 4 个 MediaCodec 放独立线程 `EvsRecInit`，避免阻塞 socket 读线程 |
@@ -112,8 +112,8 @@ YUYV → NV12/I420（偶数行采样 UV）→ MediaCodec（AVC；HEVC 已禁用�
 4. UsageStats 事件（2 s 缓存）。
 
 暂停顺序：`stopDaemon()`（先让摄像头）→ `manager.stop()`（保证 moov 完整）。
-恢复：静默 7 s（`RESUME_SETTLE_MS=7000`，v149 从 4 s 拉长，防止 360 短暂退避后再次弹出）→ 复查 `isAvmConfirmed()` → `restartDaemon()` → `manager.start(client)`。
-注意区分：`isAvmConfirmed()` 只判当前是否真的活跃；`isAvmActive()` 额外包含退出后的 7 s 静默期（内部用 `lastAvmSeenAt` 实现）。无障碍命中的信号保持 15 s 有效（`ACCESSIBILITY_HOLD_MS=15_000`）。
+恢复：静默 4 s（`RESUME_SETTLE_MS=4000`，防止 360 短暂退避后再次弹出）→ 复查 `isAvmConfirmed()` → `restartDaemon()` → `manager.start(client)`。
+注意区分：`isAvmConfirmed()` 只判当前是否真的活跃；`isAvmActive()` 额外包含退出后的 4 s 静默期（内部用 `lastAvmSeenAt` 实现）。无障碍命中的信号保持 15 s 有效（`ACCESSIBILITY_HOLD_MS=15_000`）。
 `ensure()` / `restartDaemon()` 在 AVM 确认活跃时直接拒绝启动。
 
 ## 3. 包职责
@@ -177,7 +177,7 @@ Telegram 额外支持 `/record` 等斜杠命令。
 
 ## 6. 补盲与车辆信号
 
-`BlindSpotService`（104KB，主补盲服务）：
+`BlindSpotService`（约 114KB，主补盲服务）：
 
 - 信号源三选一：`VhalSignalObserver`（gRPC 默认）、`CarSignalManagerObserver`（反射 `ecarxcar_service`）、
   `LogcatSignalObserver`（`logcat -e` 解析，可自定义关键字）。
@@ -238,8 +238,8 @@ Telegram 额外支持 `/record` 等斜杠命令。
 
 ## 11. 已知技术债
 
-1. `MainActivity` 6000 行，`onCreate` ~300 行、`initCamera` ~370 行。
-2. `AppConfig` 151KB、`SettingsFragment` 116KB，配置域高度集中。
+1. `MainActivity` 6,390 行，`onCreate` ~300 行、`initCamera` ~370 行。
+2. `AppConfig` 约 159KB（4,062 行）、`SettingsFragment` 约 108KB（2,374 行），配置域高度集中。
 3. 两套补盲/悬浮体系并存（`BlindSpotService` 与 `service/*`）。
 4. 钉钉存在死代码：`DingTalkStreamClient`、`DingTalkStreamClientV2`、`DingTalkCommandReceiver`、`DingTalkBotMessageListener`。
 5. 指令解析逻辑在 4 处重复（钉钉两个旧类 + Telegram + 飞书）。

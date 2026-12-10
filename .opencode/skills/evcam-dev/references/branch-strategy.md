@@ -1,20 +1,20 @@
-# 分支策略与“代码丢失”排查（2026-12-06）
+# 分支策略与“代码丢失”排查（2026-12-09 更新）
 
-> 适用：EVCam 仓库 `/Users/lanlan/Desktop/GREEY/EVCam/EVCam/EVCam`
+> 适用：EVCam 仓库（当前工作区 `D:\HaoYue\EVCam-HaoYue`；macOS 历史路径仅作参考）
 > 目的：避免“昨天做的功能今天不见了”，并给出恢复/移植路径。
 
 ---
 
 ## 一、当前分支地图
 
-| 分支 | 用途 | 2026-12-06 位置 |
+| 分支 | 用途 | 2026-12-09 位置 |
 |---|---|---|
-| `master` | 共用基线；24/25 款主线 | `24b8da0`（本地比 `origin/master` 多 1 个文档提交） |
-| `feature/avm-hook-share` | **当前工作分支**；360 hook、GPU 直送、停录保留预览、自动补盲、GPS 水印 | `32a3ff1` |
-| `feature/haoyue-l-2026` | 26 款；右上角纯时间水印、清晰 3 Mbps、9 位注册码复用、扫码日志回放 | `c027197` |
-| `feature/haoyue-l-2026-bug` | 26 款问题修复 | `202da58` |
-| `feature/haoyue-l-2023` | 24/25 款共享功能同步 | `b2fd2c2` |
-| `bugfix/haoyue-l-2023-avm-cold-boot` | 冷启动 AVM hook 修复 | `5412fc9` |
+| `master` | 共用基线；24/25 款主线 | `3e08c94`（= `origin/master`） |
+| `feature/avm-hook-share` | **当前工作分支**；360 hook、GPU 直送、停录保留预览、自动补盲、GPS 水印 | `6381d01`（= `origin/feature/avm-hook-share`） |
+| `origin/feature/haoyue-l-2026` | 26 款；右上角纯时间水印、清晰 3 Mbps、9 位注册码复用、扫码日志回放 | `9a441af` |
+| ~~`feature/haoyue-l-2026-bug`~~ | 26 款问题修复（历史分支，当前本地/远端已无） | — |
+| `origin/feature/haoyue-l-2023` | 24/25 款共享功能同步 | `b2fd2c2` |
+| ~~`bugfix/haoyue-l-2023-avm-cold-boot`~~ | 冷启动 AVM hook 修复（历史分支，当前本地/远端已无） | — |
 | `origin/feature/haoyue-USB` | U 盘相关历史线 | `45d58fe` |
 
 常用检查：
@@ -29,13 +29,12 @@ git branch -a --contains <commit>
 当前关键拓扑：
 
 ```text
-32a3ff1 feature/avm-hook-share
-24b8da0 master                  ← master 是 avm 的祖先
-3e08c94 origin/master
+6381d01 feature/avm-hook-share（= origin/feature/avm-hook-share）
+3e08c94 master（= origin/master）    ← master 是 avm 的祖先
 ...
-5388c97                         ← avm 与 2026 的共同祖先
-| * c027197 feature/haoyue-l-2026
-| * 202da58 feature/haoyue-l-2026-bug
+5388c97                           ← avm 与 2026 的共同祖先（2026-12-09 merge-base 复核）
+| * 9a441af origin/feature/haoyue-l-2026
+| * b2fd2c2 origin/feature/haoyue-l-2023
 |/
 af5de72 ...
 ```
@@ -58,7 +57,7 @@ af5de72 ...
 真实原因：
 
 - 右上角实现是 `EvsTimestampOverlay.java`；
-- 只提交在 `feature/haoyue-l-2026`：`c027197` / `b69b217`；
+- 只提交在 `origin/feature/haoyue-l-2026` 的历史里：`c027197` / `b69b217`；
 - 从未合并到 `master` 或 `feature/avm-hook-share`；
 - 当前分支的 `TimeWatermark` 是 master 上的另一套实现。
 
@@ -66,10 +65,10 @@ af5de72 ...
 
 ```bash
 git branch -a --contains c027197
-# 只有 feature/haoyue-l-2026、feature/haoyue-l-2026-bug、origin/feature/haoyue-l-2026
+# 只有 origin/feature/haoyue-l-2026
 
 git branch -a --contains 0b56391
-# master、feature/avm-hook-share、origin/master ...
+# master、feature/avm-hook-share、origin/master、origin/feature/avm-hook-share、origin/feature/haoyue-USB
 ```
 
 所以不是文件被删除，也不是装 APK 导致；是**分支未合并**。
@@ -122,7 +121,7 @@ git branch -a --contains 0b56391
 
 - 位置：`overlayX = width - overlayW - margin`（右上角）；
 - 内容：时间-only，或保留机位/GPS；
-- 默认开启（v161 已改）；
+- 默认开启（v162 已改）；
 - 设置文案从“左上角”改为“右上角”。
 
 优点：不碰 CPU-only 的 `EvsTimestampOverlay`，GPU 直送也能显示。

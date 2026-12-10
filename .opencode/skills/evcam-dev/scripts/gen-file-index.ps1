@@ -92,7 +92,7 @@ $stamp = Get-Date -Format "yyyy-MM-dd HH:mm"
 $sb = New-Object System.Text.StringBuilder
 [void]$sb.AppendLine("# 文件索引")
 [void]$sb.AppendLine("")
-[void]$sb.AppendLine("> 自动生成，请勿手改：``powershell -NoProfile -ExecutionPolicy Bypass -File scripts/gen-file-index.ps1``")
+[void]$sb.AppendLine("> 自动生成，请勿手改：``powershell -NoProfile -ExecutionPolicy Bypass -File .opencode/skills/evcam-dev/scripts/gen-file-index.ps1``（macOS/Linux: ``bash .opencode/skills/evcam-dev/scripts/gen-file-index.sh``）")
 [void]$sb.AppendLine(">")
 [void]$sb.AppendLine("> 生成时间 $stamp ｜ 共 **$($entries.Count)** 个类 / **$totalLoc** 行")
 [void]$sb.AppendLine("")
@@ -110,7 +110,8 @@ foreach ($g in $groups) {
     [void]$sb.AppendLine("")
 }
 
+$content = $sb.ToString().Replace("`r`n", "`n").TrimEnd("`n") + "`n"
 $utf8 = New-Object System.Text.UTF8Encoding($false)
-[System.IO.File]::WriteAllText($Out, $sb.ToString(), $utf8)
+[System.IO.File]::WriteAllText($Out, $content, $utf8)
 
 Write-Host "[OK] $($entries.Count) classes / $totalLoc lines -> $Out"
