@@ -1,0 +1,18 @@
+﻿=== fix verify: blindspot ON + evsMode ON, cold start ===
+install: Success
+blind_spot_global_enabled" value="true"
+blind_spot_global_enabled" value="true"
+evs_mode_enabled" value="true"
+turn_signal_linkage_enabled" value="true"
+armed=1 started=1 stopped=0
+upgradeLog=False daemonFresh=True
+12-09 11:52:04.619  6323  6323 I BlindSpotDiag: S6 预览 listening | addPreviewListener 已挂, evsRunningBefore=false, 已请求 startPreview(仅预览)
+12-09 11:52:05.047  6323  6323 I BlindSpotDiag: S1 服务启动 | model=sdk_gphone64_x86_64 product=sdk_gphone64_x86_64 device=emu64xa global=true turnLink=true mode=auto preset=haoyue_l timeout=10s evsMode=true overlay=true uid=10193 readLogs=false displays=1 mask=0xf mainFloating=false secondary=false longView=false doorLink=false avmAvoid=false customKey=false license=false trial=true selfFg=true
+12-09 11:52:05.171  6323  6323 I BlindSpotDiag: S6 预览 listening | addPreviewListener 已挂, evsRunningBefore=false, 已请求 startPreview(仅预览)
+12-09 11:52:06.800  6323  6323 I BlindSpotDiag: S6 预览 listening | addPreviewListener 已挂, evsRunningBefore=true, 已请求 startPreview(仅预览)
+12-09 11:52:24.074  6323  6424 I BlindSpotDiag: S6 预览 disconnected | EVS 预览监听回调（false 时补盲窗会黑屏）
+12-09 11:52:24.104  6323  6424 I EvsRecordingManager: EVS recording armed (source), reason=service-start
+12-09 11:52:24.157  6323  7067 I BlindSpotDiag: S6 预览 connected | EVS 预览监听回调（false 时补盲窗会黑屏）
+12-09 11:52:24.161  6323  6424 I EvsRecordingService: EVS recording service started, force=false coexist=on source=active=none switch=0 last=none->none()
+12-09 11:52:24.909  6323  7079 I EvsRecordingManager: EVS recorders started, segment=20261209_115224 reason=service-start durationMs=180000 recordMask=0xf previousSegmentMs=0
+== FIX summary: 5 PASS / 1 FAIL ==

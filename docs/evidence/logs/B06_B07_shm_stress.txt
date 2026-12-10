@@ -1,0 +1,10 @@
+﻿=== B-06/B-07 shm stress (after preview-vs-recording fix) ===
+12-09 12:08:47.685 23025 23379 W EvsVideoRecorder: front queue full, dropped=22
+12-09 12:08:57.194 23025 23379 W EvsVideoRecorder: right queue full, dropped=11
+12-09 12:09:00.522 23025 23379 W EvsVideoRecorder: front queue full, dropped=25
+12-09 12:09:00.792 23025 23379 W EvsVideoRecorder: left queue full, dropped=14
+12-09 12:10:50.715  7021  7389 W EvsVideoRecorder: front queue full, dropped=3
+12-09 12:10:50.721  7021  7389 W EvsVideoRecorder: right queue full, dropped=4
+12-09 12:11:05.369  7021  7389 W EvsVideoRecorder: front queue full, dropped=4
+12-09 12:11:09.269  7021  7389 W EvsVideoRecorder: left queue full, dropped=7
+== summary: 11 PASS / 1 FAIL ==

@@ -1,0 +1,4 @@
+﻿=== E group (diag self) + F group (combos) ===
+blind_spot_global_enabled" value="true"
+blind_spot_global_enabled" value="false"
+== E/F summary: 9 PASS / 4 FAIL / 4 BLOCKED ==

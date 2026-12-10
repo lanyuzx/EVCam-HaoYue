@@ -1,0 +1,13 @@
+﻿=== E/F group round 2 (after S9 dedupe fix) ===
+blind_spot_global_enabled="true"
+
+turn_signal_linkage_enabled="true"
+
+avm_avoidance_enabled="false"
+
+custom_key_wakeup_enabled="false"
+
+evs_mode_enabled="true"
+
+12-10 01:30:22.797 26041 26041 I BlindSpotDiag: S2 自检 MainActivity.startBlindSpotService=FAIL | 未拉起 BlindSpotService：global=false secondary=false mainFloating=false turnLink=false mockButton=false avmAvoid=false customKey=false
+== E/F r2: 15 PASS / 0 FAIL / 0 BLOCKED ==

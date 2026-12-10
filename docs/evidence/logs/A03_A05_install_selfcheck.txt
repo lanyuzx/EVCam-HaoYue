@@ -1,0 +1,16 @@
+﻿=== A-03 prefs 保持（-s emulator-5554） ===
+before: cb6d49449afd8c6763eb2e2aebecf532  /data/data/com.kooo.evcam/shared_prefs/app_config.xml
+install: Success
+after : cb6d49449afd8c6763eb2e2aebecf532  /data/data/com.kooo.evcam/shared_prefs/app_config.xml
+A-03 PASS: prefs 未变
+12-09 11:05:56.011 28584 28584 I BlindSpotDiag: S2 鑷 MainActivity.startBlindSpotService=OK | 宸叉媺璧?BlindSpotService锛堟湇鍔″惎鍔ㄦ棩蹇楄 S1锛?
+12-09 11:05:57.335 28584 28584 I BlindSpotDiag: S2 閰嶇疆 | triggerMode=auto auto=true preset=haoyue_l global=true turnLink=true doorLink=false leftKeyword=left front turn signal:1 rightKeyword=right front turn signal:1
+12-09 11:05:57.629 28584 28584 I BlindSpotDiag: S2 鑷 Logcat.READ_LOGS=FAIL | 鏃?READ_LOGS 涓旈潪 system uid(uid=10193)锛歭ogcat 鍙兘鐪嬪埌鏈珹pp鏃ュ織锛岄€氱敤杞悜鐏叧閿瓧涓嶄細鍛戒腑锛屽疄杞﹀繀椤婚潬 CarSignalManager 鎴?VHAL 鎻愪緵淇″彿
+12-09 11:05:57.989 28584 28584 I BlindSpotDiag: S1 鏈嶅姟鍚姩 | model=sdk_gphone64_x86_64 product=sdk_gphone64_x86_64 device=emu64xa global=true turnLink=true mode=auto preset=haoyue_l timeout=10s evsMode=false overlay=true uid=10193 readLogs=false displays=1 mask=0xf mainFloating=false secondary=false longView=false doorLink=false avmAvoid=false customKey=false license=false trial=true selfFg=true
+12-09 11:05:57.993 28584 28584 I BlindSpotDiag: S2 鑷 service.onStartCommand=OK | intent=null action=null mock=null
+12-09 11:05:59.245 28584 28584 I BlindSpotDiag: S2 鑷 service.onStartCommand=OK | intent=null action=null mock=null
+A-04 S1=PASS S2=PASS startOK=PASS
+12-09 11:06:12.512 28781 28781 I BlindSpotDiag: S2 鑷 MainActivity.startBlindSpotService=OK | 宸叉媺璧?BlindSpotService锛堟湇鍔″惎鍔ㄦ棩蹇楄 S1锛?
+A-05 FAIL分支=FAIL 含global=false=FAIL 无S1=PASS
+12-09 11:06:32.077 28998 28998 I BlindSpotDiag: S2 鑷 MainActivity.startBlindSpotService=FAIL | 鏈媺璧?BlindSpotService锛歡lobal=false secondary=false mainFloating=false turnLink=true mockButton=false avmAvoid=false customKey=false
+A-05 FAIL分支=PASS 含global=false=FAIL 不启服务=PASS

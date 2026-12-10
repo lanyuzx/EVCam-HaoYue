@@ -1,0 +1,16 @@
+﻿=== B-01/B-02 基线录制 ===
+Success
+daemon-fresh=FAIL
+recordersStarted=0
+tmpCount=0
+size20s:  ->  (growing=FAIL)
+12-09 11:08:39.420  1353  1576 W ChimeraUtils: Module com.google.android.gms.nearby_en missing resource null(0)
+12-09 11:08:47.236 29761 29761 I MockEvSource: mock source listening @evcam_evs fps=10 shm=(off) delayMs=0 maxFrames=0
+12-09 11:09:01.977 29592 29677 I EvsFrameSource: link daemon attached, socket=evcam_evs
+12-09 11:09:01.983 29592 29677 I EvsFrameSource: arbiter started
+12-09 11:09:02.513 29592 30095 I EvsFrameSource: source none -> daemon (daemon-fresh) hookFresh=false daemonFresh=true gate=IDLE
+12-09 11:09:02.928 29592 30096 I EvsRecordingManager: EVS recorders started, segment=20261209_110902 reason=service-start durationMs=180000 recordMask=0xf previousSegmentMs=0
+12-09 11:09:04.301   492   511 W ResourceManagerService: Ignoring request to add new resource entry with value <= 0
+12-09 11:09:04.302   492  2746 W ResourceManagerService: Ignoring request to add new resource entry with value <= 0
+12-09 11:09:04.310   492  2746 W ResourceManagerService: Ignoring request to add new resource entry with value <= 0
+12-09 11:09:04.323   492  2746 W ResourceManagerService: Ignoring request to add new resource entry with value <= 0

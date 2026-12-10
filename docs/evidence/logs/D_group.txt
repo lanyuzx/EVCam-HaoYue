@@ -1,0 +1,28 @@
+﻿=== D group: blind spot link (standard debug, bench mock EVS) ===
+blind_spot_global_enabled" value="true"
+12-10 01:20:43.647 11869 11869 I BlindSpotDiag: S2 自检 MainActivity.startBlindSpotService=OK | 已拉起 BlindSpotService（服务启动日志见 S1）
+12-10 01:20:44.258 11869 11869 I BlindSpotDiag: S2 配置 | triggerMode=auto auto=true preset=haoyue_l global=true turnLink=true doorLink=false leftKeyword=left front turn signal:1 rightKeyword=right front turn signal:1
+12-10 01:20:44.264 11869 11869 I BlindSpotDiag: S3 信号源 CarSignalManager 初始化 | 轮询间隔=200ms, 最大重试=3
+12-10 01:20:44.277 11869 11915 I BlindSpotDiag: S3 信号源 CarSignalManager=DEAD | ECARX 与 CarSensor 均不可用：本车可能不走 CarSignalManager 信号
+12-10 01:20:44.278 11869 11915 I BlindSpotDiag: S3 信号源 CarSignalManager=INIT_FAIL | attempt=0/3
+12-10 01:20:44.291 11869 11869 I BlindSpotDiag: S3 信号源 VHAL 初始化 | nativeLoaded=true grpc=localhost:40004
+12-10 01:20:44.295 11869 11869 I BlindSpotDiag: S2 自检 Logcat.READ_LOGS=FAIL | 无 READ_LOGS 且非 system uid(uid=10193)：logcat 只能看到本App日志，通用转向灯关键字不会命中，实车必须靠 CarSignalManager 或 VHAL 提供信号
+12-10 01:20:44.296 11869 11869 I BlindSpotDiag: S3 信号源 Logcat 初始化 | leftKeyword=left front turn signal:1 rightKeyword=right front turn signal:1 warmup=500ms
+12-10 01:20:44.313 11869 11917 I BlindSpotDiag: S3 信号源 Logcat 初始化 | cmd=[logcat, -v, brief, -T, 12-10 01:20:44.302, -e, data1 =|front turn signal:, *:V] regex=data1 =|front turn signal:
+12-10 01:20:44.347 11869 11869 I BlindSpotDiag: S6 预览 listening | addPreviewListener 已挂, evsRunningBefore=false, 已请求 startPreview(仅预览)
+12-10 01:20:44.394 11869 11869 I BlindSpotDiag: S1 服务启动 | model=sdk_gphone64_x86_64 product=sdk_gphone64_x86_64 device=emu64xa global=true turnLink=true mode=auto preset=haoyue_l timeout=10s evsMode=true overlay=false uid=10193 readLogs=false displays=1 mask=0xf mainFloating=false secondary=false longView=false doorLink=false avmAvoid=false customKey=false license=false trial=true selfFg=true
+12-10 01:20:44.445 11869 11869 I BlindSpotDiag: S6 预览 listening | addPreviewListener 已挂, evsRunningBefore=false, 已请求 startPreview(仅预览)
+12-10 01:20:44.449 11869 11869 I BlindSpotDiag: S2 自检 service.onStartCommand=OK | intent=null action=null mock=null
+12-10 01:20:44.547 11869 11916 I BlindSpotDiag: S3 信号源 VHAL=CONNECTED | gRPC localhost:40004
+12-10 01:20:44.999 11869 11869 I BlindSpotDiag: S6 预览 listening | addPreviewListener 已挂, evsRunningBefore=true, 已请求 startPreview(仅预览)
+12-10 01:20:45.001 11869 11869 I BlindSpotDiag: S2 自检 service.onStartCommand=OK | intent=null action=null mock=null
+12-10 01:20:49.320 11869 12001 I BlindSpotDiag: S3 信号源 CarSignalManager=DEAD | ECARX 与 CarSensor 均不可用：本车可能不走 CarSignalManager 信号
+12-10 01:20:49.321 11869 12001 I BlindSpotDiag: S3 信号源 CarSignalManager=INIT_FAIL | attempt=1/3
+12-10 01:20:56.008 11869 11924 I BlindSpotDiag: S6 预览 disconnected | EVS 预览监听回调（false 时补盲窗会黑屏）
+12-10 01:20:56.017 11869 12191 I BlindSpotDiag: S6 预览 connected | EVS 预览监听回调（false 时补盲窗会黑屏）
+12-10 01:20:57.308 11869 11869 I BlindSpotDiag: S6 预览 connected | EVS 预览监听回调（false 时补盲窗会黑屏）
+12-10 01:20:57.379 11869 11869 I BlindSpotDiag: S6 预览 listening | addPreviewListener 已挂, evsRunningBefore=true, 已请求 startPreview(仅预览)
+12-10 01:20:57.382 11869 11869 I BlindSpotDiag: S2 自检 service.onStartCommand=OK | intent=null action=null mock=left
+12-10 01:20:57.384 11869 11869 I BlindSpotDiag: S4 信号 source=模拟按钮 raw=mock_turn_signal=left -> camera=left action=handleTurnSignal（3s 后自动熄灭）
+12-10 01:20:57.386 11869 11869 I BlindSpotDiag: S6 预览 mask | extraMask=0x4 cam=left
+== D summary: 19 PASS / 1 FAIL / 2 BLOCKED ==
