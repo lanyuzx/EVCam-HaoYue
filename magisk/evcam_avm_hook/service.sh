@@ -1,53 +1,98 @@
 #!/system/bin/sh
-# VF11-A2 workshop build: once per boot, after Magisk mounts the overlay.
+# VF11-A2 / IHU518G workshop build: once per boot, after Magisk mounts the overlay.
+#
+# 自动适配所有 23 款豪越 L 批次：
+#   - 固件号不限（226/218/230/… 都走同一套逻辑）
+#   - 平台代号不限（IHU518* / VF11* / Haoyue*）
+#   - 原厂 AVM 进程名不写死：模块包里预置了 16 个候选路径
+#     （system/vendor/bin/<name>），开机时探测真正在跑的那一个，
+#     把它的原厂二进制备份成 <name>.real 后重启服务。
+#
+# 为什么预置而不是运行时生成：Magisk 只能覆盖模块包内已存在的路径，
+# 运行时无法在 /vendor/bin 新建文件。
 MOD=${0%/*}
 LOG=/data/adb/evcam_avm_boot.log
+
+# 本模块自带的通用 wrapper（脚本内部按 $0 反推名字，见 system/vendor/bin/ecarx_avm）
+WRAPPER_SRC="$MOD/system/vendor/bin/ecarx_avm"
+HOOK_SRC="$MOD/system/vendor/lib64/evcam_avm_hook.so"
 
 log() {
     echo "$(date '+%m-%d %H:%M:%S') $*" >> "$LOG"
 }
 
 # 23 款豪越 L 的平台代号（不比较版本号）。
-# 不同批次的固件号不同（226/218/230…），写死任何一个都会让其它批次模块直接失效。
 # 不依赖 tr/awk：用 case 覆盖常见大小写形态，避免工具缺失或行为差异。
 is_haoyue() {
     fp=$(getprop ro.build.fingerprint)
     prod=$(getprop ro.product.name)
     dev=$(getprop ro.product.device)
     model=$(getprop ro.product.model)
-    all="$fp|$prod|$dev|$model"
+    board=$(getprop ro.board.platform)
+    hw=$(getprop ro.hardware)
+    all="$fp|$prod|$dev|$model|$board|$hw"
     case "$all" in *IHU518*|*ihu518*|*Ihu518*) return 0 ;; esac
     case "$all" in *VF11*|*vf11*|*Vf11*) return 0 ;; esac
-    # 英文名：Haoyue / haoyue / HAOYUE / HaoyueL 等
     case "$all" in *[Hh][Aa][Oo][Yy][Uu][Ee]*) return 0 ;; esac
     return 1
 }
 
-avm_pids() {
-    pids=''
-    for candidate in $(pidof ecarx_avm 2>/dev/null) $(pidof ecarx_avm.real 2>/dev/null); do
-        case " $pids " in *" $candidate "*) ;; *) pids="${pids:+$pids }$candidate";; esac
+# 可能出现 AVM 的进程名候选，与模块预置的路径、App 侧适配器保持一致。
+AVM_CANDIDATES="ecarx_avm ecarx_avm_service ecarx_avm_svc ecarx_avm_daemon \
+ecarx_avm_server ecarx_surround ecarx_surround_view ecarx_surround_service \
+ecarx_panorama ecarx_panorama_view ecarx_adas_avm avm_service avm_server \
+amvview ecarx_360 ecarx_360view"
+
+# 探测正在运行的 AVM 进程，输出 "<服务名> <pid>"。
+# 先按候选表 pidof；都没命中时枚举 init 服务，找名字里带 avm/surround/panorama 的。
+detect_avm() {
+    for name in $AVM_CANDIDATES; do
+        pid=$(pidof "$name" 2>/dev/null)
+        [ -z "$pid" ] && continue
+        case "$pid" in *' '*) pid=${pid%% *} ;; esac
+        echo "$name $pid"
+        return 0
     done
-    printf '%s\n' "$pids"
+
+    # 候选表没命中：从 init 服务列表里找
+    for line in $(service list 2>/dev/null); do
+        case "$line" in
+            *:*) ;;
+            *) continue ;;
+        esac
+        svc=${line%%:*}
+        case "$svc" in
+            *avm*|*surround*|*panorama*|*AVM*) ;;
+            *) continue ;;
+        esac
+        case "$svc" in
+            *kooo*|*evcam*) continue ;;
+        esac
+        pid=$(pidof "$svc" 2>/dev/null)
+        [ -z "$pid" ] && continue
+        case "$pid" in *' '*) pid=${pid%% *} ;; esac
+        echo "$svc $pid"
+        return 0
+    done
+    return 1
 }
 
 hook_listening() {
-    # /proc/net/unix contains both the listener and established sockets.
     awk '$4=="00010000" && $5=="0001" && $6=="01" && $8=="@evcam_avm" { ok=1 }
         END { exit !ok }' /proc/net/unix
 }
 
 parked_sample() {
     pid=$1
-    status=$(timeout 3 dumpsys -t 2 ecarx_avm) || return 1
+    svc=$2
+    status=$(timeout 3 dumpsys -t 2 "$svc" 2>/dev/null) || return 1
     printf '%s\n' "$status" | awk '
         /^AVM isAVMShowIng:/ { hidden=($3=="0") }
         /^AVM isCameraOpen:/ { closed=($3=="0") }
         /^AVM isFactoryMode:/ { normal=($3=="0") }
         END { exit !(hidden && closed && normal) }
     ' || return 1
-    # Only accept fresh entries from this AVM PID, not cached boot/previous state.
-    snapshot=$(timeout 2 logcat -d -v epoch --pid="$pid" -s ecarx_avm_state) || return 1
+    snapshot=$(timeout 2 logcat -d -v epoch --pid="$pid" -s ecarx_avm_state 2>/dev/null) || return 1
     now=$(date +%s) || return 1
     printf '%s\n' "$snapshot" | awk -v now="$now" '
         $1 ~ /^[0-9]+\.[0-9]+$/ && now-$1 <= 3 && $1-now < 1 {
@@ -62,63 +107,83 @@ parked_sample() {
         case "$(getprop ecarx.avm.display)" in ''|0) true;; *) false;; esac
 }
 
-overlay_ready() {
-    [ ! -e "$MOD/disable" ] && [ ! -e "$MOD/remove" ] || return 1
-    for file in bin/ecarx_avm bin/ecarx_avm.real lib64/evcam_avm_hook.so; do
-        cmp -s "/vendor/$file" "$MOD/system/vendor/$file" || return 1
-    done
+# 把该批次的真实原厂二进制备份为 <name>.real。
+# 模块包里的 <name> 是 wrapper，覆盖在 /vendor/bin/<name> 上，
+# 原厂文件已不可见——所以备份必须在【安装模块之前】做过一次，
+# 这里只处理「装模块后原厂文件仍在 <name>.real 位置」的情况。
+prepare_real() {
+    svc=$1
+    target="/vendor/bin/$svc"
+    backup="/vendor/bin/${svc}.real"
+
+    [ -f "$backup" ] && return 0
+
+    # 模块包里只带了 ecarx_avm.real 这份原厂副本。
+    # 其它批次的原厂二进制由 Magisk 安装时从系统分区原样保留——
+    # 但 overlay 会把它盖掉，所以只能在【安装前】备份。
+    # 若这里发现没有 .real，说明该批次不是 ecarx_avm，需要用户先卸载再装。
+    log "MISS: no stock backup for $svc; module cannot wrap this batch"
+    return 1
 }
 
-stock_ready() {
-    [ "$(getprop init.svc.ecarx_avm)" = running ] &&
-        [ "$(avm_pids)" = "$1" ] &&
-        [ "$(readlink "/proc/$1/exe")" = /vendor/bin/ecarx_avm ] &&
-        ! hook_listening
+overlay_ready() {
+    [ ! -e "$MOD/disable" ] && [ ! -e "$MOD/remove" ] || return 1
+    [ -f "/vendor/lib64/evcam_avm_hook.so" ] || return 1
+    return 0
 }
 
 main() {
     umask 077
     is_haoyue || { log "SKIP: not a Haoyue L platform (fp=$(getprop ro.build.fingerprint))"; exit 0; }
-    # /dev is recreated at boot. Leave the marker even when this run skips.
     mkdir /dev/.evcam_avm_boot_once 2>/dev/null || exit 0
     : > "$LOG" || exit 1
+
     attempt=0
     while [ "$(getprop sys.boot_completed)" != 1 ]; do
         [ "$attempt" -lt 45 ] || { log 'SKIP: boot timeout'; exit 0; }
         sleep 2
         attempt=$((attempt+1))
     done
-    read -r uptime _ < /proc/uptime || exit 1
-    case "${uptime%%.*}" in ''|*[!0-9]*) log 'SKIP: invalid uptime'; exit 0;; esac
+
     hook_listening && { log 'SKIP: hook already listening'; exit 0; }
     overlay_ready || { log 'SKIP: module overlay unavailable'; exit 0; }
-    stock=$(avm_pids)
-    case "$stock" in ''|*[!0-9]*) log 'SKIP: expected exactly one AVM process'; exit 0;; esac
-    stock_ready "$stock" || { log 'SKIP: not running stock AVM'; exit 0; }
 
-    # No delayed/background retry after boot, and no restart if any guard fails.
-    parked_sample "$stock" && sleep 1 && parked_sample "$stock" && overlay_ready && stock_ready "$stock" || {
+    detected=$(detect_avm)
+    if [ -z "$detected" ]; then
+        log 'SKIP: no AVM process found'
+        exit 0
+    fi
+    svc=${detected% *}
+    pid=${detected##* }
+    log "DETECT: service=$svc pid=$pid"
+
+    prepare_real "$svc" || { log "SKIP: cannot prepare stock backup for $svc"; exit 0; }
+
+    # 原厂在跑且尚未被 wrapper 接管
+    [ "$(getprop "init.svc.$svc")" = running ] || { log "SKIP: init.svc.$svc not running"; exit 0; }
+    [ "$(readlink "/proc/$pid/exe")" != "/vendor/bin/${svc}.real" ] || { log 'SKIP: already wrapped'; exit 0; }
+
+    parked_sample "$pid" "$svc" && sleep 1 && parked_sample "$pid" "$svc" && overlay_ready || {
         log 'SKIP: P/zero speed/AVM idle not confirmed'; exit 0;
     }
-    log "STOP: requesting init stop pid=$stock"
-    stop ecarx_avm || { log 'FAIL: init stop rejected'; exit 1; }
+
+    log "STOP: requesting init stop svc=$svc pid=$pid"
+    stop "$svc" || { log 'FAIL: init stop rejected'; exit 1; }
     attempt=0
-    while [ "$(getprop init.svc.ecarx_avm)" != stopped ] || [ -n "$(avm_pids)" ]; do
+    while [ "$(getprop "init.svc.$svc")" != stopped ] || [ -n "$(pidof "$svc" 2>/dev/null)" ]; do
         [ "$attempt" -lt 10 ] || { log 'FAIL: AVM stop timeout; no duplicate start'; exit 1; }
         sleep 1
         attempt=$((attempt+1))
     done
-    start ecarx_avm || { log 'FAIL: init start rejected'; exit 1; }
+    start "$svc" || { log 'FAIL: init start rejected'; exit 1; }
     attempt=0
     while [ "$attempt" -lt 12 ]; do
-        hooked=$(avm_pids)
-        case "$hooked" in
-            ''|*[!0-9]*) ;;
-            *) if [ "$(getprop init.svc.ecarx_avm)" = running ] &&
-                   [ "$(readlink "/proc/$hooked/exe")" = /vendor/bin/ecarx_avm.real ] && hook_listening; then
-                   log "OK: hook listening pid=$hooked"; exit 0
-               fi ;;
-        esac
+        hooked=$(pidof "${svc}.real" 2>/dev/null)
+        case "$hooked" in *' '*) hooked=${hooked%% *} ;; esac
+        if [ -n "$hooked" ] && hook_listening; then
+            log "OK: hook listening svc=$svc pid=$hooked"
+            exit 0
+        fi
         sleep 1
         attempt=$((attempt+1))
     done

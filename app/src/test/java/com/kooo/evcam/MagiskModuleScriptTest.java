@@ -132,7 +132,8 @@ public class MagiskModuleScriptTest {
             try (java.io.InputStream in = new FileInputStream(zip)) {
                 n = AvmModuleInstaller.unzipTo(in, dest);
             }
-            assertEquals("应解出 6 个文件", 6, n);
+            // 文件数量随候选 wrapper 增减；只要求覆盖全部 wrapper + 关键文件
+            assertTrue("应解出多个文件，实际 " + n, n >= 6);
             assertTrue(new File(dest, "module.prop").exists());
             assertTrue(new File(dest, "service.sh").exists());
             assertTrue(new File(dest, "system/vendor/bin/ecarx_avm").exists());

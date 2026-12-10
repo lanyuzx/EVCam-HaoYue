@@ -124,6 +124,14 @@ public final class AvmModuleInstaller {
                 return new Result(false, why + "：" + (out == null ? "null" : out.trim()));
             }
 
+            // 2.5 自动适配：探测真实 AVM 进程名，为它准备原厂二进制备份。
+            //     模块包里只有 ecarx_avm.real；其它批次必须从系统分区现取。
+            String adapt = prepareRealBinary(context, dir);
+            AppLog.i(TAG, "prepareRealBinary: " + adapt);
+            if (adapt != null && adapt.startsWith("FAIL")) {
+                return new Result(false, adapt);
+            }
+
             // 3. 校验落地
             String verify = EvsCaptureStarter.runRootCommand(context,
                     "test -f " + dir + "/module.prop && test -f " + dir
@@ -133,7 +141,7 @@ public final class AvmModuleInstaller {
             if (!ok) {
                 return new Result(false, "文件未落地，校验失败");
             }
-            return new Result(true, "模块已写入 " + dir);
+            return new Result(true, "模块已写入 " + dir + (adapt == null ? "" : "（" + adapt + "）"));
         } catch (Throwable t) {
             AppLog.e(TAG, "install failed", t);
             return new Result(false, String.valueOf(t));
@@ -141,6 +149,83 @@ public final class AvmModuleInstaller {
             // 无论成败都清掉本地解压目录，避免占空间
             if (stageDir != null) deleteRec(stageDir);
         }
+    }
+
+    /**
+     * 为实际在用的 AVM 进程名准备原厂二进制备份。
+     *
+     * <p>模块包里只带 {@code ecarx_avm.real} 一份。如果这台车的 AVM 叫别的名字
+     * （{@code ecarx_surround} / {@code ecarx_panorama} …），就必须从
+     * {@code /vendor/bin/<name>} 现拷一份成 {@code <name>.real}，
+     * 否则 wrapper 起来后找不到原厂二进制，原车 360 会打不开。
+     *
+     * <p>只在该名字还没有 {@code .real} 时才复制，避免把 wrapper 自己当作原厂。
+     *
+     * @return null 表示用自带备份；否则返回说明文字（FAIL 开头表示失败）
+     */
+    private static String prepareRealBinary(Context context, String dir) {
+        // 候选表与 service.sh / customize.sh / App 适配器保持一致
+        StringBuilder cand = new StringBuilder();
+        for (String c : CarFirmwareAdapter.avmProcessCandidates()) {
+            if (cand.length() > 0) cand.append(' ');
+            cand.append(c);
+        }
+        String candidates = cand.toString();
+        String script =
+                "DST='" + dir + "'; "
+                        + "FOUND=''; "
+                        // 1) 依次看 /vendor/bin 里哪个候选存在且不是 wrapper
+                        + "for n in " + candidates + "; do "
+                        + "  f=\"/vendor/bin/$n\"; "
+                        + "  [ -x \"$f\" ] || [ -f \"$f\" ] || continue; "
+                        + "  [ -f \"${f}.real\" ] && { FOUND=\"$n:hasbak\"; break; }; "
+                        + "  head -c 2 \"$f\" 2>/dev/null | grep -q '#!' && continue; "
+                        + "  FOUND=\"$n:need\"; break; "
+                        + "done; "
+                        // 2) 候选表没命中：扫 /vendor/bin
+                        + "if [ -z \"$FOUND\" ]; then "
+                        + "  for f in /vendor/bin/*; do "
+                        + "    b=${f##*/}; "
+                        + "    case \"$b\" in *avm*|*surround*|*panorama*|*AVM*) ;; *) continue ;; esac; "
+                        + "    case \"$b\" in *.real|*kooo*|*evcam*) continue ;; esac; "
+                        + "    head -c 2 \"$f\" 2>/dev/null | grep -q '#!' && continue; "
+                        + "    FOUND=\"$b:need\"; break; "
+                        + "  done; "
+                        + "fi; "
+                        + "[ -z \"$FOUND\" ] && { echo ADAPT_NONE; exit 0; }; "
+                        + "NAME=${FOUND%%:*}; MODE=${FOUND##*:}; "
+                        // 3) 需要时备份
+                        + "if [ \"$MODE\" = need ]; then "
+                        + "  cp -f \"/vendor/bin/$NAME\" \"$DST/system/vendor/bin/${NAME}.real\" "
+                        + "  || { echo ADAPT_COPY_FAIL; exit 0; }; "
+                        + "  chmod 755 \"$DST/system/vendor/bin/${NAME}.real\" 2>/dev/null; "
+                        + "  echo \"ADAPT_OK:$NAME\"; exit 0; "
+                        + "fi; "
+                        + "echo \"ADAPT_EXISTS:$NAME\"";
+        String out = EvsCaptureStarter.runRootWithTimeout(context, script, 20000);
+        if (out == null) return "FAIL 探测原厂二进制失败：无输出";
+        String t = out.trim();
+        if (t.contains("ADAPT_OK:")) {
+            String name = t.substring(t.indexOf("ADAPT_OK:") + 9).trim();
+            int nl = name.indexOf('\n');
+            if (nl > 0) name = name.substring(0, nl);
+            return "已备份 " + name + " 的原厂二进制";
+        }
+        if (t.contains("ADAPT_EXISTS:")) {
+            return null;   // 已有备份，使用模块自带
+        }
+        if (t.contains("ADAPT_COPY_FAIL")) {
+            return "FAIL 无法备份原厂二进制（权限不足？）";
+        }
+        if (t.contains("ADAPT_NONE")) {
+            // 两种情况都返回 ADAPT_NONE：真的没有 AVM 二进制，或模块已生效
+            // （/vendor/bin 里全是 wrapper）。后者是正常的更新场景，不能当失败。
+            if (AvmColdStartRecovery.isOverlayActive(context)) {
+                return null;
+            }
+            return "FAIL 没找到原厂 AVM 二进制，模块无法接管";
+        }
+        return "FAIL 探测结果无法识别：" + t;
     }
 
     /** 递归删除目录。 */

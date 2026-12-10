@@ -50,7 +50,7 @@ android {
         minSdk = 28
         targetSdk = 36
         versionCode = 195
-        versionName = "1.7.3-test-12101121"
+        versionName = "1.7.3-test-12101132"
         buildConfigField("String", "LEGACY_LICENSE_SECRET", "\"$legacySecret\"")
 
 
@@ -169,16 +169,26 @@ android {
                     stream.write(text.toByteArray(Charsets.UTF_8))
                     stream.closeEntry()
                 }
-                val binaries = listOf(
-                    "system/vendor/bin/ecarx_avm" to wrapper,
-                    "system/vendor/bin/ecarx_avm.real" to moduleDir.resolve("system/vendor/bin/ecarx_avm.real"),
-                    "system/vendor/lib64/evcam_avm_hook.so" to hookSo)
+                // 预置所有候选进程名的 wrapper：Magisk 只能覆盖包内已存在的路径，
+                // 所以在打包阶段把 magisk/evcam_avm_hook/system/vendor/bin 下的
+                // 每个文件都收进去，开机时由 service.sh 选真正在跑的那一个。
+                val binDir = moduleDir.resolve("system/vendor/bin")
+                val wrappers = binDir.listFiles()
+                    ?.filter { it.isFile }
+                    ?.sortedBy { it.name }
+                    ?: emptyList()
+                val binaries = mutableListOf<Pair<String, File>>()
+                for (w in wrappers) {
+                    binaries += "system/vendor/bin/${w.name}" to w
+                }
+                binaries += "system/vendor/lib64/evcam_avm_hook.so" to hookSo
                 for ((name, file) in binaries) {
                     if (!file.exists()) throw GradleException("missing module file: $file")
                     stream.putNextEntry(ZipEntry(name))
                     file.inputStream().use { input -> input.copyTo(stream) }
                     stream.closeEntry()
                 }
+                logger.lifecycle("AVM module: ${wrappers.size} wrapper paths packaged")
             }
         }
     }

@@ -41,7 +41,8 @@ public class ModuleInstallFlowTest {
             try (FileInputStream in = new FileInputStream(zip)) {
                 n = AvmModuleInstaller.unzipTo(in, stage);
             }
-            assertEquals("应解出 6 个文件", 6, n);
+            // 数量随候选 wrapper 增减，这里只校验关键文件都在
+            assertTrue("应解出多个文件，实际 " + n, n >= 6);
             String[] must = {
                     "module.prop", "customize.sh", "service.sh",
                     "system/vendor/bin/ecarx_avm",
