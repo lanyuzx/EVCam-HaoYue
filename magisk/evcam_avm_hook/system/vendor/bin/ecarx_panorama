@@ -3,9 +3,9 @@
 #
 # 通用 wrapper：不写死进程名。
 #
-# 模块在开机时（service.sh）会探测真正在跑的 AVM 进程名，然后在
-# /vendor/bin/<name> 生成一份指向本脚本的副本，并把原厂二进制备份成
-# <name>.real。本脚本运行时通过 $0 反推自己是谁，再 exec 对应的 .real，
+# 模块包里预置了多个候选路径（system/vendor/bin/<name>），开机时
+# service.sh 探测真正在跑的那一个，并把它的原厂二进制备份成 <name>.real。
+# 本脚本运行时通过 $0 反推自己是谁，再 exec 对应的 .real，
 # 因此同一个脚本可以适配 ecarx_avm / ecarx_surround / ecarx_panorama 等
 # 任意命名的批次，不需要为每个固件单独打包。
 #
@@ -19,19 +19,22 @@ NAME="${SELF##*/}"
 NAME="${NAME%.real}"
 REAL="/vendor/bin/${NAME}.real"
 
+# 原厂二进制必须存在，否则说明模块装错了（比如某个候选路径本来就没有对应
+# 的原厂程序，被 Magisk 覆盖成了 wrapper）。
+# 这种情况下绝不能 exec 回自己（$SELF.real 和 $REAL 是同一个文件，会死循环），
+# 直接报错退出，让 init 记录失败，把问题暴露出来。
+if [ ! -x "$REAL" ]; then
+    echo "EVCamAvmWrapper: stock binary missing: $REAL" >&2
+    log -t EVCamAvmWrapper "stock binary missing: $REAL"
+    exit 127
+fi
+
 if [ -f "$HOOK" ]; then
     export LD_PRELOAD="$HOOK"
     export EVCAM_AVM_HOOK_LOADED=0
 else
     echo "EVCamAvmWrapper: hook library missing, starting stock AVM" >&2
     log -t EVCamAvmWrapper "hook library missing: $HOOK"
-fi
-
-if [ ! -x "$REAL" ]; then
-    # 原厂二进制不在（模块装错/覆盖失败）：退回到直接启动 init 服务，
-    # 宁可没有 hook，也不能让原车 360 起不来。
-    log -t EVCamAvmWrapper "stock binary missing: $REAL"
-    exec "$SELF.real" 2>/dev/null
 fi
 
 exec "$REAL" "$@"

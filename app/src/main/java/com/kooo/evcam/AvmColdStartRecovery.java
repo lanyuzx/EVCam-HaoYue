@@ -478,6 +478,36 @@ public final class AvmColdStartRecovery {
      * @return 人类可读的结论
      */
     public static String describeSymbolSupport(Context context) {
+        return runSymbolProbe(context).detail;
+    }
+
+    /** 符号兼容性结论。 */
+    static final class SymbolSupport {
+        enum SymbolState { OK, MISSING, UNKNOWN }
+
+        final SymbolState state;
+        final String detail;
+
+        SymbolSupport(SymbolState state, String detail) {
+            this.state = state;
+            this.detail = detail;
+        }
+    }
+
+    /**
+     * 用结构化结果描述符号兼容性，供 {@link #tryRecover} 判断是否还有必要重启。
+     */
+    static SymbolSupport probeSymbolSupport(Context context) {
+        // 内部直接产出结构，不再靠中文前缀猜状态
+        return runSymbolProbe(context);
+    }
+
+    /**
+     * 符号兼容性探测主体，返回结构化结果。
+     *
+     * <p>与 {@link #describeSymbolSupport} 共用同一段 shell。
+     */
+    static SymbolSupport runSymbolProbe(Context context) {
         String[] symbols = HOOK_SYMBOLS;
         // 直接找 liblitecamdev.so 在进程里映射的绝对路径，再查符号表。
         // 这不是"猜"：符号存在与否是 ELF 里的客观事实，缺就是缺。
@@ -498,49 +528,36 @@ public final class AvmColdStartRecovery {
         }
         cmd.append("echo \"$HIT ").append(symbols.length).append("$MISS\"");
         String out = EvsCaptureStarter.runRootWithTimeout(context, cmd.toString(), 20000);
-        if (out == null) return "无法检测（root 命令无输出）";
+        if (out == null) {
+            return new SymbolSupport(SymbolSupport.SymbolState.UNKNOWN, "无法检测（root 命令无输出）");
+        }
         String t = out.trim();
-        if (t.contains("NO_PROCESS")) return "原厂 AVM 没在跑，无法检测";
+        if (t.contains("NO_PROCESS")) {
+            return new SymbolSupport(SymbolSupport.SymbolState.UNKNOWN, "原厂 AVM 没在跑，无法检测");
+        }
         if (t.contains("NO_TARGET_LIB")) {
-            return "进程里没有 " + HOOK_TARGET_LIB + "，本批次不是 LiteCamera 架构，hook 无法抓帧";
+            // 进程里压根没有目标库：这是确定的「不兼容」，不是未知
+            return new SymbolSupport(SymbolSupport.SymbolState.MISSING,
+                    "进程里没有 " + HOOK_TARGET_LIB + "，本批次不是 LiteCamera 架构，hook 无法抓帧");
         }
         String[] parts = t.split(" ", 3);
-        if (parts.length < 2) return "检测结果无法解析：" + t;
+        if (parts.length < 2) {
+            return new SymbolSupport(SymbolSupport.SymbolState.UNKNOWN, "检测结果无法解析：" + t);
+        }
         try {
             int hit = Integer.parseInt(parts[0].trim());
             int total = Integer.parseInt(parts[1].trim());
             if (hit == total) {
-                return "完整（" + hit + "/" + total + "），本批次可正常注入";
+                return new SymbolSupport(SymbolSupport.SymbolState.OK,
+                        "完整（" + hit + "/" + total + "），本批次可正常注入");
             }
             String miss = parts.length > 2 ? parts[2].trim() : "";
-            return "不完整（" + hit + "/" + total + "），本批次 " + HOOK_TARGET_LIB
-                    + " 缺少 hook 目标，无法抓帧。缺失：" + (miss.isEmpty() ? "未知" : miss);
+            return new SymbolSupport(SymbolSupport.SymbolState.MISSING,
+                    "不完整（" + hit + "/" + total + "），本批次 " + HOOK_TARGET_LIB
+                            + " 缺少 hook 目标，无法抓帧。缺失：" + (miss.isEmpty() ? "未知" : miss));
         } catch (NumberFormatException e) {
-            return "检测结果无法解析：" + t;
+            return new SymbolSupport(SymbolSupport.SymbolState.UNKNOWN, "检测结果无法解析：" + t);
         }
-    }
-
-    /** 符号兼容性结论。 */
-    static final class SymbolSupport {
-        enum SymbolState { OK, MISSING, UNKNOWN }
-
-        final SymbolState state;
-        final String detail;
-
-        SymbolSupport(SymbolState state, String detail) {
-            this.state = state;
-            this.detail = detail;
-        }
-    }
-
-    /**
-     * 用结构化结果描述符号兼容性，供 {@link #tryRecover} 判断是否还有必要重启。
-     */
-    static SymbolSupport probeSymbolSupport(Context context) {
-        String text = describeSymbolSupport(context);
-        if (text.startsWith("完整")) return new SymbolSupport(SymbolSupport.SymbolState.OK, text);
-        if (text.startsWith("不完整")) return new SymbolSupport(SymbolSupport.SymbolState.MISSING, text);
-        return new SymbolSupport(SymbolSupport.SymbolState.UNKNOWN, text);
     }
 
     /** hook 真正依赖的符号（与 avm_probe/avm_hook_points.h 保持一致）。 */
