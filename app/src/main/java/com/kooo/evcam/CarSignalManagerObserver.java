@@ -76,12 +76,17 @@ public class CarSignalManagerObserver {
         if (running) return;
         running = true;
         lastTurnSignalState = -1;
+        BlindSpotDiag.sourceInit("CarSignalManager",
+                "轮询间隔=" + POLL_INTERVAL_MS + "ms, 最大重试=" + MAX_INIT_RETRIES);
         attemptInit(0);
     }
 
     private void attemptInit(int attempt) {
         new Thread(() -> {
             boolean success = initCarSignalManager();
+
+            BlindSpotDiag.sourceState("CarSignalManager", success ? "CONNECTED" : "INIT_FAIL",
+                    "attempt=" + attempt + "/" + MAX_INIT_RETRIES);
 
             if (listener != null) {
                 handler.post(() -> listener.onConnectionStateChanged(success));
@@ -227,6 +232,8 @@ public class CarSignalManagerObserver {
                                 // 测试调用
                                 Object testResult = getIndcrStsMethod.invoke(carSignalManager);
                                 AppLog.d(TAG, "📊 当前转向灯状态: " + testResult);
+                                BlindSpotDiag.sourceState("CarSignalManager", "CONNECTED",
+                                        "ECARX car_signal 可用, 初始 getIndcrSts=" + testResult);
                                 
                                 connected = true;
                                 return true;
@@ -236,6 +243,7 @@ public class CarSignalManagerObserver {
                 }
             } catch (Exception e) {
                 AppLog.w(TAG, "ECARX API 初始化失败: " + e.getMessage());
+                BlindSpotDiag.warn("CarSignalManager/ECARX 初始化失败: " + e);
             }
             
             // 方法2：尝试 CarSensor API (备用)
@@ -252,19 +260,25 @@ public class CarSignalManagerObserver {
                     // 测试调用
                     Object testResult = getIndcrStsMethod.invoke(carSignalManager);
                     AppLog.d(TAG, "📊 当前转向灯状态: " + testResult);
+                    BlindSpotDiag.sourceState("CarSignalManager", "CONNECTED",
+                            "CarSensor 备用API 可用, 初始 getIndcrSts=" + testResult);
                     
                     connected = true;
                     return true;
                 }
             } catch (Exception e) {
                 AppLog.w(TAG, "CarSensor API 初始化失败: " + e.getMessage());
+                BlindSpotDiag.warn("CarSignalManager/CarSensor 初始化失败: " + e);
             }
             
             AppLog.e(TAG, "❌ 所有 Car API 初始化失败");
+            BlindSpotDiag.sourceState("CarSignalManager", "DEAD",
+                    "ECARX 与 CarSensor 均不可用：本车可能不走 CarSignalManager 信号");
             return false;
             
         } catch (Exception e) {
             AppLog.e(TAG, "❌ CarSignalManager 初始化异常", e);
+            BlindSpotDiag.sourceState("CarSignalManager", "DEAD", "初始化异常: " + e);
             carSignalManager = null;
             getIndcrStsMethod = null;
             connected = false;
@@ -304,6 +318,11 @@ public class CarSignalManagerObserver {
         if (lastTurnSignalState != currentState) {
             String statusDesc = getTurnSignalDesc(currentState);
             AppLog.d(TAG, "🔄 转向灯状态变化: " + lastTurnSignalState + " → " + currentState + " (" + statusDesc + ")");
+            BlindSpotDiag.signal("CarSignalManager",
+                    "getIndcrSts " + lastTurnSignalState + "→" + currentState + "(" + statusDesc + ")",
+                    currentState == 1 ? "left" : (currentState == 2 ? "right"
+                            : (currentState == 3 ? "left+right" : "-")),
+                    currentState == 0 ? "关闭/startHideTimer" : "打开/showBlindSpotCamera");
             
             // 通知监听器
             if (listener != null) {

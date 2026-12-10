@@ -6,6 +6,8 @@ import android.content.SharedPreferences;
 import com.kooo.evcam.config.BlindSpotConfig;
 import com.kooo.evcam.config.RecordingConfig;
 
+import java.lang.reflect.Method;
+
 /**
  * 应用配置管理类
  * 管理应用级别的配置项
@@ -650,8 +652,93 @@ public class AppConfig {
 
     /** 平台签名版（shell uid 或 system uid）具备接管原厂渲染服务的能力。 */
     public boolean isHookShareSupported() {
+        if (isBenchHookShareForced() || isBenchHookBench()) return true;
         return "platform".equals(BuildConfig.FLAVOR)
                 || "system".equals(BuildConfig.FLAVOR);
+    }
+
+    /**
+     * 台架替身开关：`setprop debug.evcam.hook_bench 1`（仅 debug 包生效）。
+     *
+     * <p>只做两件事，都只影响"能不能走到恢复/推迟恢复这条代码路径"：
+     * <ul>
+     *   <li>让 {@link #isHookShareSupported()} 返回 true（standard 包也能跑）；</li>
+     *   <li>让 {@link EvsHookShareController} 走本地 ADB 后端，使 restore 脚本
+     *       真的执行并清掉 marker（模拟车上 su 可用）。</li>
+     * </ul>
+     *
+     * <p><b>不会</b>打开 hook 接管：{@link #isHookShareEnabled()} 仍读用户开关，
+     * 所以 360 共存的主链路不会被这个属性启用。release 包永远返回 false。
+     */
+    public static boolean isBenchHookBench() {
+        if (!BuildConfig.DEBUG) return false;
+        Boolean cached = sBenchHookBench;
+        if (cached != null) return cached;
+        boolean value = false;
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            Method get = sp.getMethod("get", String.class, String.class);
+            Object v = get.invoke(null, "debug.evcam.hook_bench", "0");
+            value = v != null && "1".equals(v.toString().trim());
+        } catch (Throwable ignored) {
+        }
+        sBenchHookBench = value;
+        return value;
+    }
+
+    /**
+     * 台架/调试覆盖：`setprop debug.evcam.hook_share 1`。
+     *
+     * 仅用于模拟器上用 mock 帧源验证双链路仲裁（standard 包也能开实验路径）；
+     * 真车 platform 包不依赖它，也不会因为该属性改变默认行为。
+     */
+    public static boolean isBenchHookShareForced() {
+        Boolean cached = sBenchHookShare;
+        if (cached != null) return cached;
+        boolean value = false;
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            Method get = sp.getMethod("get", String.class, String.class);
+            Object v = get.invoke(null, "debug.evcam.hook_share", "0");
+            value = v != null && "1".equals(v.toString().trim());
+        } catch (Throwable ignored) {
+        }
+        sBenchHookShare = value;
+        return value;
+    }
+
+    private static volatile Boolean sBenchHookShare;
+    private static volatile Boolean sBenchHookBench;
+
+    /**
+     * debug 包专用的整数属性（release 恒返回默认值）。
+     *
+     * <p>用于台架缩短重试间隔、减少重试次数等，不改变 release 行为。
+     */
+    public static int debugInt(String key, int def) {
+        if (!BuildConfig.DEBUG) return def;
+        String raw = systemProperty(key, String.valueOf(def));
+        try {
+            return Integer.parseInt(raw.trim());
+        } catch (Throwable t) {
+            return def;
+        }
+    }
+
+    /** debug 包专用布尔属性：值为 {@code 1} 视为 true。release 恒 false。 */
+    public static boolean debugFlag(String key) {
+        return debugInt(key, 0) == 1;
+    }
+
+    private static String systemProperty(String key, String def) {
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            Method get = sp.getMethod("get", String.class, String.class);
+            Object v = get.invoke(null, key, def);
+            return v == null ? def : v.toString();
+        } catch (Throwable t) {
+            return def;
+        }
     }
 
     /**
@@ -660,6 +747,8 @@ public class AppConfig {
      */
     public boolean isHookShareEnabled() {
         if (!isHookShareSupported()) return false;
+        // 台架/调试覆盖：绕过迁移开关，直接启用（仅 mock 验证用）。
+        if (isBenchHookShareForced()) return true;
         // v163 一次性迁移：旧版本默认开启，但实车出现倒车 360 黑屏/卡死，
         // 这里统一关闭一次；用户之后仍可在设置页手动重新开启。
         if (!prefs.getBoolean(KEY_EVS_HOOK_SHARE_SAFE_MIGRATION, false)) {

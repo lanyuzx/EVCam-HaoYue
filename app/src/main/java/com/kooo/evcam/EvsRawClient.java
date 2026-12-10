@@ -4,13 +4,13 @@ import android.graphics.Bitmap;
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
 import android.os.SystemClock;
-import android.util.Log;
 
 import java.io.DataInputStream;
 import java.io.EOFException;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.MappedByteBuffer;
@@ -147,6 +147,15 @@ public class EvsRawClient {
         return previewMask;
     }
 
+    public String getSocketName() {
+        return socketName;
+    }
+
+    /** 只有 hook 链路使用共享内存横幅；daemon 走纯 socket 协议。 */
+    public boolean isHookSocket() {
+        return HOOK_SOCKET_NAME.equals(socketName);
+    }
+
     public boolean isConnected() {
         return connected;
     }
@@ -255,7 +264,7 @@ public class EvsRawClient {
                 setConnected(true);
                 AppLog.i(TAG, "connected to @" + socketName);
 
-                MappedByteBuffer mapped = openShm();
+                MappedByteBuffer mapped = isHookSocket() ? openShm() : null;
                 shmMap = mapped;
                 if (mapped != null) {
                     try {
@@ -271,7 +280,19 @@ public class EvsRawClient {
                         local.getInputStream());
                 byte[] header = new byte[HEADER_SIZE];
                 while (running) {
-                    dis.readFully(header);
+                    // 2s 读超时是在“无帧”时的正常现象（M1：引擎空闲不出帧），
+                    // 不能当成断链去重连。先读首字节（无中间状态），超时就继续等；
+                    // 首字节之后的 39 字节按完整头读取，缺字节=协议错误才重连。
+                    int first;
+                    try {
+                        first = dis.read();
+                    } catch (IOException idle) {
+                        if (!isIdleRead(idle)) throw idle;
+                        continue;
+                    }
+                    if (first < 0) throw new EOFException("eof at header");
+                    header[0] = (byte) first;
+                    dis.readFully(header, 1, header.length - 1);
                     ByteBuffer hb = ByteBuffer.wrap(header)
                             .order(ByteOrder.LITTLE_ENDIAN);
                     int magic = hb.getInt();
@@ -546,6 +567,19 @@ public class EvsRawClient {
         }
     }
 
+    /**
+     * 读超时 / EAGAIN 属于“当前没有帧”，不是断链。
+     *
+     * 不同 Android 版本的 LocalSocket 对 SO_TIMEOUT 抛的异常不一样
+     * （SocketTimeoutException 或 IOException("Try again")），这里统一识别；
+     * 真正的断链是 EOFException 或 "Connection refused" / "Broken pipe"。
+     */
+    private static boolean isIdleRead(IOException e) {
+        if (e instanceof SocketTimeoutException) return true;
+        String msg = e.getMessage();
+        return msg != null && msg.toLowerCase().contains("try again");
+    }
+
     // ---------------- YUYV / RGBA 转 Bitmap ----------------
 
     private Bitmap convertToBitmap(int cameraId, int width, int height, int format,
@@ -561,7 +595,7 @@ public class EvsRawClient {
             // 未知格式：按单通道灰度兜底，便于定位
             return grayToBitmap(width, height, stride, data);
         } catch (Throwable t) {
-            Log.e(TAG, "convert failed", t);
+            AppLog.e(TAG, "convert failed", t);
             return null;
         }
     }

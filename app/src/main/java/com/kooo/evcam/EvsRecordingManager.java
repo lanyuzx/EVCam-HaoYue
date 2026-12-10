@@ -35,7 +35,10 @@ public class EvsRecordingManager {
     /** 复用同一个清理实例，避免每分钟 new 一个（还带 Handler）。 */
     private final StorageCleanupManager storageCleanup;
 
-    private EvsRawClient client;
+    /** 单写者：只认帧源仲裁器的输出，切链路不需要 stop/start 编码器。 */
+    private EvsFrameSource source;
+    /** 旧路径（无仲裁器）直接使用的单一客户端。 */
+    private EvsRawClient directClient;
     private volatile boolean running = false;
     private volatile boolean recordersStarted = false;
     private volatile boolean startingRecorders = false;
@@ -58,36 +61,90 @@ public class EvsRecordingManager {
         return running;
     }
 
-    public synchronized void start(EvsRawClient rawClient) {
-        start(rawClient, "unspecified");
+    /** 当前分段的时间戳（yyyyMMdd_HHmmss）；未开录返回 null。 */
+    public String getCurrentTimestamp() {
+        return currentTimestamp;
     }
 
+    /** 四路编码器是否已经真正启动（首帧之后）。 */
+    public boolean isRecordersStarted() {
+        return recordersStarted;
+    }
+
+    /** 当前分段已运行时长；未开录返回 -1。 */
+    public long getSegmentElapsedMs() {
+        long start = segmentStartAt;
+        return start > 0 ? System.currentTimeMillis() - start : -1;
+    }
+
+    public synchronized void start(EvsFrameSource frameSource) {
+        start(frameSource, "unspecified");
+    }
+
+    public synchronized void start(EvsFrameSource frameSource, String reason) {
+        if (!beginStart(reason)) return;
+        source = frameSource;
+        if (source != null) source.setOutput(this::onRawFrame);
+        AppLog.i(TAG, "EVS recording armed (source), reason=" + reason);
+    }
+
+    /**
+     * 旧路径入口（实验开关关闭时 360 优先）：直接挂单一客户端。
+     * 只保留给 {@link #start(EvsFrameSource, String)} 尚未覆盖的兼容分支，
+     * 共存路径必须走帧源仲裁，不能直接拿客户端。
+     */
     public synchronized void start(EvsRawClient rawClient, String reason) {
-        if (running) return;
-        client = rawClient;
+        if (!beginStart(reason)) return;
+        directClient = rawClient;
+        if (directClient != null) directClient.setRawListener(this::onRawFrame);
+        AppLog.i(TAG, "EVS recording armed (legacy), reason=" + reason);
+    }
+
+    private boolean beginStart(String reason) {
+        if (running) return false;
         running = true;
         startReason = reason;
         recordersStarted = false;
         startingRecorders = false;
         // 勾选机位 = 预览机位 = 录像机位；未勾选的路不建编码器，直接省性能。
         recordMask = normalizeMask(appConfig.getHookPreviewMask());
-        if (client != null) {
-            client.setRawListener(this::onRawFrame);
-        }
         // GPS/速度水印：只在开关开启时拉定位；失败静默，退回单行水印。
         if (appConfig.isGpsWatermarkEnabled()) {
             GpsWatermarkProvider.start(context);
         } else {
             GpsWatermarkProvider.stop();
         }
-        AppLog.i(TAG, "EVS recording armed, reason=" + reason + ", waiting for frames");
+        return true;
+    }
+
+    /**
+     * 运行中切换帧源：只换 listener，不停编码器、不封段、不动轮转。
+     *
+     * 依据：{@link #start(EvsFrameSource, String)} 在 running 时直接 return，
+     * 而 {@link #stop()} 会封片 —— 所以切源绝不能走 stop()+start()。
+     */
+    public synchronized void attachSource(EvsFrameSource next, String reason) {
+        if (next == source) return;
+        if (source != null) source.setOutput(null);
+        if (directClient != null) {
+            directClient.setRawListener(null);
+            directClient = null;
+        }
+        source = next;
+        if (next != null) next.setOutput(this::onRawFrame);
+        AppLog.i(TAG, "EVS source attached, reason=" + reason
+                + " running=" + running + " recorders=" + recordersStarted);
     }
 
     public synchronized void stop() {
         running = false;
-        if (client != null) {
-            client.setRawListener(null);
-            client = null;
+        if (source != null) {
+            source.setOutput(null);
+            source = null;
+        }
+        if (directClient != null) {
+            directClient.setRawListener(null);
+            directClient = null;
         }
         handler.removeCallbacks(rotateRunnable);
         stopRecorders();
@@ -178,6 +235,8 @@ public class EvsRecordingManager {
         AppLog.i(TAG, "EVS segment rotate -> " + currentTimestamp
                 + " elapsedMs=" + elapsedMs
                 + " configuredMs=" + appConfig.getSegmentDurationMs());
+        // T02-F1：轮转后必须重置计时基准，否则下一段 elapsedMs 会累加。
+        segmentStartAt = System.currentTimeMillis();
 
         // 复用同一个存储清理实例，按整段删除；显式保护当前正在写的段。
         try {

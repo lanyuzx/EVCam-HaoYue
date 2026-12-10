@@ -443,48 +443,60 @@ Java_com_kooo_evcam_EvsYuvNative_splitBannerDirect(JNIEnv *env, jclass clazz,
     jsize count = (*env)->GetArrayLength(env, lanes);
     if (count < 4) return -1;
 
+    /*
+     * 分阶段执行，避免在 GetPrimitiveArrayCritical 临界区内调用 JNI。
+     * 旧实现边取 critical 边调 GetObjectArrayElement，违反 JNI 规范，
+     * ART CheckJNI 会直接 abort（debug 包 shm 路径必崩，T05-F1）。
+     */
+    jbyteArray lane_refs[4] = {NULL, NULL, NULL, NULL};
     jbyte *dst[4] = {NULL, NULL, NULL, NULL};
-    jobject lane_refs[4] = {NULL, NULL, NULL, NULL};
+    int ok = 1;
+
+    /* 阶段 1：只做 JNI 查询与校验，不进入临界区。 */
     for (int cam = 0; cam < 4; cam++) {
-        lane_refs[cam] = (*env)->GetObjectArrayElement(env, lanes, cam);
-        if (lane_refs[cam] == NULL) {
-            for (int j = 0; j < cam; j++) {
-                (*env)->ReleasePrimitiveArrayCritical(env, lane_refs[j], dst[j], 0);
-                (*env)->DeleteLocalRef(env, lane_refs[j]);
-            }
-            return -1;
-        }
-        if ((*env)->GetArrayLength(env, (jbyteArray) lane_refs[cam]) < lane_bytes) {
-            for (int j = 0; j <= cam; j++) {
-                if (j < cam) (*env)->ReleasePrimitiveArrayCritical(env, lane_refs[j], dst[j], 0);
-                (*env)->DeleteLocalRef(env, lane_refs[j]);
-            }
-            return -1;
-        }
-        dst[cam] = (jbyte *) (*env)->GetPrimitiveArrayCritical(
-                env, lane_refs[cam], NULL);
-        if (dst[cam] == NULL) {
-            for (int j = 0; j < cam; j++) {
-                (*env)->ReleasePrimitiveArrayCritical(env, lane_refs[j], dst[j], 0);
-                (*env)->DeleteLocalRef(env, lane_refs[j]);
-            }
-            (*env)->DeleteLocalRef(env, lane_refs[cam]);
-            return -1;
+        lane_refs[cam] = (jbyteArray) (*env)->GetObjectArrayElement(env, lanes, cam);
+        if (lane_refs[cam] == NULL
+                || (*env)->GetArrayLength(env, lane_refs[cam]) < lane_bytes) {
+            ok = 0;
+            break;
         }
     }
 
-    const uint8_t *base = banner + banner_offset;
-    for (int y = 0; y < height; y++) {
-        const uint8_t *src = base + (size_t) y * banner_stride;
+    /*
+     * 阶段 2：取数组指针。GetByteArrayElements 允许在调用期间执行其他 JNI；
+     * ART 的非移动堆通常直接返回原指针，不产生额外拷贝。
+     */
+    if (ok) {
         for (int cam = 0; cam < 4; cam++) {
-            memcpy(dst[cam] + (size_t) y * lane_row_bytes,
-                   src + (size_t) cam * lane_row_bytes, lane_row_bytes);
+            dst[cam] = (*env)->GetByteArrayElements(env, lane_refs[cam], NULL);
+            if (dst[cam] == NULL) {
+                ok = 0;
+                break;
+            }
         }
     }
 
-    for (int cam = 0; cam < 4; cam++) {
-        (*env)->ReleasePrimitiveArrayCritical(env, lane_refs[cam], dst[cam], 0);
-        (*env)->DeleteLocalRef(env, lane_refs[cam]);
+    /* 阶段 3：纯内存拷贝，全程无 JNI 调用。 */
+    if (ok) {
+        const uint8_t *base = banner + banner_offset;
+        for (int y = 0; y < height; y++) {
+            const uint8_t *src = base + (size_t) y * banner_stride;
+            for (int cam = 0; cam < 4; cam++) {
+                memcpy(dst[cam] + (size_t) y * lane_row_bytes,
+                       src + (size_t) cam * lane_row_bytes, lane_row_bytes);
+            }
+        }
     }
-    return 0;
+
+    /* 阶段 4：统一释放并清理本地引用。 */
+    for (int cam = 0; cam < 4; cam++) {
+        if (dst[cam] != NULL) {
+            (*env)->ReleaseByteArrayElements(env, lane_refs[cam], dst[cam],
+                                             ok ? 0 : JNI_ABORT);
+        }
+        if (lane_refs[cam] != NULL) {
+            (*env)->DeleteLocalRef(env, lane_refs[cam]);
+        }
+    }
+    return ok ? 0 : -1;
 }

@@ -34,9 +34,16 @@ public final class EvsHookShareController {
     /** 非 360 期间降频/跳过 ADB 健康检查，避免每 5 秒拉一次 su/adb。 */
     private volatile boolean quiet;
     private volatile boolean failed;
-    /** 是否已经停掉 stock 服务、需要恢复。 */
-    private volatile boolean needsRestore;
+    /**
+     * 恢复状态必须是进程级的：EVS 服务每次重建都会 new 一个 controller，
+     * 而设备上 stock 服务只有一套。实例级字段会让每个旧实例各跑一次恢复脚本。
+     */
+    private static final Object RESTORE_LOCK = new Object();
+    /** 是否已经停掉 stock 服务、需要恢复（进程级）。 */
+    private static volatile boolean needsRestore;
     private volatile Thread watchdog;
+    /** 被推迟的 stock 恢复重试线程（360 期间只等，不动引擎），进程内唯一。 */
+    private static volatile Thread restoreRetry;
     /** system uid 下 evsrenderengine 仍需要 root/图形权限，失败后改走本地 ADB。 */
     private volatile boolean preferAdb;
 
@@ -45,13 +52,21 @@ public final class EvsHookShareController {
         this.config = new AppConfig(this.context);
         // system uid 直接起 evsrenderengine 会 EGL_BAD_ALLOC；不要先跑一遍
         // 失败路径，直接使用本地 ADB 的 su 0，减少 360 开始时的空窗。
-        if (EvsCaptureStarter.canRunAsSystem()) {
+        // 台架替身（debug.evcam.hook_bench=1）也走本地 ADB，让 restore 能真正执行。
+        if (EvsCaptureStarter.canRunAsSystem() || AppConfig.isBenchHookBench()) {
             preferAdb = true;
         }
     }
 
     public boolean isRunning() {
         return running;
+    }
+
+    /** 引擎进程唯一 + socket 在；供 Service 判断是否还能继续用 hook 链路。 */
+    public boolean isHealthy() {
+        synchronized (lock) {
+            return isHealthyLocked();
+        }
     }
 
     /**
@@ -115,8 +130,13 @@ public final class EvsHookShareController {
                 AppLog.d(TAG, "no hook takeover marker, skip stock restore");
                 return false;
             }
-            if (AvmForegroundMonitor.isAvmActive(context)) {
+            if (!AvmGate.mayOpenCamera(context)) {
+                // 2026-12-10 P0：这里以前直接 return false，既不标记也不挂重试。
+                // 后果：进程启动时正好在 360 -> stock 一直停着，等用户下次挂 R 挡就是黑屏，
+                // 而且整个进程生命周期内没有任何人再来恢复（I3 违反）。
                 AppLog.w(TAG, "AVM active, keep hooked engine");
+                needsRestore = true;
+                scheduleDeferredRestoreLocked();
                 return false;
             }
             AppLog.w(TAG, "hook takeover marker found, restoring stock");
@@ -139,8 +159,8 @@ public final class EvsHookShareController {
                 AppLog.w(TAG, "hook share unsupported in this build");
                 return false;
             }
-            if (AvmForegroundMonitor.isAvmActive(context)) {
-                AppLog.w(TAG, "AVM active, defer hook takeover");
+            if (!AvmGate.mayTouchEngine(context)) {
+                AppLog.w(TAG, "AVM active or not idle long enough, defer hook takeover");
                 return false;
             }
             if (isHealthyLocked()) {
@@ -198,7 +218,23 @@ public final class EvsHookShareController {
             running = false;
             quiet = true;
             stopWatchdogLocked();
-            if (needsRestore || hasTakeoverMarker(context)) restoreStockLocked();
+            if (!needsRestore && !hasTakeoverMarker(context)) return;
+            // 360/倒车期间绝不换引擎（铁律 1）：restoreStockLocked 内部会判断，
+            // 不满足窗口时只标记并挂一个重试线程，绝不在 360 里硬来。
+            restoreStockLocked();
+        }
+    }
+
+    /**
+     * 服务销毁且 360 仍在前台时调用：什么都不做会留下 hooked 引擎一直占着，
+     * 等用户下次挂 R 挡就是黑屏（I3 违反）。这里只挂推迟恢复，绝不当场换引擎。
+     */
+    public void deferRestore() {
+        synchronized (lock) {
+            if (!hasTakeoverMarker(context)) return;
+            needsRestore = true;
+            AppLog.w(TAG, "defer stock restore from destroy (AVM active)");
+            scheduleDeferredRestoreLocked();
         }
     }
 
@@ -226,6 +262,15 @@ public final class EvsHookShareController {
         }
     }
 
+    private int enginePidCount() {
+        try {
+            String engine = runPriv("pidof evsrenderengine 2>/dev/null || true").trim();
+            return engine.isEmpty() ? 0 : engine.split("\\s+").length;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
     private void startWatchdogLocked() {
         if (watchdog != null) return;
         Thread t = new Thread(() -> {
@@ -240,7 +285,25 @@ public final class EvsHookShareController {
                 // 非 360 期间不做 ADB 健康检查：避免每 5 秒拉 su/adb、
                 // 产生 SELinux 日志和额外 IO；下次 360 会重新 start() 检查。
                 if (quiet) continue;
+
+                // B3：引擎进程消失 = 没有 camera owner，立刻救场（这是恢复，
+                // 不是换引擎）；360 此时也一起没了，必须尽快拉回。
+                int engines = enginePidCount();
+                if (engines == 0) {
+                    AppLog.w(TAG, "evsrenderengine gone, rescue stock services");
+                    rescueStockLocked();
+                    return;
+                }
+
                 if (isHealthyLocked()) continue;
+
+                // B2：不健康 + 360 活跃 -> 只标记，绝不在 360 前台换引擎。
+                if (!AvmGate.mayOpenCamera(context)) {
+                    AppLog.w(TAG, "hook unhealthy but AVM active, mark only");
+                    failed = true;
+                    continue;
+                }
+
                 AppLog.w(TAG, "hook engine unhealthy, restoring stock");
                 synchronized (lock) {
                     if (!running) return;
@@ -248,6 +311,7 @@ public final class EvsHookShareController {
                     failed = true;
                     restoreStockLocked();
                 }
+                return;
             }
         }, "EvsHookWatch");
         t.setDaemon(true);
@@ -262,15 +326,102 @@ public final class EvsHookShareController {
     }
 
     private void restoreStockLocked() {
-        try {
-            String out = runPriv(
-                    "sh " + writeStopScript());
-            AppLog.i(TAG, "stock restore: " + out.trim());
-            needsRestore = false;
-            clearTakeover();
-        } catch (Throwable t) {
-            AppLog.w(TAG, "stock restore failed: " + t.getMessage());
+        // S-08 / 2026-12-10：恢复 = 把车修回原样，但绝不能落在 360 上。
+        // 统一走 EvsStockGuard（空闲 + 稳定 10s）；不满足就推迟，并且必须有重试。
+        int state = AvmGate.poll(context);
+        long idleMs = AvmGate.getIdleMs(context);
+        if (!EvsStockGuard.mayRestoreStock(state, idleMs, AvmGate.hasEverSeenAvm())) {
+            AppLog.w(TAG, "defer stock restore: "
+                    + EvsStockGuard.whyDeferRestore(state, idleMs));
+            needsRestore = true;
+            scheduleDeferredRestoreLocked();
+            return;
         }
+        // 台架实测（2026-12-10）：服务重建时旧实例的推迟线程不会退出，
+        // 退出 360 后两个实例各跑一次恢复脚本（"stock restore" 出现 2 次）。
+        // 恢复只允许执行一次，否则 evsapp 会被重复拉起/打断。
+        synchronized (RESTORE_LOCK) {
+            if (!needsRestore && !hasTakeoverMarker(context)) return;
+            try {
+                if (AppConfig.debugFlag("debug.evcam.restore_fail")) {
+                    throw new IllegalStateException("bench: injected restore failure");
+                }
+                String out = runPriv(
+                        "sh " + writeStopScript());
+                AppLog.i(TAG, "stock restore: " + out.trim());
+                needsRestore = false;
+                clearTakeover();
+            } catch (Throwable t) {
+                needsRestore = true;
+                AppLog.w(TAG, "stock restore failed, will retry: " + t.getMessage());
+                scheduleDeferredRestoreLocked();
+            }
+        }
+    }
+
+    /**
+     * 被推迟的恢复必须有人执行，否则 stock 一直停着 = 360 永久黑屏。
+     *
+     * <p>每 2s 复查一次，最多等 5 分钟；期间 360 一直开着就继续等，绝不在 360 内动引擎。
+     * 线程在进程内唯一（{@link #RESTORE_LOCK} + {@link #restoreRetry}）。
+     */
+    private void scheduleDeferredRestoreLocked() {
+        synchronized (RESTORE_LOCK) {
+            Thread running = restoreRetry;
+            if (running != null && running.isAlive()) return;
+            final long intervalMs = EvsStockGuard.restoreRetryIntervalMs(
+                    AppConfig.debugInt("debug.evcam.restore_retry_ms", 0));
+            final int maxAttempts = EvsStockGuard.restoreRetryMaxAttempts(
+                    AppConfig.debugInt("debug.evcam.restore_retry_max", 0));
+            Thread t = new Thread(() -> {
+                try {
+                    for (int i = 0; EvsStockGuard.hasRestoreRetryBudget(i, maxAttempts); i++) {
+                        if (!needsRestore) return;
+                        try {
+                            Thread.sleep(intervalMs);
+                        } catch (InterruptedException e) {
+                            return;
+                        }
+                        if (!needsRestore) return;
+                        int state = AvmGate.poll(context);
+                        long idleMs = AvmGate.getIdleMs(context);
+                        if (!EvsStockGuard.mayRestoreStock(
+                                state, idleMs, AvmGate.hasEverSeenAvm())) {
+                            continue;
+                        }
+                        AppLog.i(TAG, "deferred stock restore executing: state=" + state
+                                + " idle=" + idleMs + "ms");
+                        restoreStockLocked();
+                        if (!needsRestore) return;
+                    }
+                    AppLog.w(TAG, "deferred stock restore timeout after " + maxAttempts
+                            + " attempts (" + (maxAttempts * intervalMs / 1000)
+                            + "s), marker kept for next boot");
+                } finally {
+                    synchronized (RESTORE_LOCK) {
+                        if (restoreRetry == Thread.currentThread()) restoreRetry = null;
+                    }
+                }
+            }, "EvsStockRestore");
+            t.setDaemon(true);
+            restoreRetry = t;
+            t.start();
+        }
+    }
+
+    /** 引擎崩溃后的救场：拉起 stock 引擎与 evsapp，不注入 hook。 */
+    private void rescueStockLocked() {
+        try {
+            String out = runPriv("start evsrenderengine 2>/dev/null || true; "
+                    + "start evsapp 2>/dev/null || true; "
+                    + "pidof evsrenderengine 2>/dev/null || true");
+            AppLog.i(TAG, "rescue stock: " + out.trim());
+        } catch (Throwable t) {
+            AppLog.w(TAG, "rescue stock failed: " + t.getMessage());
+        }
+        running = false;
+        failed = true;
+        clearTakeover();
     }
 
     private File writeStartScript(File localSo) throws Exception {

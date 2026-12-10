@@ -123,6 +123,11 @@ public class VhalSignalObserver {
         isPassDoorOpen = false;
         isLeftRearDoorOpen = false;
         isRightRearDoorOpen = false;
+        boolean nativeReady = VhalNative.isLibraryLoaded();
+        BlindSpotDiag.sourceInit("VHAL", "nativeLoaded=" + nativeReady
+                + (nativeReady
+                    ? (" grpc=" + VhalNative.getGrpcHost() + ":" + VhalNative.getGrpcPort())
+                    : "（vhal_decoder 未加载，本车不走 VHAL）"));
         connectThread = new Thread(this::connectLoop, "VehicleApiConnect");
         connectThread.setDaemon(true);
         connectThread.start();
@@ -183,11 +188,17 @@ public class VhalSignalObserver {
                 boolean ok = connect();
                 if (ok) {
                     AppLog.d(TAG, "Connected, starting property stream");
+                    BlindSpotDiag.sourceState("VHAL", "CONNECTED",
+                            "gRPC " + VhalNative.getGrpcHost() + ":" + VhalNative.getGrpcPort());
                     notifyConnectionState(true);
                     streamProperties(); // blocks until disconnected
+                } else {
+                    BlindSpotDiag.sourceState("VHAL", "DISCONNECTED",
+                            "连接未建立，" + RECONNECT_DELAY_MS + "ms 后重试");
                 }
             } catch (Exception e) {
                 AppLog.e(TAG, "Connection error: " + e.getMessage());
+                BlindSpotDiag.warn("VHAL 连接异常: " + e);
             }
 
             connected = false;
@@ -210,6 +221,8 @@ public class VhalSignalObserver {
             // 检查 native 库是否已加载
             if (!VhalNative.isLibraryLoaded()) {
                 AppLog.w(TAG, "Native library not loaded, skipping VHAL connection");
+                BlindSpotDiag.sourceState("VHAL", "DEAD",
+                        "vhal_decoder 未加载，无法连接车辆 API");
                 return false;
             }
             
@@ -405,6 +418,10 @@ public class VhalSignalObserver {
         if (direction == lastSignalState) return;
 
         AppLog.d(TAG, "Turn signal changed: " + lastSignalState + " -> " + direction);
+        BlindSpotDiag.signal("VHAL", "EVT_TURN_SIGNAL " + lastSignalState + "→" + direction,
+                direction == VhalNative.DIR_LEFT ? "left"
+                        : (direction == VhalNative.DIR_RIGHT ? "right" : "-"),
+                direction == VhalNative.DIR_NONE ? "关闭/startHideTimer" : "打开/handleTurnSignal");
 
         int previousDirection = lastSignalState;
         lastSignalState = direction;

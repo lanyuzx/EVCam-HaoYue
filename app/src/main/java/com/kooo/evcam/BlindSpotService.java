@@ -105,6 +105,23 @@ public class BlindSpotService extends Service {
     private static final long AVM_CHECK_INTERVAL_MS = 1000; // 前台检测轮询间隔
     private static volatile boolean isSelfInForeground = false; // EVCam自身Activity是否在前台（生命周期驱动）
 
+    // 补盲诊断：每 30s 打一条链路汇总（S0），上机排查时不需要人一直守着
+    private static final long DIAG_TICK_MS = 30_000;
+    private long lastOrphanFrameLogAt = 0;
+    private long lastLogcatSignalLogAt = 0;
+    private long lastLogcatCloseLogAt = 0;
+    private final Runnable diagTickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            BlindSpotDiag.tick("configuredMask=0x"
+                    + Integer.toHexString(appConfig == null ? 0 : appConfig.getHookPreviewMask())
+                    + " currentSignalCamera=" + currentSignalCamera);
+            if (sInstance != null) {
+                hideHandler.postDelayed(this, DIAG_TICK_MS);
+            }
+        }
+    };
+
     /** MainActivity.onResume 时调用 */
     public static void notifySelfForeground() {
         isSelfInForeground = true;
@@ -181,6 +198,49 @@ public class BlindSpotService extends Service {
         
         // 预创建补盲窗口（在后台线程中）
         preCreateBlindSpotWindows();
+
+        // 诊断链路起点：一条日志说明"服务起来了没、开关/权限/依赖分别是什么状态"
+        BlindSpotDiag.serviceStart(describeRuntime());
+        hideHandler.removeCallbacks(diagTickRunnable);
+        hideHandler.postDelayed(diagTickRunnable, DIAG_TICK_MS);
+    }
+
+    /**
+     * 补盲取证用：把"能不能出画面"相关的开关、权限、依赖一次性打全。
+     * 上机时只要看这一行，就能排除"总开关没开 / 没给悬浮窗权限 / 模式不对"这类低级原因。
+     */
+    private String describeRuntime() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("model=").append(Build.MODEL)
+                .append(" product=").append(Build.PRODUCT)
+                .append(" device=").append(Build.DEVICE);
+        sb.append(" global=").append(appConfig.isBlindSpotGlobalEnabled())
+                .append(" turnLink=").append(appConfig.isTurnSignalLinkageEnabled())
+                .append(" mode=").append(appConfig.getTurnSignalTriggerMode())
+                .append(" preset=").append(appConfig.getTurnSignalPresetSelection())
+                .append(" timeout=").append(appConfig.getTurnSignalTimeout()).append("s");
+        sb.append(" evsMode=").append(appConfig.isEvsModeEnabled())
+                .append(" overlay=").append(WakeUpHelper.hasOverlayPermission(this))
+                .append(" uid=").append(android.os.Process.myUid())
+                .append(" readLogs=").append(checkSelfPermission(android.Manifest.permission.READ_LOGS)
+                        == android.content.pm.PackageManager.PERMISSION_GRANTED
+                        || android.os.Process.myUid() < 10000)
+                .append(" displays=").append(displayManager == null ? -1 : displayManager.getDisplays().length)
+                .append(" mask=0x").append(Integer.toHexString(appConfig.getHookPreviewMask()));
+        sb.append(" mainFloating=").append(appConfig.isMainFloatingEnabled())
+                .append(" secondary=").append(appConfig.isSecondaryDisplayEnabled())
+                .append(" longView=").append(appConfig.isLongViewModeEnabled())
+                .append(" doorLink=").append(appConfig.isDoorLinkageEnabled())
+                .append(" avmAvoid=").append(appConfig.isAvmAvoidanceEnabled())
+                .append(" customKey=").append(appConfig.isCustomKeyWakeupEnabled());
+        try {
+            sb.append(" license=").append(LicenseManager.isActivated(this))
+                    .append(" trial=").append(TrialManager.isActive(this));
+        } catch (Throwable t) {
+            sb.append(" license=unknown(").append(t.getClass().getSimpleName()).append(")");
+        }
+        sb.append(" selfFg=").append(isSelfInForeground);
+        return sb.toString();
     }
     
     /**
@@ -264,7 +324,10 @@ public class BlindSpotService extends Service {
      * 原补盲服务打开 Camera2 永远拿不到画面；这里复用录制服务的 EVS 帧。
      */
     private void initEvsPreviewSource() {
-        if (!appConfig.isEvsModeEnabled()) return;
+        if (!appConfig.isEvsModeEnabled()) {
+            BlindSpotDiag.preview("disabled", "evsMode=false，补盲会走 Camera2 路径");
+            return;
+        }
         if (evsPreviewListener == null) {
             evsPreviewListener = new EvsRawClient.Listener() {
                 @Override public void onFrame(int cameraId, Bitmap bitmap) {
@@ -273,6 +336,7 @@ public class BlindSpotService extends Service {
                     int want = evsCameraId(pos);
                     if (want < 0 || cameraId != want) return;
                     lastEvsFrameAt = android.os.SystemClock.uptimeMillis();
+                    BlindSpotDiag.frame(pos, cameraId);
                     if (mainHandler != null) {
                         mainHandler.post(() -> dispatchEvsFrame(pos, bitmap));
                     }
@@ -280,6 +344,8 @@ public class BlindSpotService extends Service {
 
                 @Override public void onConnectionChanged(boolean connected) {
                     AppLog.i(TAG, "blind spot EVS connected=" + connected);
+                    BlindSpotDiag.preview(connected ? "connected" : "disconnected",
+                            "EVS 预览监听回调（false 时补盲窗会黑屏）");
                     if (!connected && mainHandler != null) {
                         mainHandler.post(() -> {
                             if (mainFloatingWindowView != null) mainFloatingWindowView.setEvsMode(true);
@@ -293,7 +359,11 @@ public class BlindSpotService extends Service {
         // 只在补盲窗口真正显示时临时把对应机位加入预览 mask，
         // 避免覆盖用户在设置页选的 360 预览机位。
         // 补盲只需要预览，不能把用户手动停掉的录像重新拉起来。
+        boolean evsRunningBefore = EvsRecordingService.isRunning();
         EvsRecordingService.startPreview(this);
+        BlindSpotDiag.preview("listening",
+                "addPreviewListener 已挂, evsRunningBefore=" + evsRunningBefore
+                        + ", 已请求 startPreview(仅预览)");
     }
 
     /** 当前应该显示哪个机位；没有窗口时返回 null，不浪费 Bitmap 引用。 */
@@ -324,6 +394,18 @@ public class BlindSpotService extends Service {
 
     private void dispatchEvsFrame(String pos, Bitmap bitmap) {
         if (bitmap == null) return;
+        // 有帧却没有任何窗口在显示：说明信号/取流没问题，问题在窗口创建（多为无悬浮窗权限）
+        if (mainFloatingWindowView == null && dedicatedBlindSpotWindow == null
+                && previewBlindSpotWindow == null && secondaryFloatingView == null
+                && supervisionLeftWindow == null && supervisionRightWindow == null
+                && longViewLeftWindow == null && longViewRightWindow == null) {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - lastOrphanFrameLogAt > 5000) {
+                lastOrphanFrameLogAt = now;
+                BlindSpotDiag.skip("预览帧", "收到 pos=" + pos + " 的帧但没有任何补盲窗口在显示"
+                        + "（信号已到、窗口没建起来，优先查悬浮窗权限/窗口 show 失败）");
+            }
+        }
         if (appConfig.isFisheyeCorrectionEnabled()) {
             bitmap = EvsPreviewWarp.apply(bitmap, appConfig, pos, evsCameraId(pos));
         }
@@ -353,6 +435,14 @@ public class BlindSpotService extends Service {
         stopSignalObservers();
 
         String mode = appConfig.getTurnSignalTriggerMode();
+        BlindSpotDiag.config("triggerMode=" + mode
+                + " auto=" + appConfig.isAutoTriggerMode()
+                + " preset=" + appConfig.getTurnSignalPresetSelection()
+                + " global=" + appConfig.isBlindSpotGlobalEnabled()
+                + " turnLink=" + appConfig.isTurnSignalLinkageEnabled()
+                + " doorLink=" + appConfig.isDoorLinkageEnabled()
+                + " leftKeyword=" + appConfig.getTurnSignalLeftTriggerLog()
+                + " rightKeyword=" + appConfig.getTurnSignalRightTriggerLog());
         if (appConfig.isAutoTriggerMode()) {
             // 豪越 L：三种信号源都挂上，哪个有信号用哪个。
             initCarSignalManagerObserver();
@@ -420,8 +510,14 @@ public class BlindSpotService extends Service {
         vhalSignalObserver = new VhalSignalObserver(new VhalSignalObserver.TurnSignalListener() {
             @Override
             public void onTurnSignal(String direction, boolean on) {
-                if (!appConfig.isBlindSpotGlobalEnabled()) return;
-                if (!appConfig.isTurnSignalLinkageEnabled()) return;
+                if (!appConfig.isBlindSpotGlobalEnabled()) {
+                    BlindSpotDiag.skip("VHAL 信号", "补盲总开关关闭，丢弃 raw=" + direction + "/" + on);
+                    return;
+                }
+                if (!appConfig.isTurnSignalLinkageEnabled()) {
+                    BlindSpotDiag.skip("VHAL 信号", "转向灯联动关闭，丢弃 raw=" + direction + "/" + on);
+                    return;
+                }
 
                 if (on) {
                     handleTurnSignal(direction);
@@ -445,8 +541,14 @@ public class BlindSpotService extends Service {
         carSignalManagerObserver = new CarSignalManagerObserver(this, new CarSignalManagerObserver.TurnSignalListener() {
             @Override
             public void onTurnSignal(String direction, boolean on) {
-                if (!appConfig.isBlindSpotGlobalEnabled()) return;
-                if (!appConfig.isTurnSignalLinkageEnabled()) return;
+                if (!appConfig.isBlindSpotGlobalEnabled()) {
+                    BlindSpotDiag.skip("CarSignalManager 信号", "补盲总开关关闭，丢弃 raw=" + direction + "/" + on);
+                    return;
+                }
+                if (!appConfig.isTurnSignalLinkageEnabled()) {
+                    BlindSpotDiag.skip("CarSignalManager 信号", "转向灯联动关闭，丢弃 raw=" + direction + "/" + on);
+                    return;
+                }
 
                 if (on) {
                     //handleTurnSignal(direction);
@@ -653,6 +755,22 @@ public class BlindSpotService extends Service {
 
     private void initLogcatSignalObserver() {
         AppLog.d(TAG, "Using Logcat trigger mode");
+        // 关键前提：logcat 触发源要能读到"别的进程"打的转向灯日志。
+        // 没有 READ_LOGS 且不是 system uid 时，logcat 只能看到本 App 自己的日志，
+        // 通用关键字（left front turn signal:1）永远不会命中 —— 这正是"补盲不触发"的常见根因。
+        boolean canReadAllLogs = checkSelfPermission(android.Manifest.permission.READ_LOGS)
+                        == android.content.pm.PackageManager.PERMISSION_GRANTED
+                || android.os.Process.myUid() < 10000;
+        BlindSpotDiag.check("Logcat.READ_LOGS", canReadAllLogs,
+                canReadAllLogs
+                        ? "可读取系统日志(uid=" + android.os.Process.myUid() + ")，logcat 触发源可用"
+                        : "无 READ_LOGS 且非 system uid(uid=" + android.os.Process.myUid()
+                          + ")：logcat 只能看到本App日志，通用转向灯关键字不会命中，"
+                          + "实车必须靠 CarSignalManager 或 VHAL 提供信号");
+        BlindSpotDiag.sourceInit("Logcat",
+                "leftKeyword=" + appConfig.getTurnSignalLeftTriggerLog()
+                        + " rightKeyword=" + appConfig.getTurnSignalRightTriggerLog()
+                        + " warmup=500ms");
 
         // 安全兜底：即使 logcat -T 已从源头跳过历史缓冲，
         // 仍保留 500ms 预热期以防极端情况（如系统时间跳变）
@@ -662,8 +780,14 @@ public class BlindSpotService extends Service {
         logcatSignalObserver = new LogcatSignalObserver((line, data1) -> {
             if (System.currentTimeMillis() - observerStartTime < WARMUP_MS) return;
 
-            if (!appConfig.isBlindSpotGlobalEnabled()) return;
-            if (!appConfig.isTurnSignalLinkageEnabled()) return;
+            if (!appConfig.isBlindSpotGlobalEnabled()) {
+                BlindSpotDiag.skip("Logcat 信号", "补盲总开关关闭，丢弃: " + line.trim());
+                return;
+            }
+            if (!appConfig.isTurnSignalLinkageEnabled()) {
+                BlindSpotDiag.skip("Logcat 信号", "转向灯联动关闭，丢弃: " + line.trim());
+                return;
+            }
 
             String leftKeyword = appConfig.getTurnSignalLeftTriggerLog();
             String rightKeyword = appConfig.getTurnSignalRightTriggerLog();
@@ -671,20 +795,24 @@ public class BlindSpotService extends Service {
             boolean matched = false;
             if (leftKeyword != null && !leftKeyword.isEmpty() && line.contains(leftKeyword)) {
                 matched = true;
+                maybeLogLogcatSignal(line, "left", "handleTurnSignal");
                 hideHandler.post(() -> handleTurnSignal("left"));
             } else if (rightKeyword != null && !rightKeyword.isEmpty() && line.contains(rightKeyword)) {
                 matched = true;
+                maybeLogLogcatSignal(line, "right", "handleTurnSignal");
                 hideHandler.post(() -> handleTurnSignal("right"));
             }
 
             if (matched) return;
 
             if (line.contains("left front turn signal:0") && line.contains("right front turn signal:0")) {
+                maybeLogLogcatClose(line);
                 hideHandler.post(this::startHideTimer);
                 return;
             }
 
             if (line.contains("data1 = 0") || data1 == 0) {
+                maybeLogLogcatClose(line);
                 hideHandler.post(this::startHideTimer);
                 return;
             }
@@ -696,6 +824,24 @@ public class BlindSpotService extends Service {
                 appConfig.getTurnSignalRightTriggerLog()
         );
         logcatSignalObserver.start();
+    }
+
+    /**
+     * Logcat 信号行会随转向灯闪烁周期反复出现，S4 日志限流 1s 一条，
+     * 避免把 AppLog 的 5000 行缓冲冲掉，导致真正出问题时现场已被覆盖。
+     */
+    private void maybeLogLogcatSignal(String line, String camera, String action) {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - lastLogcatSignalLogAt < 1000) return;
+        lastLogcatSignalLogAt = now;
+        BlindSpotDiag.signal("Logcat", line.trim(), camera, action);
+    }
+
+    private void maybeLogLogcatClose(String line) {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - lastLogcatCloseLogAt < 2000) return;
+        lastLogcatCloseLogAt = now;
+        BlindSpotDiag.signal("Logcat", line.trim(), "-", "关闭/startHideTimer");
     }
 
     private void stopSignalObservers() {
@@ -726,12 +872,14 @@ public class BlindSpotService extends Service {
         // 全景影像避让：目标Activity在前台时不弹出补盲窗口
         if (isAvmAvoidanceActive) {
             AppLog.d(TAG, "全景影像避让中，忽略CarSignalManager转向灯信号: " + cameraPos);
+            BlindSpotDiag.skip("CarSignalManager 补盲", "360/避让中（isAvmAvoidanceActive=true）cam=" + cameraPos);
             return;
         }
 
         // 超视模式激活时，不显示转向灯补盲窗口（避免干扰超视模式）
         if (isSupervisionModeActive) {
             AppLog.d(TAG, "超视模式激活中，忽略转向灯信号: " + cameraPos);
+            BlindSpotDiag.skip("CarSignalManager 补盲", "超视模式激活中 cam=" + cameraPos);
             return;
         }
 
@@ -758,12 +906,15 @@ public class BlindSpotService extends Service {
 
         if (cameraPos.equals(currentSignalCamera)) {
             AppLog.d(TAG, "转向灯相同，不重复切换: " + cameraPos);
+            BlindSpotDiag.skip("CarSignalManager 补盲", "同机位重复信号 cam=" + cameraPos);
             return;
         }
 
         currentSignalCamera = cameraPos;
         if (appConfig.isEvsModeEnabled()) {
             EvsRecordingService.setExtraPreviewMask(evsMask(cameraPos));
+            BlindSpotDiag.preview("mask", "extraMask=0x" + Integer.toHexString(evsMask(cameraPos))
+                    + " cam=" + cameraPos);
         }
         AppLog.i(TAG, "🚦 转向灯激活，设置 currentSignalCamera = " + cameraPos);
 
@@ -802,6 +953,16 @@ public class BlindSpotService extends Service {
             dedicatedBlindSpotWindow.updateStatusLabel(cameraPos);
             dedicatedBlindSpotWindow.setEvsMode(appConfig.isEvsModeEnabled());
             // setCamera 需要 CameraManager，延后到初始化之后调用
+        }
+
+        boolean overlayGranted = WakeUpHelper.hasOverlayPermission(this);
+        if (mainFloatingWindowView != null || dedicatedBlindSpotWindow != null) {
+            BlindSpotDiag.window("shown", "cam=" + cameraPos + " reuseMain=" + reuseMain
+                    + " overlay=" + overlayGranted + " evsMode=" + appConfig.isEvsModeEnabled());
+        } else {
+            BlindSpotDiag.window("failed", "cam=" + cameraPos + " reuseMain=" + reuseMain
+                    + " overlay=" + overlayGranted
+                    + "：窗口对象未创建（无悬浮窗权限时主屏补盲不会显示）");
         }
 
         // 副屏窗口预创建（addView 触发布局）
@@ -856,11 +1017,13 @@ public class BlindSpotService extends Service {
         // 超视模式激活时，不响应转向灯触发的补盲画面
         if (isSupervisionModeActive) {
             AppLog.d(TAG, "超视模式激活中，忽略转向灯信号: " + cameraPos);
+            BlindSpotDiag.skip("转向灯补盲", "超视模式激活中 cam=" + cameraPos);
             return;
         }
         
         // 长视模式启用时，显示左右双画面
         if (appConfig.isLongViewModeEnabled()) {
+            BlindSpotDiag.window("long-view", "长视模式：左右双画面 cam=" + cameraPos);
             handleLongViewModeTurnSignal();
             return;
         }
@@ -877,12 +1040,15 @@ public class BlindSpotService extends Service {
 
         if (cameraPos.equals(currentSignalCamera)) {
             AppLog.d(TAG, "转向灯相同，不重复切换: " + cameraPos);
+            BlindSpotDiag.skip("转向灯补盲", "同机位重复信号 cam=" + cameraPos);
             return;
         }
 
         currentSignalCamera = cameraPos;
         if (appConfig.isEvsModeEnabled()) {
             EvsRecordingService.setExtraPreviewMask(evsMask(cameraPos));
+            BlindSpotDiag.preview("mask", "extraMask=0x" + Integer.toHexString(evsMask(cameraPos))
+                    + " cam=" + cameraPos);
         }
         AppLog.d(TAG, "转向灯触发摄像头: " + cameraPos);
 
@@ -949,6 +1115,17 @@ public class BlindSpotService extends Service {
             }
         } else {
             AppLog.d(TAG, "全景影像避让中，跳过主屏窗口创建，副屏正常处理: " + cameraPos);
+        }
+
+        boolean overlayGranted = WakeUpHelper.hasOverlayPermission(this);
+        if (mainFloatingWindowView != null || dedicatedBlindSpotWindow != null) {
+            BlindSpotDiag.window("shown", "cam=" + cameraPos + " reuseMain=" + reuseMain
+                    + " avmAvoid=" + isAvmAvoidanceActive
+                    + " overlay=" + overlayGranted + " evsMode=" + appConfig.isEvsModeEnabled());
+        } else {
+            BlindSpotDiag.window("failed", "cam=" + cameraPos + " reuseMain=" + reuseMain
+                    + " avmAvoid=" + isAvmAvoidanceActive + " overlay=" + overlayGranted
+                    + "：主屏窗口未创建（avmAvoid 或缺少悬浮窗权限）");
         }
 
         // --- 副屏窗口预创建（addView 触发布局） ---
@@ -1304,9 +1481,11 @@ public class BlindSpotService extends Service {
 
         int timeout = appConfig.getTurnSignalTimeout();
         AppLog.i(TAG, "🚦 转向灯熄灭，启动隐藏计时器: " + timeout + "秒后关闭摄像头");
+        BlindSpotDiag.window("hide-timer", timeout + "s 后隐藏 cam=" + currentSignalCamera);
 
         hideRunnable = () -> {
             AppLog.i(TAG, "🚦 ⏰ 转向灯超时(" + timeout + "秒)，隐藏补盲画面");
+            BlindSpotDiag.window("hidden", "超时 " + timeout + "s，cam=" + currentSignalCamera);
             
             // 长视模式激活时，停止长视模式
             if (isLongViewModeActive) {
@@ -1574,6 +1753,10 @@ public class BlindSpotService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         // 设置页刚打开补盲时，服务可能已经启动；这里保证 EVS 订阅还在。
         initEvsPreviewSource();
+        BlindSpotDiag.check("service.onStartCommand", true,
+                "intent=" + (intent == null ? "null"
+                        : (intent.getAction() + " action=" + intent.getStringExtra("action")
+                           + " mock=" + intent.getStringExtra("mock_turn_signal"))));
         if (intent != null) {
             String mockSignal = intent.getStringExtra("mock_turn_signal");
             if (mockSignal != null) {
@@ -1856,6 +2039,8 @@ public class BlindSpotService extends Service {
 
     private void triggerMockSignal(String mockSignal) {
         AppLog.d(TAG, "收到模拟转向灯信号: " + mockSignal);
+        BlindSpotDiag.signal("模拟按钮", "mock_turn_signal=" + mockSignal, mockSignal,
+                "handleTurnSignal（3s 后自动熄灭）");
         handleTurnSignal(mockSignal);
 
         hideHandler.postDelayed(() -> {
@@ -2311,6 +2496,7 @@ public class BlindSpotService extends Service {
         if ("all".equalsIgnoreCase(target)) {
             isAvmAvoidanceActive = true;
             AppLog.i(TAG, "全景影像避让：all 模式，主屏补盲窗口始终隐藏");
+            BlindSpotDiag.avm(true, "all 模式：主屏补盲窗口始终隐藏（配置 avm_avoidance_activity=all）");
             if (mainFloatingWindowView != null) {
                 mainFloatingWindowView.dismiss();
                 mainFloatingWindowView = null;
@@ -2372,6 +2558,8 @@ public class BlindSpotService extends Service {
             if (!isAvmAvoidanceActive) {
                 isAvmAvoidanceActive = true;
                 AppLog.i(TAG, "全景影像避让：隐藏主屏补盲窗口（AVM=" + isAvmForeground + ", 自身前台=" + selfFg + "）");
+                BlindSpotDiag.avm(true, "AVM=" + isAvmForeground + " selfFg=" + selfFg
+                        + " target=" + targetActivity + "：主屏补盲窗口已隐藏");
                 if (mainFloatingWindowView != null) {
                     mainFloatingWindowView.dismiss();
                     mainFloatingWindowView = null;
@@ -2389,6 +2577,7 @@ public class BlindSpotService extends Service {
                 isAvmAvoidanceActive = false;
                 avmDeactivateCount = 0;
                 AppLog.i(TAG, "全景影像避让：" + targetActivity + " 已离开前台，恢复主屏补盲窗口");
+                BlindSpotDiag.avm(false, "target=" + targetActivity + " 已离开前台：恢复主屏补盲窗口");
                 updateMainFloatingWindow();
             }
         }
@@ -2528,6 +2717,8 @@ public class BlindSpotService extends Service {
 
     @Override
     public void onDestroy() {
+        BlindSpotDiag.serviceStop("onDestroy 补盲服务退出");
+        hideHandler.removeCallbacks(diagTickRunnable);
         if (evsPreviewListener != null) {
             EvsRecordingService.removePreviewListener(evsPreviewListener);
             EvsRecordingService.setExtraPreviewMask(0);
@@ -2561,6 +2752,7 @@ public class BlindSpotService extends Service {
         if (supervisionModeReceiver != null) {
             unregisterReceiver(supervisionModeReceiver);
         }
+        BlindSpotDiag.preview("stopped", "补盲服务销毁，已移除预览订阅并清空 extraMask");
         sInstance = null;
         super.onDestroy();
     }

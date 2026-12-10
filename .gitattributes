@@ -1,0 +1,20 @@
+# 换行/编码规则
+#
+# 车机上 `sh script.sh` 遇到 CRLF 会报 "bad interpreter"（参数尾部带 \r），
+# 所以 shell 脚本强制 LF。
+#
+# 注意：不要在这里加 `*.java eol=lf`。仓库现有 java 文件在工作区是 CRLF，
+# 声明 eol=lf 会让下一次 add 把它们全部判成"已修改"（纯换行差异）。
+# 只对"必须在 Linux/车机上执行"的文件做强制。
+
+*.sh      text eol=lf
+*.c       text eol=lf
+*.cpp     text eol=lf
+
+# 二进制不要做任何文本转换
+*.so      binary
+*.apk     binary
+*.a       binary
+*.jar     binary
+avm_probe/mock_evsource.*            binary
+app/src/main/assets/evs_hook/evs_camera_daemon binary

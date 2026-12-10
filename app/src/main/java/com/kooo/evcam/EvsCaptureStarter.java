@@ -24,6 +24,21 @@ public class EvsCaptureStarter {
 
     private static final String TAG = "EvsCaptureStarter";
 
+    /**
+     * 串行化 daemon 启停。
+     *
+     * <p>watchdog（stall / coexist）与 AVM 恢复是两个不同线程，过去会同时执行
+     * restart 脚本：一个脚本刚把 daemon 起来，另一个脚本又在 {@code cp} 覆盖正在执行的
+     * 二进制（实测 "Text file busy"）并重新 stop/start。轻则日志噪声，重则把刚起来的
+     * daemon 打掉、直到下一轮才恢复录制。
+     */
+    private static final Object DAEMON_LOCK = new Object();
+
+    /** 刚成功重启过这么久之内，忽略重复 restart 请求（socket 仍可用时）。 */
+    private static final long MIN_RESTART_INTERVAL_MS = 3_000L;
+    /** 上一次 restart 成功的时间（uptimeMillis）。 */
+    private static long sLastRestartAt;
+
     public static class Result {
         public final boolean ok;
         public final String message;
@@ -313,43 +328,63 @@ public class EvsCaptureStarter {
         }
     }
 
+    /** 检查 hook 链路是否已在监听（引擎已接管/上次进程残留）。 */
+    public static boolean isHookSocketAvailable() {
+        android.net.LocalSocket socket = new android.net.LocalSocket();
+        try {
+            socket.connect(new android.net.LocalSocketAddress(
+                    EvsRawClient.HOOK_SOCKET_NAME,
+                    android.net.LocalSocketAddress.Namespace.ABSTRACT));
+            return true;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            try { socket.close(); } catch (Throwable ignored) {}
+        }
+    }
+
     private static volatile boolean sForceUsed = false;
 
+    /**
+     * 恒 false，保留仅为通知栏/日志 API 兼容。
+     *
+     * <p>2026-12-10 P0：force 兜底已永久删除，见 {@link EvsStockGuard#mayStopStock}。
+     */
     public static boolean wasForceUsed() {
         return sForceUsed;
     }
 
     /**
-     * 先正常启动；如果 EVS camera 被原生 360 占用导致失败，
-     * 自动“强制启动”：临时停掉 evsapp/evsrenderengine，把摄像头让出来。
-     * 代价是原生 360 会暂停，重启车机后恢复。
+     * 正常启动 daemon（只在 AVM 空闲时）。
+     *
+     * <p><b>不再有 force 兜底。</b>旧实现在这里失败后会停掉原厂 evsapp / evsrenderengine
+     * 并 killall（具体命令见 git 历史），且没有任何路径恢复 —— 用户下一次挂 R 挡/打转向灯时
+     * 原厂 360 就是黑屏，只能重启车机（v163 实车现场）。现在拿不到相机就如实失败，交给上层走
+     * "暂停/无画面"分支，绝不拿 360 换录像。
      */
     public static Result ensure(Context context) {
+        synchronized (DAEMON_LOCK) {
+            return ensureLocked(context);
+        }
+    }
+
+    private static Result ensureLocked(Context context) {
         sForceUsed = false;
         // 360/倒车（含退出静默期）都不启动 daemon，避免和原车引擎抢 avm 摄像头。
-        if (AvmForegroundMonitor.isAvmActive(context)) {
+        // AvmGate 是粘滞判断，比瞬间检测更保守（PENDING 也算占用）。
+        if (!AvmGate.mayOpenCamera(context)) {
             sLastStatus = "ensure: AVM active/settling, skipped";
             AppLog.w(TAG, "skip EVS daemon start: AVM active or settling");
             return new Result(false, "AVM active");
         }
-        Result normal = ensureInternal(context, false);
+        Result normal = ensureInternal(context);
         if (normal.ok) return normal;
         if (isSocketAvailable()) return new Result(true, "daemon already running");
 
-        // 强制路径会停 stock 服务；360/倒车已经出现时绝不能再做。
-        if (AvmForegroundMonitor.isAvmActive(context)) {
-            sLastStatus = "ensure: AVM active before force, skipped";
-            AppLog.w(TAG, "skip force ensure: AVM active/settling");
-            return new Result(false, "AVM active");
-        }
-
-        AppLog.w(TAG, "normal ensure failed, try force: " + normal.message);
-        Result force = ensureInternal(context, true);
-        if (force.ok) {
-            sForceUsed = true;
-            sLastStatus = "ensure: force ok " + force.message;
-        }
-        return force;
+        sLastStatus = "ensure: failed, force path disabled (" + normal.message + ")";
+        AppLog.w(TAG, "normal ensure failed, force path disabled by design: "
+                + normal.message + " (stopping stock would black out the native 360)");
+        return normal;
     }
 
     /**
@@ -365,7 +400,13 @@ public class EvsCaptureStarter {
      * 用于覆盖安装后旧 daemon 仍在运行、socket 仍可连的情况。
      */
     public static Result ensureOrUpgrade(Context context) {
-        if (AvmForegroundMonitor.isAvmActive(context)) {
+        synchronized (DAEMON_LOCK) {
+            return ensureOrUpgradeLocked(context);
+        }
+    }
+
+    private static Result ensureOrUpgradeLocked(Context context) {
+        if (!AvmGate.mayOpenCamera(context)) {
             sLastStatus = "ensureOrUpgrade: AVM active/settling, skipped";
             return new Result(false, "AVM active");
         }
@@ -377,7 +418,8 @@ public class EvsCaptureStarter {
         }
         AppLog.i(TAG, "daemon version changed/missing: installed=" + installed
                 + " expected=" + DAEMON_VERSION);
-        Result result = restartDaemon(context);
+        // 版本升级必须真的重启，不能被"刚重启过"去重掉。
+        Result result = restartDaemon(context, false);
         if (result.ok) {
             context.getSharedPreferences(PREF_DAEMON, Context.MODE_PRIVATE)
                     .edit().putString(KEY_DAEMON_VERSION, DAEMON_VERSION).apply();
@@ -385,9 +427,14 @@ public class EvsCaptureStarter {
         return result;
     }
 
-    private static Result ensureInternal(Context context, boolean force) {
-        sLastStatus = force ? "ensure(force): starting" : "ensure: starting";
+    private static Result ensureInternal(Context context) {
+        sLastStatus = "ensure: starting";
         try {
+            // 最后一道闸：任何 openCamera 都必须发生在 AVM 空闲。
+            if (!AvmGate.mayOpenCamera(context)) {
+                sLastStatus = "ensure: AVM active, skipped";
+                return new Result(false, "AVM active");
+            }
             if (isSocketAvailable()) {
                 sLastStatus = "ensure: already running";
                 return new Result(true, "daemon already running");
@@ -398,26 +445,22 @@ public class EvsCaptureStarter {
             }
 
             File daemon = new File(dir, "evs_camera_daemon");
-            File script = new File(dir, force ? "force_evs_daemon.sh" : "start_evs_daemon.sh");
+            File script = new File(dir, "start_evs_daemon.sh");
             copyAsset(context, "evs_hook/evs_camera_daemon", daemon);
-            if (force) {
-                writeForceScript(script, dir.getAbsolutePath(), getRuntimeDir());
-            } else {
-                writeScript(script, dir.getAbsolutePath(), getRuntimeDir());
-            }
+            writeScript(script, dir.getAbsolutePath(), getRuntimeDir());
 
             String output;
             if (canExecuteSu()) {
-                AppLog.i(TAG, "starting capture via direct su (force=" + force + ")");
+                AppLog.i(TAG, "starting capture via direct su");
                 output = runDirectRoot(script.getAbsolutePath());
             } else if (canRunAsSystem()) {
-                // system uid 变体：直接跑脚本，停 stock/起 daemon 都不需要 ADB。
-                AppLog.i(TAG, "starting capture via system uid (force=" + force + ")");
+                // system uid 变体：直接跑脚本、起 daemon 都不需要 ADB。
+                AppLog.i(TAG, "starting capture via system uid");
                 output = runDirectShell("sh " + script.getAbsolutePath(), 25000);
             } else {
                 // 平台签名 + shell uid 的包，即使 su 不可用，也可以直接以
                 // shell 身份启动 daemon（不经过 adb，也不需要 adb key）。
-                if (!force && canRunDaemonDirectly()) {
+                if (canRunDaemonDirectly()) {
                     AppLog.i(TAG, "direct su unavailable, try direct exec as shell uid");
                     Result direct = ensureDirectExec(context);
                     if (direct.ok) {
@@ -427,30 +470,30 @@ public class EvsCaptureStarter {
                     AppLog.w(TAG, "direct exec failed: " + direct.message);
                 }
                 String command = "su 0 sh " + script.getAbsolutePath();
-                AppLog.i(TAG, "starting capture via local adb (force=" + force + "): " + command);
+                AppLog.i(TAG, "starting capture via local adb: " + command);
                 output = AdbLocalShell.runRoot(context, command);
             }
-            AppLog.i(TAG, "capture start output (force=" + force + "): " + output);
+            AppLog.i(TAG, "capture start output: " + output);
 
             if (output.contains("DAEMON_FAIL")
                     || output.contains("Permission denied")
                     || output.contains("not found")
                     || output.trim().isEmpty()) {
-                sLastStatus = (force ? "ensure(force): fail " : "ensure: fail ") + output.trim();
+                sLastStatus = "ensure: fail " + output.trim();
                 return new Result(false, output.trim());
             }
             // daemon 只有在 openCamera 成功后才会 listen。
             // 等 socket 真正可连，才能确认摄像头确实打开了。
             if (!waitSocket(15000)) {
-                sLastStatus = (force ? "ensure(force): socket timeout " : "ensure: socket timeout ")
+                sLastStatus = "ensure: socket timeout " 
                         + output.trim();
                 return new Result(false, "daemon started but socket not ready: " + output.trim());
             }
-            sLastStatus = (force ? "ensure(force): ok " : "ensure: ok ") + output.trim();
+            sLastStatus = "ensure: ok " + output.trim();
             return new Result(true, output.trim());
         } catch (Throwable t) {
-            sLastStatus = (force ? "ensure(force): error " : "ensure: error ") + t;
-            AppLog.e(TAG, "ensure failed (force=" + force + ")", t);
+            sLastStatus = "ensure: error " + t;
+            AppLog.e(TAG, "ensure failed", t);
             return new Result(false, t.toString());
         }
     }
@@ -537,14 +580,14 @@ public class EvsCaptureStarter {
      */
     private static Result ensureDirectExec(Context context) {
         try {
-            if (AvmForegroundMonitor.isAvmActive(context) || !stopDirectDaemon()) {
+            if (!AvmGate.mayOpenCamera(context) || !stopDirectDaemon()) {
                 return new Result(false, "AVM active or previous daemon still running");
             }
             File tmp = new File("/data/local/tmp/evs_camera_daemon");
             copyAsset(context, "evs_hook/evs_camera_daemon", tmp);
             tmp.setExecutable(true, false);
 
-            if (AvmForegroundMonitor.isAvmActive(context)) return new Result(false, "AVM active");
+            if (!AvmGate.mayOpenCamera(context)) return new Result(false, "AVM active");
             String cmd = "cd /data/local/tmp; "
                     + "setsid /data/local/tmp/evs_camera_daemon "
                     + ">/data/local/tmp/evs_camera_daemon.log 2>&1 </dev/null &";
@@ -555,10 +598,10 @@ public class EvsCaptureStarter {
 
             long deadline = android.os.SystemClock.uptimeMillis() + 5000;
             while (!isSocketAvailable() && android.os.SystemClock.uptimeMillis() < deadline
-                    && !AvmForegroundMonitor.isAvmActive(context)) {
+                    && AvmGate.mayOpenCamera(context)) {
                 Thread.sleep(200);
             }
-            if (AvmForegroundMonitor.isAvmActive(context)) {
+            if (!AvmGate.mayOpenCamera(context)) {
                 stopDirectDaemon();
                 return new Result(false, "AVM active during direct start");
             }
@@ -580,9 +623,47 @@ public class EvsCaptureStarter {
      * 供录制服务看门狗在 daemon 崩溃或断流时调用。
      */
     public static Result restartDaemon(Context context) {
+        return restartDaemon(context, true);
+    }
+
+    /**
+     * @param dedupe true 时，若 3s 内刚成功重启过且 socket 仍可用，直接返回成功
+     *               （避免 watchdog 与 AVM 恢复同时跑两遍脚本）。
+     */
+    static Result restartDaemon(Context context, boolean dedupe) {
+        synchronized (DAEMON_LOCK) {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (shouldSkipDuplicateRestart(now, sLastRestartAt,
+                    isSocketAvailable(), dedupe)) {
+                sLastStatus = "restart: skipped duplicate ("
+                        + (now - sLastRestartAt) + "ms ago)";
+                AppLog.i(TAG, "skip duplicate EVS daemon restart: last success "
+                        + (now - sLastRestartAt) + "ms ago, socket alive");
+                return new Result(true, "recently restarted");
+            }
+            Result r = restartDaemonLocked(context);
+            if (r.ok) sLastRestartAt = android.os.SystemClock.uptimeMillis();
+            return r;
+        }
+    }
+
+    /**
+     * 纯函数：这次 restart 是否应被"刚重启过"去重。
+     *
+     * <p>必须同时满足：调用方允许去重、socket 仍活着、3s 内成功重启过。
+     * 版本升级（dedupe=false）永远不跳过；socket 已死也不跳过（那是真故障）。
+     */
+    static boolean shouldSkipDuplicateRestart(long now, long lastSuccessAt,
+                                              boolean socketAlive, boolean dedupe) {
+        return dedupe && socketAlive && lastSuccessAt > 0
+                && now >= lastSuccessAt
+                && now - lastSuccessAt < MIN_RESTART_INTERVAL_MS;
+    }
+
+    private static Result restartDaemonLocked(Context context) {
         sLastStatus = "restart: starting";
         // 看门狗/恢复流程在 360 活跃或退出静默期内都不能重启 daemon。
-        if (AvmForegroundMonitor.isAvmActive(context)) {
+        if (!AvmGate.mayOpenCamera(context)) {
             sLastStatus = "restart: AVM active/settling, skipped";
             AppLog.w(TAG, "skip EVS daemon restart: AVM active or settling");
             return new Result(false, "AVM active");
@@ -610,7 +691,7 @@ public class EvsCaptureStarter {
                     if (direct.ok) return direct;
                     AppLog.w(TAG, "restart direct exec failed: " + direct.message);
                 }
-                if (AvmForegroundMonitor.isAvmActive(context)) {
+                if (!AvmGate.mayOpenCamera(context)) {
                     return new Result(false, "AVM active");
                 }
                 String command = "su 0 sh " + script.getAbsolutePath();
@@ -696,31 +777,12 @@ public class EvsCaptureStarter {
     }
 
     /**
-     * 强制启动：临时停掉 stock evsapp / evsrenderengine，
-     * 把 EVS camera 让出来给 daemon。原生 360 会暂停，重启车机后恢复。
+     * 2026-12-10 P0：强制启动脚本的生成方法已整体删除（见 git 历史）。
+     *
+     * <p>它生成的是"停原厂服务 + killall"，且调用方没有任何恢复路径 ——
+     * 用户随后挂 R 挡就是 360 黑屏，只能重启车机。
+     * 需要让出相机时只能"不 openCamera"，不能停原厂服务（见 {@link EvsStockGuard}）。
      */
-    private static void writeForceScript(File script, String dir, String runtimeDir) throws Exception {
-        String text =
-                "#!/system/bin/sh\n" +
-                "D=" + dir + "\n" +
-                "T=" + runtimeDir + "\n" +
-                "mkdir -p $T\n" +
-                "cp $D/evs_camera_daemon $T/evs_camera_daemon\n" +
-                "chmod 755 $T/evs_camera_daemon\n" +
-                "killall evs_camera_daemon 2>/dev/null\n" +
-                "stop evsapp\n" +
-                "stop evsrenderengine\n" +
-                "sleep 2\n" +
-                "killall evsapp evsrenderengine 2>/dev/null\n" +
-                "sleep 1\n" +
-                "cd $T\n" +
-                "setsid $T/evs_camera_daemon " +
-                ">$T/evs_camera_daemon.log 2>&1 </dev/null &\n" +
-                daemonCheckScript(runtimeDir);
-        try (FileOutputStream out = new FileOutputStream(script)) {
-            out.write(text.getBytes("UTF-8"));
-        }
-    }
 
     /** 轻量重启脚本：只杀/拉起 daemon，不打断 stock EVS 服务。 */
     private static void writeRestartScript(File script, String dir, String runtimeDir) throws Exception {

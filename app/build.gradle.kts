@@ -50,7 +50,7 @@ android {
         minSdk = 28
         targetSdk = 36
         versionCode = 164
-        versionName = "1.7.3-test-12082150"
+        versionName = "1.7.3-diag-12091815"
         buildConfigField("String", "LEGACY_LICENSE_SECRET", "\"$legacySecret\"")
 
 
@@ -89,10 +89,13 @@ android {
             create("platform") {
                 dimension = "dist"
                 signingConfig = signingConfigs.getByName("platform")
+                // 便于上门排查时用 dumpsys 一眼分辨装的是哪个变体
+                versionNameSuffix = "-plat"
             }
             create("system") {
                 dimension = "dist"
                 signingConfig = signingConfigs.getByName("platform")
+                versionNameSuffix = "-sys"
             }
         }
     }

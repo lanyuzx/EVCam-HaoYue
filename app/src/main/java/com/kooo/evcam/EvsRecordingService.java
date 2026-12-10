@@ -93,10 +93,20 @@ public class EvsRecordingService extends Service {
         return sRecording;
     }
 
-    /** 当前活动帧源：360 期间是 hook 客户端，否则是 daemon 客户端。 */
+    /** 当前活动帧源：双链路时由仲裁器决定，否则退回 daemon/hook 标志。 */
     private static EvsRawClient activeClient() {
         EvsRecordingService service = sInstance;
         if (service == null) return null;
+        EvsFrameSource src = service.frameSource;
+        if (src != null) {
+            int active = src.getActiveLink();
+            if (active == EvsFrameSource.LINK_HOOK && service.hookClient != null) {
+                return service.hookClient;
+            }
+            if (active == EvsFrameSource.LINK_DAEMON && service.client != null) {
+                return service.client;
+            }
+        }
         if (service.hookRecording && service.hookClient != null) return service.hookClient;
         return service.client;
     }
@@ -137,9 +147,15 @@ public class EvsRecordingService extends Service {
         sConfiguredPreviewMask = mask;
         applyHookPreviewMask();
         EvsRecordingService service = sInstance;
-        if (service != null && service.manager != null) {
-            service.manager.setRecordMask(mask);
+        if (service == null || service.manager == null) return;
+        // D6：AVM 期间只记录，退出后再生效 —— 中途改机位会封片/新建编码器。
+        if (service.frameSource != null && AvmGate.getState() != AvmGate.IDLE) {
+            service.pendingRecordMask = mask;
+            AppLog.i(TAG, "record mask deferred until AVM idle: 0x"
+                    + Integer.toHexString(mask));
+            return;
         }
+        service.manager.setRecordMask(mask);
     }
 
     /** 补盲等临时页面需要的机位；传 0 取消。 */
@@ -181,6 +197,8 @@ public class EvsRecordingService extends Service {
     }
 
     private void recoverIfStalledInternal(String reason) {
+        // 共存路径由 EvsFrameSource 仲裁，绝不能在这里重启 daemon（会抢相机）。
+        if (frameSource != null) return;
         if (destroyed || avmPaused || avmResuming || hookRecording) return;
         EvsRawClient c = client;
         if (c == null || !c.isConnected()) return;
@@ -220,7 +238,23 @@ public class EvsRecordingService extends Service {
     /** 360 期间是否正在用原厂渲染旁路帧录制。 */
     public static boolean isHookRecording() {
         EvsRecordingService service = sInstance;
-        return service != null && service.hookRecording;
+        if (service == null) return false;
+        EvsFrameSource src = service.frameSource;
+        if (src != null) return src.isHookActive();
+        return service.hookRecording;
+    }
+
+    /** 本次运行是否启用了双链路共存（实验开关 + 引擎接管成功/已接管）。 */
+    public static boolean isCoexistActive() {
+        EvsRecordingService service = sInstance;
+        return service != null && service.frameSource != null;
+    }
+
+    /** 供状态页/日志：帧源仲裁摘要。 */
+    public static String getSourceSummary() {
+        EvsRecordingService service = sInstance;
+        EvsFrameSource src = service == null ? null : service.frameSource;
+        return src == null ? "legacy" : src.getSwitchSummary();
     }
 
     /**
@@ -245,6 +279,12 @@ public class EvsRecordingService extends Service {
     private static final long TRIAL_CHECK_INTERVAL_MS = 60_000;
     /** hook 旁路模式下，超过这个时间没有新帧就判定失败并恢复 stock。 */
     private static final long HOOK_STALL_MS = 10_000;
+    /** 双链路共存：hook 首帧宽限（360 边沿后引擎出帧需要时间）。 */
+    private static final long HOOK_FIRST_FRAME_MS = 4_000;
+    /** 启动时等 hook 首帧，决定走 M2（hook 常出帧）还是 M1（idle 用 daemon）。 */
+    private static final long HOOK_PROBE_MS = 2_500;
+    /** hook 链路断流后的重连次数（绝不因此动引擎）。 */
+    private static final int HOOK_LINK_RETRIES = 3;
 
     private final Object lifecycleLock = new Object();
     private volatile EvsRawClient client;
@@ -276,12 +316,18 @@ public class EvsRecordingService extends Service {
     // 实验：接管原厂渲染，360 期间用 @evcam_evs_hook 的四路帧继续录像。
     private volatile EvsHookShareController hookShare;
     private volatile EvsRawClient hookClient;
+    /** 双链路帧源仲裁器；非 null 表示本次运行走共存路径。 */
+    private volatile EvsFrameSource frameSource;
     private volatile boolean hookRecording = false;
     private volatile boolean hookShareEnabled = false;
     private volatile boolean hookShareFailed = false;
     private volatile long lastHookStartAttemptAt = 0;
     private volatile long lastResumeAttemptAt = 0;
     private volatile int hookRecordingRetry = 0;
+    private volatile boolean daemonStopInFlight = false;
+    private volatile long lastDaemonStopAt = 0;
+    /** D6：AVM 期间被推迟的机位 mask，退出空闲后再生效。 */
+    private volatile int pendingRecordMask = 0;
     private static final long HOOK_RETRY_MS = 30_000;
 
     public static void start(Context context) {
@@ -381,11 +427,15 @@ public class EvsRecordingService extends Service {
         boolean previewOnly = intent != null
                 && ACTION_PREVIEW_ONLY.equals(intent.getAction());
         if (previewOnly) {
-            recordingEnabled = false;
             if (running) {
-                updateNotification(NOTIF_PREVIEW);
+                // 服务已在跑：补盲/360 的预览请求只是“订阅帧”，不是“用户要停录”。
+                // 这里以前无条件 recordingEnabled=false，会让正在录的会话被标记成仅预览，
+                // 之后 watchdog 重启服务就再也不录像（真机默认 evsMode=true 时必现）。
+                updateNotification(currentStatusText());
                 return START_STICKY;
             }
+            // 服务未运行：确实只需要预览（例如用户在设置页只开 360 预览）。
+            recordingEnabled = false;
         }
         if (intent != null && ACTION_STOP_RECORDING.equals(intent.getAction())) {
             recordingEnabled = false;
@@ -433,20 +483,83 @@ public class EvsRecordingService extends Service {
     /** 服务还活着时，只重新挂录像。 */
     private void rearmRecording(String reason) {
         EvsRecordingManager m = manager;
-        EvsRawClient c = (hookRecording && hookClient != null) ? hookClient : client;
-        if (m == null || c == null) {
-            AppLog.w(TAG, "re-arm skipped, manager/client null (" + reason + ")");
+        EvsFrameSource src = frameSource;
+        if (m == null || src == null) {
+            AppLog.w(TAG, "re-arm skipped, manager/source null (" + reason + ")");
             return;
         }
         try {
-            m.start(c, reason);
+            if (!m.isRunning()) m.start(src, reason);
+            else m.attachSource(src, reason);
             sRecording = true;
-            updateNotification(NOTIF_OK);
+            updateNotification(currentStatusText());
             AppLog.i(TAG, "recording re-armed (" + reason + ")");
         } catch (Throwable t) {
             sRecording = false;
             AppLog.e(TAG, "re-arm failed (" + reason + ")", t);
         }
+    }
+
+    private String currentStatusText() {
+        if (!recordingEnabled) return NOTIF_PREVIEW;
+        EvsFrameSource src = frameSource;
+        if (src != null && src.isHookActive()) return NOTIF_HOOK;
+        if (avmPaused) return NOTIF_AVM;
+        return EvsCaptureStarter.wasForceUsed() ? NOTIF_FORCE : NOTIF_OK;
+    }
+
+    private EvsRawClient newDaemonClient() {
+        EvsRawClient c = new EvsRawClient(new EvsRawClient.Listener() {
+            @Override public void onFrame(int cameraId, Bitmap bitmap) {
+                // 预览帧通过 setPreviewListener 动态分发。
+            }
+
+            @Override public void onConnectionChanged(boolean connected) {
+                AppLog.i(TAG, "recording evs connected=" + connected);
+                if (connected) {
+                    lastHealthy = true;
+                    if (!avmPaused) updateNotification(currentStatusText());
+                } else if (avmPaused) {
+                    updateNotification(NOTIF_AVM);
+                } else if (frameSource == null || !frameSource.isHookFreshNow()) {
+                    updateNotification(NOTIF_STALL);
+                }
+            }
+        }, true);
+        c.setPreviewListener(sPreviewDispatcher);
+        int mask = (sConfiguredPreviewMask | sExtraPreviewMask) & 0xF;
+        c.setPreviewMask(mask == 0 ? 0x6 : mask);
+        return c;
+    }
+
+    private EvsRawClient newHookClient(int previewMask) {
+        EvsRawClient c = new EvsRawClient(new EvsRawClient.Listener() {
+            @Override public void onFrame(int cameraId, Bitmap bitmap) {
+                // hook 链路同时供预览与录制。
+            }
+
+            @Override public void onConnectionChanged(boolean connected) {
+                AppLog.i(TAG, "hook evs connected=" + connected);
+                if (connected) hookRecordingRetry = 0;
+            }
+        }, true, EvsRawClient.HOOK_SOCKET_NAME, previewMask);
+        c.setPreviewListener(sPreviewDispatcher);
+        return c;
+    }
+
+    /** 等链路首帧，用于启动时判定 M1/M2。 */
+    private static boolean waitForFirstFrame(EvsRawClient c, long timeoutMs) {
+        if (c == null) return false;
+        long deadline = SystemClock.uptimeMillis() + timeoutMs;
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (c.getLastFrameUptime() > 0) return true;
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException ie) {
+                return false;
+            }
+        }
+        return c.getLastFrameUptime() > 0;
     }
 
     private void startRecording() {
@@ -475,37 +588,67 @@ public class EvsRecordingService extends Service {
                 } catch (InterruptedException ignored) {
                 }
             }
-            // 启动时先确认 360/倒车是否已经在前台。
-            // 只有“已确认”的 AVM 才避让；单纯 VIDEO_REQUEST_AVM=1 不会触发，
-            // 避免属性常驻 1 的车辆被误判成永久暂停、界面空白。
-            boolean avmAtStart = false;
-            try {
-                avmAtStart = AvmForegroundMonitor.isAvmActive(this);
-            } catch (Throwable t) {
-                AppLog.w(TAG, "startup AVM check failed: " + t.getMessage());
-            }
+
+            // 启动时用粘滞门控判定 360/倒车（PENDING 也算占用）。
+            boolean avmAtStart = AvmGate.poll(this) != AvmGate.IDLE;
+            AppLog.i(TAG, "startup gate=" + AvmGate.describe(this)
+                    + " hookShareEnabled=" + hookShareEnabled);
             if (avmAtStart) {
-                avmPaused = true;
-                sAvmPaused = true;
                 updateNotification(NOTIF_AVM);
-                AppLog.w(TAG, "AVM active at startup, defer daemon start: "
+                AppLog.w(TAG, "AVM active at startup, daemon openCamera deferred: "
                         + AvmForegroundMonitor.describe(this));
-            } else {
-                if (hookShareEnabled) maybeStartHookShare();
+            } else if (hookShareEnabled) {
+                // 空闲窗口接管一次；失败不影响 daemon 路径。
+                maybeStartHookShare();
+            }
+
+            // 1) 先把 hook 链路连上并等首帧：
+            //    有帧 = M2（引擎空闲也持相机），全程走 hook，daemon 永不开相机；
+            //    无帧 = M1（引擎空闲不出帧），idle 由 daemon 供帧。
+            EvsFrameSource newSource = new EvsFrameSource(this);
+            int initialPreviewMask = (sConfiguredPreviewMask | sExtraPreviewMask) & 0xF;
+            if (initialPreviewMask == 0) initialPreviewMask = 0x6;
+
+            EvsRawClient newHook = null;
+            boolean hookFresh = false;
+            // 只有“引擎已接管”或“hook socket 已经在监听”（接管/adopt）时才建 hook 链路；
+            // 否则每次启动都白白重连一个不存在的 socket（真车默认路径）。
+            boolean hookPossible = hookShareEnabled
+                    && (EvsCaptureStarter.isHookSocketAvailable()
+                    || (hookShare != null && hookShare.isRunning()));
+            if (hookPossible) {
+                newHook = newHookClient(initialPreviewMask);
+                newHook.start();
+                newSource.attachHook(newHook);
+                hookFresh = waitForFirstFrame(newHook, HOOK_PROBE_MS);
+                AppLog.i(TAG, "hook probe: connected=" + newHook.isConnected()
+                        + " firstFrame=" + hookFresh + " => "
+                        + (hookFresh ? "M2(hook always fresh)" : "M1(daemon for idle)"));
+                if (hookFresh && EvsCaptureStarter.isSocketAvailable()) {
+                    // hook 已是权威帧源，daemon 不能同时占相机。
+                    requestStopDaemon("hook-m2");
+                }
+            } else if (hookShareEnabled) {
+                AppLog.i(TAG, "hook link not available yet (no socket), daemon only");
+            }
+
+            // 2) 需要 daemon 时才 openCamera：M1 的空闲期，或 adopt 后补链路。
+            boolean needDaemon = !hookFresh;
+            if (needDaemon && !avmAtStart) {
                 try {
-                    // 恢复过 stock 时直接用 ensure()：必要时强制停 stock，
-                    // 把 avm 让给 daemon；否则保持原来的 ensureOrUpgrade 路径。
                     EvsCaptureStarter.Result result;
                     if (restoredStock && !hookShareEnabled) {
                         result = EvsCaptureStarter.ensure(this);
                     } else {
                         result = EvsCaptureStarter.ensureOrUpgrade(this);
                         if (!result.ok && !hookShareEnabled
-                                && !AvmForegroundMonitor.isAvmActive(this)) {
-                            AppLog.w(TAG, "ensureOrUpgrade failed, try force ensure: "
+                                && AvmGate.mayOpenCamera(this)) {
+                            // 2026-12-10 P0：不再有 force 兜底（停原厂 evsapp 会把 360 弄黑）。
+                            // 这里只是"重启一次 daemon"的重试，拿不到相机就如实失败。
+                            AppLog.w(TAG, "ensureOrUpgrade failed, retry plain ensure: "
                                     + result.message);
-                            EvsCaptureStarter.Result force = EvsCaptureStarter.ensure(this);
-                            if (force.ok) result = force;
+                            EvsCaptureStarter.Result retry = EvsCaptureStarter.ensure(this);
+                            if (retry.ok) result = retry;
                         }
                     }
                     if (!result.ok) {
@@ -519,23 +662,12 @@ public class EvsRecordingService extends Service {
 
             if (destroyed) return;
 
-            // ensureOrUpgrade / 强制启动最长要十几秒，这段时间里 360 很可能已经打开。
-            // 这里必须再确认一次：否则会把刚起来的 daemon 和正在显示的 360 一起锁死。
-            boolean avmNow = false;
-            try {
-                avmNow = AvmForegroundMonitor.isAvmActive(this);
-            } catch (Throwable ignored) {
-            }
-            if (avmNow) {
-                avmPaused = true;
-                sAvmPaused = true;
-                updateNotification(NOTIF_AVM);
-                AppLog.w(TAG, "AVM became active during startup, stop daemon and defer recording");
-                try {
-                    EvsCaptureStarter.stopDaemon(this);
-                } catch (Throwable t) {
-                    AppLog.w(TAG, "stopDaemon during startup failed: " + t.getMessage());
-                }
+            // 3) ensure 最长要十几秒，360 可能已经打开：再确认一次，绝不能在
+            //    360 前台留下刚起来的 daemon。
+            if (AvmGate.poll(this) != AvmGate.IDLE) {
+                avmAtStart = true;
+                AppLog.w(TAG, "AVM became active during startup, release daemon");
+                requestStopDaemon("startup-avm");
             }
 
             // 上次进程被杀留下的 .tmp 无法再封片，启动时移到 Recovered/。
@@ -545,63 +677,72 @@ public class EvsRecordingService extends Service {
                 AppLog.w(TAG, "cleanup orphan temp failed: " + t.getMessage());
             }
 
-            EvsRawClient newClient = new EvsRawClient(new EvsRawClient.Listener() {
-                @Override public void onFrame(int cameraId, Bitmap bitmap) {
-                    // 预览帧通过 setPreviewListener 动态分发。
-                }
+            // 4) daemon 链路始终建好（连接失败只会静默重试，不会 openCamera），
+            //    hook 断流/退出 360 后仲裁器可直接切回 daemon。
+            EvsRawClient newClient = newDaemonClient();
+            newClient.start();
+            newSource.attachDaemon(newClient);
 
-                @Override public void onConnectionChanged(boolean connected) {
-                    AppLog.i(TAG, "recording evs connected=" + connected);
-                    if (connected) {
-                        lastHealthy = true;
-                        if (!avmPaused) {
-                            updateNotification(!recordingEnabled ? NOTIF_PREVIEW
-                                    : (EvsCaptureStarter.wasForceUsed()
-                                    ? NOTIF_FORCE : NOTIF_OK));
-                        }
-                    } else if (avmPaused) {
-                        updateNotification(NOTIF_AVM);
-                    } else {
-                        updateNotification(NOTIF_STALL);
-                    }
-                }
-            }, true);
-            newClient.setPreviewListener(sPreviewDispatcher);
-            int initialPreviewMask = (sConfiguredPreviewMask | sExtraPreviewMask) & 0xF;
-            newClient.setPreviewMask(initialPreviewMask == 0 ? 0x6 : initialPreviewMask);
             EvsRecordingManager newManager = new EvsRecordingManager(this);
 
             // 与 onDestroy 串行化，避免“服务已销毁又开始录”的幽灵录制。
             synchronized (lifecycleLock) {
                 if (destroyed) return;
                 client = newClient;
+                hookClient = newHook;
+                frameSource = newSource;
                 manager = newManager;
-                // 360 活跃时先只建客户端（预览/重连），不挂录制监听；
-                // 360 退出后由 resumeAfterAvm() 调用 manager.start() 真正开录。
+                newSource.setGateIdle(AvmGate.isIdleNow());
+                newSource.start();
+
                 if (!recordingEnabled) {
                     // 预览模式：只建客户端/daemon，不挂录像。
-                } else if (!avmPaused) {
-                    newManager.start(newClient, "service-start");
+                } else if (hookShareEnabled) {
+                    // 共存路径：录制器常挂；360 期间只是"没有帧"，不封段。
+                    newManager.start(newSource, "service-start");
+                    sRecording = true;
+                    avmPaused = avmAtStart && !hookFresh;
+                    sAvmPaused = avmPaused;
+                } else if (!avmAtStart) {
+                    newManager.start(newSource, "service-start");
                     sRecording = true;
                 } else {
-                    // 服务启动时 360 已在前台：保持暂停，原厂 360 优先。
-                    // 不再启动 hook，避免和原厂引擎抢 EVS 摄像头导致黑屏。
+                    // 旧路径：360 已在，保持暂停，原厂 360 优先。
                     AppLog.i(TAG, "AVM active at startup, stay paused (stock priority)");
+                    avmPaused = true;
+                    sAvmPaused = true;
                 }
-                newClient.start();
             }
-            updateNotification(!recordingEnabled ? NOTIF_PREVIEW
-                    : (hookRecording
-                    ? NOTIF_HOOK
-                    : (avmPaused ? NOTIF_AVM
-                    : (EvsCaptureStarter.wasForceUsed() ? NOTIF_FORCE : NOTIF_OK))));
+            updateNotification(currentStatusText());
             AppLog.i(TAG, "EVS recording service started, force="
-                    + EvsCaptureStarter.wasForceUsed());
+                    + EvsCaptureStarter.wasForceUsed()
+                    + " coexist=" + (hookShareEnabled ? "on" : "off")
+                    + " source=" + newSource.getSwitchSummary());
         } catch (Throwable t) {
             AppLog.e(TAG, "start recording failed", t);
         } finally {
             initialStartDone = true;
         }
+    }
+
+    /** 异步杀 daemon（100ms AVM 轮询里不能阻塞），带 2s 去抖。 */
+    private void requestStopDaemon(String reason) {
+        if (daemonStopInFlight) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - lastDaemonStopAt < 2000) return;
+        daemonStopInFlight = true;
+        lastDaemonStopAt = now;
+        new Thread(() -> {
+            try {
+                EvsCaptureStarter.Result r = EvsCaptureStarter.stopDaemon(this);
+                AppLog.i(TAG, "stopDaemon(" + reason + ") ok=" + r.ok
+                        + " msg=" + r.message);
+            } catch (Throwable t) {
+                AppLog.w(TAG, "stopDaemon(" + reason + ") failed: " + t.getMessage());
+            } finally {
+                daemonStopInFlight = false;
+            }
+        }, "EvsStopDaemon").start();
     }
 
     // ---------------- 看门狗 ----------------
@@ -662,33 +803,125 @@ public class EvsRecordingService extends Service {
 
     private void checkAvm() {
         if (destroyed) return;
-        boolean active;
-        boolean confirmed;
+        int before = AvmGate.getState();
+        int state;
         try {
-            active = AvmForegroundMonitor.isAvmActive(this);
-            confirmed = AvmForegroundMonitor.isAvmConfirmed(this);
+            state = AvmGate.poll(this);
         } catch (Throwable t) {
             return;
         }
-        // 360 已经退出、但还在退出静默期：先把“暂停”改成“正在恢复”，
-        // 避免用户看到几秒钟的“360占用/已暂停”以为录制停了。
-        if (!confirmed && avmPaused && !avmResuming) {
-            updateNotification(NOTIF_RESUME);
+        boolean idle = state == AvmGate.IDLE;
+        EvsFrameSource src = frameSource;
+        if (src != null) src.setGateIdle(idle);
+        if (state == before) return;
+        AppLog.i(TAG, "AVM gate " + AvmGate.name(before) + " -> " + AvmGate.name(state)
+                + " " + AvmForegroundMonitor.describe(this));
+        if (!idle) {
+            onAvmActive(state);
+        } else {
+            onAvmIdle();
         }
-        if (active && !avmPaused && !avmResuming) {
-            pauseForAvm();
-        } else if (!active && avmPaused && !avmResuming) {
-            resumeAfterAvm();
-        }
-        // 360/倒车期间不再启动 hook；原厂 360 优先，等退出后再恢复 daemon。
     }
 
     /**
-     * 原生 360 / 倒车影像在前台：立即停录 + 杀掉 daemon + 退出 hook，
+     * 360/倒车进入（PENDING/ACTIVE）。
+     *
+     * 共存路径：不碰引擎、不 stop 录制器，只把 daemon 的相机让给引擎；
+     * 帧源仲裁器会在 hook 有帧后立即切换。旧路径（开关关闭）维持暂停语义。
+     */
+    private void onAvmActive(int state) {
+        if (!hookShareEnabled) {
+            if (!avmPaused && !avmResuming) pauseForAvm();
+            return;
+        }
+        staleChecks = 0;
+        // 铁律 2：AVM 期间禁止 openCamera；已在跑的 daemon 立即让出。
+        requestStopDaemon("avm-" + AvmGate.name(state));
+        EvsFrameSource src = frameSource;
+        boolean hookFresh = src != null && src.isHookFreshNow();
+        // D3：360 一出现就打开 hook 窗口。引擎已接管时立即可用；
+        // 未接管则只能异步探测（start() 自身会在 360 前台拒绝换引擎）。
+        EvsHookShareController hs = hookShare;
+        if (hs != null && hs.isRunning()) {
+            startHookRecording();
+        } else {
+            // 接管失败/尚未接管，但 hook socket 可能已经存在（adopt 或台架 mock）。
+            if (EvsCaptureStarter.isHookSocketAvailable()) ensureHookClient();
+            maybeStartHookShareAsync();
+        }
+        avmPaused = false;
+        sAvmPaused = false;
+        updateNotification(hookFresh ? NOTIF_HOOK : NOTIF_AVM);
+        AppLog.i(TAG, "coexist: AVM " + AvmGate.name(state)
+                + ", recording kept, hookFresh=" + hookFresh
+                + " source=" + (src == null ? "none" : src.getSwitchSummary()));
+    }
+
+    /** 360/倒车退出（静默期结束）。共存路径下按需把 daemon 接回来。 */
+    private void onAvmIdle() {
+        applyPendingRecordMask();
+        if (!hookShareEnabled) {
+            if (avmPaused && !avmResuming) resumeAfterAvm();
+            return;
+        }
+        avmPaused = false;
+        sAvmPaused = false;
+        EvsFrameSource src = frameSource;
+        boolean hookFresh = src != null && src.isHookFreshNow();
+        if (hookFresh) {
+            // M2：引擎始终出帧，继续用 hook，不启动 daemon（避免抢相机）。
+            startHookRecording();
+            updateNotification(NOTIF_HOOK);
+            AppLog.i(TAG, "coexist: AVM idle, hook still fresh, stay on hook");
+        } else {
+            // 回到 daemon 供帧；hook 窗口关闭，引擎健康检查降频。
+            stopHookRecording();
+            updateNotification(NOTIF_RESUME);
+            ensureDaemonAfterAvm("avm-exit");
+        }
+        retryHookShareIfNeeded();
+    }
+
+    /** D6：把 AVM 期间推迟的机位 mask 应用一次。 */
+    private void applyPendingRecordMask() {
+        int pending = pendingRecordMask;
+        if (pending == 0) return;
+        pendingRecordMask = 0;
+        EvsRecordingManager m = manager;
+        if (m == null) return;
+        m.setRecordMask(pending);
+        AppLog.i(TAG, "deferred record mask applied: 0x"
+                + Integer.toHexString(pending));
+    }
+
+    /** 360 退出后把 daemon 接回来；任何时刻都不 force、不碰原厂引擎。 */
+    private void ensureDaemonAfterAvm(String reason) {
+        new Thread(() -> {
+            try {
+                Thread.sleep(600);
+            } catch (InterruptedException ie) {
+                return;
+            }
+            if (destroyed) return;
+            if (AvmGate.poll(this) != AvmGate.IDLE) return;
+            if (EvsCaptureStarter.isSocketAvailable()) return;
+            EvsFrameSource src = frameSource;
+            if (src != null && src.isHookFreshNow()) return;
+            try {
+                EvsCaptureStarter.Result r = EvsCaptureStarter.restartDaemon(this);
+                AppLog.i(TAG, "daemon restore after AVM (" + reason + ") ok="
+                        + r.ok + " msg=" + r.message);
+            } catch (Throwable t) {
+                AppLog.w(TAG, "daemon restore after AVM failed: " + t.getMessage());
+            }
+        }, "EvsDaemonIdle").start();
+    }
+
+    /**
+     * 旧路径（实验开关关闭）：原生 360 / 倒车影像在前台时立即停录 + 杀 daemon，
      * 释放 EVS camera，保证原厂 360 优先。
      *
-     * 注意：HAL 只允许一个活跃消费者，daemon/hook 任何一个还活着都可能
-     * 让原厂 360 画面冻结，所以这里必须把两条链路都停掉。
+     * P0-B1：这里**不再** stop/start/kill 原厂引擎（S-01/S-02）。
      */
     private void pauseForAvm() {
         avmPaused = true;
@@ -698,7 +931,7 @@ public class EvsRecordingService extends Service {
                 + AvmForegroundMonitor.describe(this));
         updateNotification(NOTIF_AVM);
 
-        // 1. 先停 hook 录制客户端（如果正在录），但先不恢复引擎。
+        // 1. 停 hook 消费端（如果存在），不恢复引擎。
         stopHookRecording();
 
         // 2. 杀掉 daemon，尽快把 EVS camera 让给原生 360/倒车。
@@ -711,20 +944,7 @@ public class EvsRecordingService extends Service {
             AppLog.w(TAG, "stopDaemon failed: " + t.getMessage());
         }
 
-        // 3. 退出 hook 引擎并恢复 stock；挂倒挡时不能让 hooked engine 继续占着。
-        EvsHookShareController hs = hookShare;
-        if (hs != null) {
-            try {
-                hs.stop();
-                AppLog.i(TAG, "hook engine stopped for AVM, stock restored");
-            } catch (Throwable t) {
-                AppLog.w(TAG, "hook stop for AVM failed: " + t.getMessage());
-            }
-            hookShare = null;
-        }
-        hookShareFailed = false;
-
-        // 4. 关闭当前分段，保证 mp4 的 moov 完整。
+        // 3. 关闭当前分段，保证 mp4 的 moov 完整。
         EvsRecordingManager m = manager;
         if (m != null) {
             try {
@@ -745,8 +965,10 @@ public class EvsRecordingService extends Service {
         // 注意：这里先不要清 avmPaused，只有 daemon 真正起来且 360 仍不在前台时才清。
         avmResuming = true;
         stopHookRecording();
-        if (hookShareFailed && hookShare != null) {
-            // 旁路已失败：360 退出后再恢复 stock，避免在 360 期间换引擎。
+        if (hookShareFailed && hookShare != null
+                && AvmGate.mayTouchEngine(this)) {
+            // P0-B5：旁路已失败时，恢复 stock 必须等空闲 ≥10s，
+            // 避免 360 刚退、用户又挂 R 挡时在边界换引擎。
             hookShare.stop();
             hookShare = null;
         }
@@ -820,10 +1042,11 @@ public class EvsRecordingService extends Service {
                 }
 
                 EvsRecordingManager m = manager;
-                EvsRawClient c = client;
-                if (!destroyed && m != null && c != null) {
+                EvsFrameSource src = frameSource;
+                if (!destroyed && m != null && src != null) {
                     if (recordingEnabled) {
-                        m.start(c, "avm-resume");
+                        if (m.isRunning()) m.attachSource(src, "avm-resume");
+                        else m.start(src, "avm-resume");
                         sRecording = true;
                     }
                     avmPaused = false;
@@ -857,7 +1080,7 @@ public class EvsRecordingService extends Service {
                 // 非 360 期间让 hook watchdog 静默，避免每 5 秒拉一次 ADB。
                 hookShare.setQuiet(!hookRecording && !avmPaused);
                 AppLog.i(TAG, "hook share ready");
-            } else if (!AvmForegroundMonitor.isAvmActive(this)) {
+            } else if (AvmGate.mayTouchEngine(this)) {
                 hookShareFailed = true;
                 AppLog.w(TAG, "hook share unavailable, retry in "
                         + (HOOK_RETRY_MS / 1000) + "s");
@@ -883,7 +1106,7 @@ public class EvsRecordingService extends Service {
         new Thread(() -> {
             if (destroyed) return;
             try {
-                if (AvmForegroundMonitor.isAvmActive(this)) return;
+                if (!AvmGate.mayTouchEngine(this)) return;
             } catch (Throwable ignored) {
             }
             maybeStartHookShare();
@@ -893,7 +1116,31 @@ public class EvsRecordingService extends Service {
     /** 360 期间把录制管理器挂到 @evcam_evs_hook。 */
     private synchronized void startHookRecording() {
         if (!recordingEnabled) return;
-        if (!hookShareEnabled || hookShareFailed || hookRecording) return;
+        if (!hookShareEnabled || hookShareFailed) return;
+        if (frameSource != null) {
+            // 共存路径（D3）：hook 客户端在服务启动时就已建好并挂在仲裁器上，
+            // 这里只负责“确保引擎在跑 + 打开监控窗口”，绝不复用旧逻辑去
+            // 新建客户端、停掉录制器 —— 那会封段（B4）。
+            EvsHookShareController hs = hookShare;
+            if (hs == null || !hs.isRunning()) {
+                maybeStartHookShareAsync();
+                return;
+            }
+            hs.setQuiet(false);
+            // 启动时 socket 还不存在而跳过的场景：等接管成功后再补 hook 链路。
+            if (hookClient == null && EvsCaptureStarter.isHookSocketAvailable()) {
+                ensureHookClient();
+            }
+            if (hookClient == null) return;
+            hookRecording = true;
+            hookRecordingRetry = 0;
+            EvsFrameSource src = frameSource;
+            updateNotification(src != null && src.isHookActive() ? NOTIF_HOOK : NOTIF_AVM);
+            AppLog.i(TAG, "hook window open (coexist), source="
+                    + (src == null ? "none" : src.getSwitchSummary()));
+            return;
+        }
+        if (hookRecording) return;
         EvsHookShareController hs = hookShare;
         EvsRecordingManager m = manager;
         if (hs == null || !hs.isRunning() || m == null) return;
@@ -924,7 +1171,33 @@ public class EvsRecordingService extends Service {
         AppLog.i(TAG, "hook recording armed");
     }
 
+    /** 共存路径下按需补建 hook 链路（接管成功晚于服务启动时）。 */
+    private synchronized EvsRawClient ensureHookClient() {
+        if (hookClient != null) return hookClient;
+        int previewMask = (sConfiguredPreviewMask | sExtraPreviewMask) & 0xF;
+        if (previewMask == 0) previewMask = 0x6;
+        EvsRawClient hc = newHookClient(previewMask);
+        hc.start();
+        EvsFrameSource src = frameSource;
+        if (src != null) src.attachHook(hc);
+        hookClient = hc;
+        AppLog.i(TAG, "hook client created lazily, mask=0x"
+                + Integer.toHexString(previewMask));
+        return hc;
+    }
+
     private synchronized void stopHookRecording() {
+        if (frameSource != null) {
+            // 共存路径（B4）：只关闭监控窗口，不停录制器、不关 hook 客户端。
+            // hook 有没有帧由仲裁器判断；关掉管理器会封段并造成存储缺口。
+            if (!hookRecording) return;
+            hookRecording = false;
+            sHookPreviewMask = 0xF;
+            EvsHookShareController hs = hookShare;
+            if (hs != null) hs.setQuiet(true);
+            AppLog.i(TAG, "hook window closed (coexist), recording kept");
+            return;
+        }
         if (!hookRecording && hookClient == null) return;
         hookRecording = false;
         sRecording = false;
@@ -944,6 +1217,21 @@ public class EvsRecordingService extends Service {
 
     /** hook 断流：停止 hook 录制，但先保留 hooked 引擎，避免中途把原车 360 停掉。 */
     private void onHookFailed() {
+        if (frameSource != null) {
+            // 共存路径（B4）：hook 断流不再等于“失败退出”。引擎还活着就继续用，
+            // 仲裁器会在 1.5s 后自动回落到 daemon；只有引擎真的没了才交给控制器救场。
+            EvsFrameSource src = frameSource;
+            AppLog.w(TAG, "hook stalled (coexist), keep engine: source="
+                    + (src == null ? "none" : src.getSwitchSummary()));
+            EvsHookShareController hs = hookShare;
+            if (hs != null && !hs.isHealthy() && AvmGate.isIdleNow()) {
+                AppLog.w(TAG, "hook engine unhealthy at idle, hand back to controller");
+                hookShareFailed = true;
+                hookShare = null;
+                hs.stop();
+            }
+            return;
+        }
         stopHookRecording();
         // 连接刚建立时偶尔会漏掉首帧；360 仍在前台且引擎健康时先重试两次，
         // 不要一次 10 秒没有帧就永久退回“暂停”。
@@ -998,7 +1286,8 @@ public class EvsRecordingService extends Service {
                 }
             }
             // 旁路模式：360 期间不重启 daemon，只检查 hook 帧是否还在。
-            if (hookRecording) {
+            // 共存路径由仲裁器决定用哪条链路，这里只做“engine 还活着吗”的兜底。
+            if (frameSource == null && hookRecording) {
                 EvsRawClient hc = hookClient;
                 boolean connected = hc != null && hc.isConnected();
                 long last = hc != null ? hc.getLastFrameUptime() : 0;
@@ -1012,6 +1301,30 @@ public class EvsRecordingService extends Service {
                 }
                 return;
             }
+            if (frameSource != null) {
+                // 共存：hook 新鲜就用 hook；否则空闲期必须保证 daemon 在供帧
+                // （M1 常态，或 M2 下 hook 意外失效后的回落）。
+                EvsFrameSource src = frameSource;
+                boolean idle = AvmGate.isIdleNow();
+                src.setGateIdle(idle);
+                if (src.isHookFreshNow()) {
+                    lastHealthy = true;
+                    staleChecks = 0;
+                    return;
+                }
+                if (!idle) {
+                    // 360 期间 daemon 已被主动让出，不能在这里重启。
+                    return;
+                }
+                if (!EvsCaptureStarter.isSocketAvailable()) {
+                    if (uptime - lastRestartAt >= RESTART_COOLDOWN_MS) {
+                        lastRestartAt = uptime;
+                        AppLog.w(TAG, "coexist: no fresh source and daemon socket gone, restart daemon");
+                        ensureDaemonAfterAvm("coexist-no-source");
+                    }
+                    return;
+                }
+            }
 
             // hook 启动可能因为本地 ADB 暂时不可用而失败；静默期内定时重试。
             if (recordingEnabled && !avmPaused && !avmResuming) retryHookShareIfNeeded();
@@ -1023,10 +1336,13 @@ public class EvsRecordingService extends Service {
             // 表现为“daemon 在、socket 也连着，就是不录制”。这里重新挂上录制。
             // 用户主动“只停录像”时 recordingEnabled=false，不能在这里偷偷恢复。
             EvsRecordingManager m0 = manager;
+            EvsFrameSource src0 = frameSource;
             EvsRawClient c0 = client;
-            if (recordingEnabled && m0 != null && c0 != null && !m0.isRunning()) {
+            if (recordingEnabled && m0 != null && !m0.isRunning()
+                    && (src0 != null || c0 != null)) {
                 AppLog.w(TAG, "recording manager stopped, re-arm");
-                m0.start(c0, "watchdog-rearm");
+                if (src0 != null) m0.start(src0, "watchdog-rearm");
+                else m0.start(c0, "watchdog-rearm");
                 sRecording = true;
             }
 
@@ -1189,6 +1505,13 @@ public class EvsRecordingService extends Service {
             usbRelay = null;
         }
         synchronized (lifecycleLock) {
+            EvsFrameSource src = frameSource;
+            frameSource = null;
+            if (src != null) src.stop();
+            if (hookClient != null) {
+                hookClient.stop();
+                hookClient = null;
+            }
             if (manager != null) {
                 manager.stop();
                 manager = null;
@@ -1201,13 +1524,11 @@ public class EvsRecordingService extends Service {
         EvsHookShareController hs = hookShare;
         hookShare = null;
         if (hs != null) {
-            boolean avmActive = false;
-            try {
-                avmActive = AvmForegroundMonitor.isAvmActive(this);
-            } catch (Throwable ignored) {
-            }
-            if (avmActive) {
+            if (!AvmGate.mayOpenCamera(this)) {
+                // 360 前台：绝不换引擎，留着 hooked 引擎给原厂用。
+                // 但必须挂一个推迟恢复，否则 360 退出后没人把 stock 拉回来（I3）。
                 AppLog.w(TAG, "AVM active on destroy, keep hooked engine for 360");
+                hs.deferRestore();
             } else {
                 new Thread(hs::stop, "EvsHookStop").start();
             }

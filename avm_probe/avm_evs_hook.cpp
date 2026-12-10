@@ -156,6 +156,96 @@ static int64_t now_ms() {
     return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
+static uint64_t now_ns() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+// ---------- 每帧驻留计时（上机首测埋点） ----------
+// hook 在引擎 deliverFrame 线程里做 mmap + DMA_BUF sync + 切片/拷贝 + 发送。
+// 这段耗时直接叠加在原厂 360 的渲染线程上，是"共存是否掉帧"的唯一硬指标。
+// 只统计真正发出的帧，按 256 帧窗口算 p50/p99/max，每 100 帧汇总一次。
+// 开销：每帧 3 次 clock_gettime + 每 100 帧一次 256 元素排序，可忽略。
+static const int TIMING_CAP = 256;
+static const int TIMING_FLUSH_EVERY = 100;
+
+struct FrameTiming {
+    uint32_t copy_us[TIMING_CAP];    // 入口 → 拷贝完成（shm 路径为纯显存拷贝）
+    uint32_t produce_us[TIMING_CAP]; // 入口 → 本 hook 全部工作结束（含发送/munmap）
+    uint32_t total_us[TIMING_CAP];   // 入口 → 原函数返回（引擎线程真实驻留）
+    int idx;
+    int count;
+    long long sent;
+    long long throttled;             // 被 100ms 间隔限制掉的帧
+};
+static FrameTiming g_timing;
+static std::atomic<uint64_t> g_shm_copy_ns{0};
+static std::atomic<long long> g_queue_overwrites{0};
+
+static uint32_t us_between(uint64_t from_ns, uint64_t to_ns) {
+    if (to_ns <= from_ns) return 0;
+    uint64_t us = (to_ns - from_ns) / 1000ULL;
+    return us > 0xFFFFFFFFULL ? 0xFFFFFFFFu : (uint32_t)us;
+}
+
+static void timing_percentiles(const uint32_t* src, int n,
+                               uint32_t* p50, uint32_t* p99, uint32_t* mx) {
+    uint32_t tmp[TIMING_CAP];
+    if (n > TIMING_CAP) n = TIMING_CAP;
+    if (n <= 0) {
+        *p50 = *p99 = *mx = 0;
+        return;
+    }
+    memcpy(tmp, src, (size_t)n * sizeof(uint32_t));
+    // 插入排序：n<=256，且仅在每 100 帧汇总时执行。
+    for (int i = 1; i < n; i++) {
+        uint32_t v = tmp[i];
+        int j = i - 1;
+        while (j >= 0 && tmp[j] > v) {
+            tmp[j + 1] = tmp[j];
+            j--;
+        }
+        tmp[j + 1] = v;
+    }
+    *p50 = tmp[(n - 1) * 50 / 100];
+    *p99 = tmp[(n - 1) * 99 / 100];
+    *mx = tmp[n - 1];
+}
+
+static void timing_flush() {
+    int n = g_timing.count;
+    if (n <= 0) return;
+    uint32_t c50, c99, cmx, p50, p99, pmx, t50, t99, tmx;
+    timing_percentiles(g_timing.copy_us, n, &c50, &c99, &cmx);
+    timing_percentiles(g_timing.produce_us, n, &p50, &p99, &pmx);
+    timing_percentiles(g_timing.total_us, n, &t50, &t99, &tmx);
+    LOGI("frame timing n=%d copy=%u/%u/%u us produce=%u/%u/%u us "
+         "total=%u/%u/%u us sent=%lld throttled=%lld queue_overwrite=%lld",
+         n, c50, c99, cmx, p50, p99, pmx, t50, t99, tmx,
+         g_timing.sent, g_timing.throttled,
+         (long long)g_queue_overwrites.load());
+    flog("timing n=%d copy=%u/%u/%u produce=%u/%u/%u total=%u/%u/%u "
+         "sent=%lld throttled=%lld qover=%lld",
+         n, c50, c99, cmx, p50, p99, pmx, t50, t99, tmx,
+         g_timing.sent, g_timing.throttled,
+         (long long)g_queue_overwrites.load());
+    g_timing.count = 0;
+    g_timing.idx = 0;
+}
+
+static void timing_record(uint32_t copy_us, uint32_t produce_us,
+                          uint32_t total_us) {
+    int i = g_timing.idx;
+    g_timing.copy_us[i] = copy_us;
+    g_timing.produce_us[i] = produce_us;
+    g_timing.total_us[i] = total_us;
+    g_timing.idx = (i + 1) % TIMING_CAP;
+    if (g_timing.count < TIMING_CAP) g_timing.count++;
+    g_timing.sent++;
+    if (g_timing.sent % TIMING_FLUSH_EVERY == 0) timing_flush();
+}
+
 static int camera_index_for(void* self) {
     pthread_mutex_lock(&g_camera_lock);
     for (int i = 0; i < g_camera_count; i++) {
@@ -200,6 +290,8 @@ static bool send_all(int fd, const void* data, size_t len) {
 static void enqueue(PendingFrame&& frame) {
     {
         std::lock_guard<std::mutex> lock(g_queue_mutex);
+        // 单槽"最新帧胜出"：上一帧还没被发送线程取走就被覆盖 = 真实丢帧。
+        if (g_pending_valid) g_queue_overwrites.fetch_add(1);
         g_pending = std::move(frame);
         g_pending_valid = true;
     }
@@ -247,6 +339,7 @@ static bool send_banner_shm(const uint8_t* p, size_t fdsize) {
     uint32_t slot = (uint32_t)(g_shm_seq % SHM_SLOT_COUNT);
     uint8_t* dst = g_shm_base + SHM_CONTROL_BYTES + (size_t)slot * banner_bytes;
     memcpy(dst, p, banner_bytes);
+    g_shm_copy_ns.store(now_ns());
 
     WireHeader h;
     memset(&h, 0, sizeof(h));
@@ -465,6 +558,9 @@ static void send_single_frame(int camera, const void* base, size_t size,
 // hidl_handle::operator= 替身。deliverFrame 调用时 x1 = desc + 0x20。
 static void install_svm_deinit_hook();
 static void* hook_hidl_assign(void* self, const void* other) {
+    const uint64_t t_entry_ns = now_ns();
+    bool frame_sent = false;
+    bool copied_shm = false;
     if (other != nullptr) g_wrap_calls++;
     // 首次 assign 时 libvc_avm/libSurroundViewSim 已加载（sdk init 完成），
     // 安装 svm_3rdparty_init 的 GOT wrapper，修复 vendor 二次 init 无 deinit
@@ -550,6 +646,7 @@ static void* hook_hidl_assign(void* self, const void* other) {
          g_sent_frames[camera] < g_max_frames_per_camera)) {
         g_last_send_ms[camera] = now;
         g_sent_frames[camera]++;
+        frame_sent = true;
 
         int fd = -1;
         int num_fds = 0;
@@ -597,6 +694,8 @@ static void* hook_hidl_assign(void* self, const void* other) {
                         if (!(g_client_shm.load()
                               && send_banner_shm((const uint8_t*)base, fdsize))) {
                             send_banner_frames_stable(base, fdsize, fd);
+                        } else {
+                            copied_shm = true;
                         }
                         ds.flags = DMA_BUF_SYNC_READ | DMA_BUF_SYNC_END;
                         ioctl(fd, DMA_BUF_IOCTL_SYNC, &ds);
@@ -617,8 +716,19 @@ static void* hook_hidl_assign(void* self, const void* other) {
         }
     }
 
-    if (g_real_assign) return g_real_assign(self, other);
-    return self;
+    if (!frame_sent) g_timing.throttled++;
+    const uint64_t t_produce_ns = now_ns();
+    void* ret = nullptr;
+    if (g_real_assign) ret = g_real_assign(self, other);
+    if (frame_sent) {
+        uint32_t copy_us = copied_shm
+                ? us_between(t_entry_ns, g_shm_copy_ns.load())
+                : us_between(t_entry_ns, t_produce_ns);
+        timing_record(copy_us,
+                      us_between(t_entry_ns, t_produce_ns),
+                      us_between(t_entry_ns, now_ns()));
+    }
+    return g_real_assign ? ret : self;
 }
 
 // ---------- 进程判定 ----------

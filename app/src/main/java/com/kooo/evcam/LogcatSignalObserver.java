@@ -82,6 +82,9 @@ public class LogcatSignalObserver {
                 cmd.add("*:V");
 
                 AppLog.d(TAG, "Logcat command: " + cmd);
+                // 把实际执行的命令原样打出来：本车日志格式不对时，先看这条正则是否匹配得上
+                BlindSpotDiag.sourceInit("Logcat",
+                        "cmd=" + cmd + " regex=" + regexFilter);
 
                 process = Runtime.getRuntime().exec(cmd.toArray(new String[0]));
                 logcatProcess = process;
@@ -106,8 +109,11 @@ public class LogcatSignalObserver {
                 }
             } catch (Exception e) {
                 AppLog.e(TAG, "Logcat reading error: " + e.getMessage());
+                BlindSpotDiag.warn("Logcat 读取异常（触发源会失效）: " + e);
             } finally {
                 isRunning = false;
+                BlindSpotDiag.sourceState("Logcat", "DISCONNECTED",
+                        "logcat 读取线程结束，需要重启服务才会重新拉起");
                 try {
                     if (reader != null) reader.close();
                     if (process != null) process.destroy();

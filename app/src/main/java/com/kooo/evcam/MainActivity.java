@@ -615,6 +615,18 @@ public class MainActivity extends AppCompatActivity {
                 || appConfig.isCustomKeyWakeupEnabled()) {
             BlindSpotService.update(this);
             AppLog.d(TAG, "补盲选项服务已启动");
+            BlindSpotDiag.check("MainActivity.startBlindSpotService", true,
+                    "已拉起 BlindSpotService（服务启动日志见 S1）");
+        } else {
+            // 补盲"完全没反应"最常见的原因就是服务根本没被拉起，这里必须留证据
+            BlindSpotDiag.check("MainActivity.startBlindSpotService", false,
+                    "未拉起 BlindSpotService：global=" + appConfig.isBlindSpotGlobalEnabled()
+                            + " secondary=" + appConfig.isSecondaryDisplayEnabled()
+                            + " mainFloating=" + appConfig.isMainFloatingEnabled()
+                            + " turnLink=" + appConfig.isTurnSignalLinkageEnabled()
+                            + " mockButton=" + appConfig.isMockTurnSignalFloatingEnabled()
+                            + " avmAvoid=" + appConfig.isAvmAvoidanceEnabled()
+                            + " customKey=" + appConfig.isCustomKeyWakeupEnabled());
         }
         
         // 初始化息屏录制检测
@@ -1201,6 +1213,14 @@ public class MainActivity extends AppCompatActivity {
         } else {
             // 服务已在跑：只重新订阅预览，保持当前录像/仅预览状态。
             isRecording = EvsRecordingService.isRecording();
+            if (!isRecording && !isManuallyStoppedRecording) {
+                // 服务可能是被补盲预览（ACTION_PREVIEW_ONLY）先拉起的：
+                // 用户并没有手动停录，这里补一次 start() 升级为录制，
+                // 否则这一整个进程都不会产生文件（画面却是正常的，极难发现）。
+                AppLog.w(TAG, "EVS service running without recording, upgrade to recording");
+                EvsRecordingService.start(this);
+                isRecording = true;
+            }
             if (isRecording) startBlinkAnimation();
             else stopBlinkAnimation();
         }
