@@ -291,20 +291,21 @@ public class PlaybackFragmentNew extends Fragment {
         btnDeleteSelected.setOnClickListener(v -> deleteSelected());
         btnShareSelected.setOnClickListener(v -> shareSelected());
 
-        // 扫码看回放：手机在同一 WiFi 下扫码即可浏览全部视频与照片
-        View qrViewButton = btnQrView;
-        if (qrViewButton != null) {
-            qrViewButton.setOnClickListener(v -> {
+        // 扫码查看录像：手机连同一 WiFi 扫码即可浏览车机上的全部视频
+        if (btnQrView != null) {
+            btnQrView.setOnClickListener(v -> {
                 android.app.Activity activity = getActivity();
                 if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
                 try {
-                    new com.kooo.evcam.transfer.QrLinkDialog(activity, "/videos", "扫码看回放",
+                    new com.kooo.evcam.transfer.QrLinkDialog(activity, "/videos", "扫码查看录像",
                             "手机需与车机连接同一 WiFi").show();
                 } catch (Exception e) {
-                    Log.e(TAG, "打开扫码看回放失败", e);
+                    Log.e(TAG, "打开扫码查看录像失败", e);
                     Toast.makeText(getContext(), "无法打开扫码观看: " + e.getMessage(), Toast.LENGTH_LONG).show();
                 }
             });
+        } else {
+            Log.w(TAG, "btn_qr_view 未找到，扫码查看录像按钮不可用");
         }
 
         // 列表项点击
@@ -413,28 +414,31 @@ public class PlaybackFragmentNew extends Fragment {
     private void switchToSingleMode(String position, String label) {
         isSingleMode = true;
         currentSinglePosition = position;
-        
-        // 先在后台加载视频，延迟后再切换界面显示（防止闪烁旧画面或黑屏）
+
         labelSingle.setText(label);
         btnViewMode.setText(label + "摄");
-        
-        // 确保 videoSingle 可见（在切换布局之前）
+
+        // 先把两层切换到位（单路可见、多路隐藏），再装载视频。
+        // 原实现把 setVisibility 放在 postDelayed 里（200ms 后），期间 videoSingle 的
+        // SurfaceView 还没有 surface，prepared 回调里 start() 出来的是黑屏/卡帧。
         if (videoSingle != null) {
             videoSingle.setVisibility(View.VISIBLE);
         }
-        
-        // 先加载视频（此时 singleViewLayout 还是 GONE，用户看不到）
-        playerManager.setSingleMode(true, position);
-        
-        // 延迟切换界面，等视频加载完成后再显示（无动画，直接切换）
+        if (singleViewLayout != null) {
+            singleViewLayout.setVisibility(View.VISIBLE);
+        }
         if (multiViewLayout != null) {
-            multiViewLayout.postDelayed(() -> {
+            multiViewLayout.setVisibility(View.GONE);
+        }
+
+        if (singleViewLayout != null) {
+            singleViewLayout.post(() -> {
                 if (isSingleMode) {
-                    // 直接切换，不做动画（避免透明过渡时看到十字背景）
-                    multiViewLayout.setVisibility(View.GONE);
-                    singleViewLayout.setVisibility(View.VISIBLE);
+                    playerManager.setSingleMode(true, position);
                 }
-            }, 200);
+            });
+        } else {
+            playerManager.setSingleMode(true, position);
         }
     }
 
@@ -444,12 +448,30 @@ public class PlaybackFragmentNew extends Fragment {
     private void switchToMultiMode() {
         isSingleMode = false;
         btnViewMode.setText("多路");
-        
-        playerManager.setSingleMode(false, null);
-        
+
+        // 顺序很重要：必须先把多维布局显示出来，等四路 VideoView 的 surface 重建完成，
+        // 再让 playerManager 重新装载视频。反过来（先装载再显示）会因为 VideoView 仍处于
+        // GONE 状态拿不到 surface，prepared 回调照样触发，但画面永远不出来——就是用户
+        // 反馈的「切回多路画面卡住」。
         // 直接切换，不做动画（避免透明过渡时看到十字背景）
-        singleViewLayout.setVisibility(View.GONE);
-        multiViewLayout.setVisibility(View.VISIBLE);
+        if (singleViewLayout != null) {
+            singleViewLayout.setVisibility(View.GONE);
+        }
+        if (multiViewLayout != null) {
+            multiViewLayout.setVisibility(View.VISIBLE);
+            // post() 只保证在下一帧执行，此时 surface 未必重建完。
+            // 用布局回调多等一拍，确保四路子 View 都拿到尺寸后再装载。
+            multiViewLayout.post(() -> {
+                if (isSingleMode) return;
+                multiViewLayout.postDelayed(() -> {
+                    if (!isSingleMode) {
+                        playerManager.setSingleMode(false, null);
+                    }
+                }, 60);
+            });
+        } else {
+            playerManager.setSingleMode(false, null);
+        }
     }
 
     /**
@@ -617,28 +639,60 @@ public class PlaybackFragmentNew extends Fragment {
     /**
      * 更新视频列表（按日期分组，然后按时间戳分组）
      */
+    /**
+     * 扫描一个目录下的已完成录像。
+     *
+     * @return 本目录贡献的文件数
+     */
+    private int scanRecordings(File dir, List<File> out) {
+        if (dir == null || !dir.isDirectory()) return 0;
+        File[] files;
+        try {
+            files = dir.listFiles((d, name) -> isCompletedRecording(name));
+        } catch (Throwable t) {
+            Log.w(TAG, "扫描失败: " + dir + " " + t);
+            return 0;
+        }
+        if (files == null) return 0;
+        int added = 0;
+        for (File f : files) {
+            // 过滤 0 字节和明显损坏的文件，避免回看时点进去播不动
+            if (f.isFile() && f.length() > 64 * 1024) {
+                out.add(f);
+                added++;
+            }
+        }
+        return added;
+    }
+
+    /** 录像文件后缀。录制中会先写成 .mp4.tmp，完成后再改名，所以这里只认 .mp4。 */
+    private static boolean isCompletedRecording(String name) {
+        if (name == null) return false;
+        String lower = name.toLowerCase(java.util.Locale.US);
+        // 排除录制中的临时文件，它们是半成品，播放会失败
+        if (lower.endsWith(".mp4.tmp") || lower.endsWith(".tmp")) return false;
+        return lower.endsWith(".mp4");
+    }
+
     private void updateVideoList() {
         dateSections.clear();
 
         File saveDir = StorageHelper.getVideoDir(getContext());
-        File[] files = saveDir.listFiles((dir, name) -> name.toLowerCase().endsWith(".mp4"));
         List<File> allFiles = new ArrayList<>();
-        File[] pending = EvsUsbRelay.getPendingDirectory(requireContext()).listFiles(
-                (dir, name) -> name.endsWith(".mp4"));
-        if (pending != null) {
-            allFiles.addAll(Arrays.asList(pending));
-        }
-        if (files != null) {
-            allFiles.addAll(Arrays.asList(files));
-        }
 
-        // 24 小时监控录制单独放在 Monitor 子目录，回放时一起列出。
+        // 三个来源都要扫到：主目录、USB 待传目录、24 小时监控子目录。
+        // 任何一个漏掉都会表现为「录像在但回看里看不到」。
+        int fromMain = scanRecordings(saveDir, allFiles);
+
+        File pendingDir = EvsUsbRelay.getPendingDirectory(requireContext());
+        int fromUsb = scanRecordings(pendingDir, allFiles);
+
         File monitorDir = new File(saveDir, "Monitor");
-        File[] monitorFiles = monitorDir.listFiles(
-                (dir, name) -> name.toLowerCase().endsWith(".mp4"));
-        if (monitorFiles != null) {
-            allFiles.addAll(Arrays.asList(monitorFiles));
-        }
+        int fromMonitor = scanRecordings(monitorDir, allFiles);
+
+        Log.i(TAG, "回看扫描: 主目录=" + fromMain + " USB待传=" + fromUsb
+                + " 监控=" + fromMonitor + " 合计=" + allFiles.size()
+                + " dir=" + (saveDir == null ? "null" : saveDir.getAbsolutePath()));
 
         if (allFiles.isEmpty()) {
             showEmptyState();
@@ -672,7 +726,7 @@ public class PlaybackFragmentNew extends Fragment {
                 section = new DateSection<>(dateString, group.getRecordTime());
                 dateSectionMap.put(dateString, section);
             }
-            section.addItem(group);
+            section.addItem(group, group.getRecordTime());
         }
 
         // 日期分组已按日期排序（LinkedHashMap 保持插入顺序，而 allGroups 已排序）
@@ -747,11 +801,12 @@ public class PlaybackFragmentNew extends Fragment {
                         deletedCount += group.deleteAll();
                     }
                     
-                    // 从日期分组中移除已删除的组
+                    // 从日期分组中移除已删除的组。
+                    // 必须走 removeItems：getItems() 返回的是缓存副本，直接 removeAll 不生效。
                     for (DateSection<VideoGroup> section : dateSections) {
-                        section.getItems().removeAll(selectedGroups);
+                        section.removeItems(selectedGroups);
                     }
-                    
+
                     // 移除空的日期分组
                     dateSections.removeIf(section -> section.getItemCount() == 0);
 

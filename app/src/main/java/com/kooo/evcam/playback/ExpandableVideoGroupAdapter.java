@@ -30,6 +30,7 @@ public class ExpandableVideoGroupAdapter extends RecyclerView.Adapter<RecyclerVi
 
     private static final int VIEW_TYPE_DATE_HEADER = 0;
     private static final int VIEW_TYPE_VIDEO_GROUP = 1;
+    private static final int VIEW_TYPE_SLOT_HEADER = 2;
 
     private final Context context;
     private final List<DateSection<VideoGroup>> dateSections;
@@ -71,15 +72,21 @@ public class ExpandableVideoGroupAdapter extends RecyclerView.Adapter<RecyclerVi
     }
 
     /**
-     * 构建扁平化列表
-     * 根据展开状态将日期头部和视频项转换为扁平列表
+     * 构建扁平化列表。
+     *
+     * 三层结构：日期头 → 时段头（上午/下午/夜间）→ 视频项。
+     * 日期收起时整段隐藏；日期展开时，时段头始终可见，时段收起时只隐藏下面的视频项。
      */
     public void buildFlattenedList() {
         flattenedItems.clear();
         for (DateSection<VideoGroup> section : dateSections) {
             flattenedItems.add(section);
-            if (section.isExpanded()) {
-                flattenedItems.addAll(section.getItems());
+            if (!section.isExpanded()) continue;
+            for (TimeSlot<VideoGroup> slot : section.getSlots()) {
+                flattenedItems.add(slot);
+                if (slot.isExpanded()) {
+                    flattenedItems.addAll(slot.getItems());
+                }
             }
         }
     }
@@ -153,6 +160,8 @@ public class ExpandableVideoGroupAdapter extends RecyclerView.Adapter<RecyclerVi
         Object item = flattenedItems.get(position);
         if (item instanceof DateSection) {
             return VIEW_TYPE_DATE_HEADER;
+        } else if (item instanceof TimeSlot) {
+            return VIEW_TYPE_SLOT_HEADER;
         } else {
             return VIEW_TYPE_VIDEO_GROUP;
         }
@@ -164,6 +173,9 @@ public class ExpandableVideoGroupAdapter extends RecyclerView.Adapter<RecyclerVi
         if (viewType == VIEW_TYPE_DATE_HEADER) {
             View view = LayoutInflater.from(context).inflate(R.layout.item_date_header, parent, false);
             return new DateHeaderViewHolder(view);
+        } else if (viewType == VIEW_TYPE_SLOT_HEADER) {
+            View view = LayoutInflater.from(context).inflate(R.layout.item_time_slot_header, parent, false);
+            return new SlotHeaderViewHolder(view);
         } else {
             View view = LayoutInflater.from(context).inflate(R.layout.item_video_group, parent, false);
             return new VideoGroupViewHolder(view);
@@ -178,10 +190,27 @@ public class ExpandableVideoGroupAdapter extends RecyclerView.Adapter<RecyclerVi
             @SuppressWarnings("unchecked")
             DateSection<VideoGroup> section = (DateSection<VideoGroup>) item;
             bindDateHeader((DateHeaderViewHolder) holder, section, position);
+        } else if (holder instanceof SlotHeaderViewHolder) {
+            @SuppressWarnings("unchecked")
+            TimeSlot<VideoGroup> slot = (TimeSlot<VideoGroup>) item;
+            bindSlotHeader((SlotHeaderViewHolder) holder, slot);
         } else if (holder instanceof VideoGroupViewHolder) {
             VideoGroup group = (VideoGroup) item;
             bindVideoGroup((VideoGroupViewHolder) holder, group, position);
         }
+    }
+
+    private void bindSlotHeader(SlotHeaderViewHolder holder, TimeSlot<VideoGroup> slot) {
+        holder.slotName.setText(slot.getName());
+        holder.slotRange.setText(slot.getRange());
+        holder.slotCount.setText(slot.getItemCount() + "组");
+        holder.slotExpandIcon.setImageResource(
+                slot.isExpanded() ? R.drawable.ic_expand_less : R.drawable.ic_expand_more);
+        holder.itemView.setOnClickListener(v -> {
+            slot.toggleExpanded();
+            buildFlattenedList();
+            notifyDataSetChanged();
+        });
     }
 
     private void bindDateHeader(DateHeaderViewHolder holder, DateSection<VideoGroup> section, int position) {
@@ -326,6 +355,24 @@ public class ExpandableVideoGroupAdapter extends RecyclerView.Adapter<RecyclerVi
             expandIcon = itemView.findViewById(R.id.expand_icon);
             dateText = itemView.findViewById(R.id.date_text);
             itemCount = itemView.findViewById(R.id.item_count);
+        }
+    }
+
+    /**
+     * 时段头部 ViewHolder（上午 / 下午 / 夜间）
+     */
+    static class SlotHeaderViewHolder extends RecyclerView.ViewHolder {
+        TextView slotName;
+        TextView slotRange;
+        TextView slotCount;
+        ImageView slotExpandIcon;
+
+        SlotHeaderViewHolder(@NonNull View itemView) {
+            super(itemView);
+            slotName = itemView.findViewById(R.id.slot_name);
+            slotRange = itemView.findViewById(R.id.slot_range);
+            slotCount = itemView.findViewById(R.id.slot_count);
+            slotExpandIcon = itemView.findViewById(R.id.slot_expand_icon);
         }
     }
 

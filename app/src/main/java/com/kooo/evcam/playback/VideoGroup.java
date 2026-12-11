@@ -136,7 +136,9 @@ public class VideoGroup {
      * 获取格式化的时间字符串
      */
     public String getFormattedTime() {
-        SimpleDateFormat sdf = new SimpleDateFormat("HH:mm", Locale.getDefault());
+        // 精确到秒：录像分段一般是分钟级间隔，但 24 小时监控和手动录制的片段
+        // 可能出现同一分钟内多条记录，只到分钟会分不清。
+        SimpleDateFormat sdf = new SimpleDateFormat("HH:mm:ss", Locale.getDefault());
         return sdf.format(recordTime);
     }
     

@@ -64,17 +64,6 @@
             android:textColor="@color/button_text" />
 
         <Button
-            android:id="@+id/btn_qr_recordings"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="扫码录像"
-            android:textSize="15sp"
-            android:minHeight="48dp"
-            android:layout_marginStart="4dp"
-            android:backgroundTint="#008577"
-            android:textColor="@color/button_text" />
-
-        <Button
             android:id="@+id/btn_multi_select"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -89,10 +78,12 @@
             android:id="@+id/btn_qr_view"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="扫码"
+            android:text="扫码查看录像"
             android:textSize="20sp"
             android:minHeight="48dp"
             android:layout_marginStart="8dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="16dp"
             android:backgroundTint="#2196F3"
             android:textColor="@color/button_text" />
 

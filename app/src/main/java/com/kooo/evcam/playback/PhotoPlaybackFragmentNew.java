@@ -522,7 +522,7 @@ public class PhotoPlaybackFragmentNew extends Fragment {
                 section = new DateSection<>(dateString, group.getCaptureTime());
                 dateSectionMap.put(dateString, section);
             }
-            section.addItem(group);
+            section.addItem(group, group.getCaptureTime());
         }
 
         // 日期分组已按日期排序（LinkedHashMap 保持插入顺序，而 allGroups 已排序）

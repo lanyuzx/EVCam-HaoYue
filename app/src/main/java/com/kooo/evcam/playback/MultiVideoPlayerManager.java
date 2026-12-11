@@ -480,50 +480,138 @@ public class MultiVideoPlayerManager {
      * 设置单路/多路模式
      */
     public void setSingleMode(boolean singleMode, String position) {
-        // 先保存当前播放位置和状态
+        // 关键：必须在改 isSingleMode 之前读位置。
+        // 原实现在 isSingleMode 还是 true 时调 getCurrentPosition()，会去读 videoSingle，
+        // 而 videoSingle 可能刚好被 setVideoURI 重置成 0，导致切回多路时 seek 到开头，
+        // 表现为「四路画面卡死在 00:00」。
         int savedPosition = 0;
-        boolean wasPlaying = isPlaying;
-        
         if (isPrepared && currentGroup != null) {
             savedPosition = getCurrentPosition();
         }
-        
+        boolean wasPlaying = isPlaying;
+
         this.isSingleMode = singleMode;
         if (position != null) {
             this.singleModePosition = position;
         }
 
-        // 如果已准备好，需要重新同步
-        if (isPrepared && currentGroup != null) {
-            if (singleMode) {
-                // 切换到单路：先暂停多路视频
-                if (videoFront != null) videoFront.pause();
-                if (videoBack != null) videoBack.pause();
-                if (videoLeft != null) videoLeft.pause();
-                if (videoRight != null) videoRight.pause();
-                // 将源视频的内容显示到单路VideoView
-                loadSingleModeVideo(savedPosition, wasPlaying);
+        if (!isPrepared || currentGroup == null) {
+            return;
+        }
+
+        if (singleMode) {
+            // 切换到单路：先暂停多路视频，再单独装载单路
+            if (videoFront != null) videoFront.pause();
+            if (videoBack != null) videoBack.pause();
+            if (videoLeft != null) videoLeft.pause();
+            if (videoRight != null) videoRight.pause();
+            loadSingleModeVideo(savedPosition, wasPlaying);
+        } else {
+            // 切回多路：不能只 seek —— 单路模式期间四路的 SurfaceView 被 GONE 掉，
+            // 底层 surface 已销毁，此时 start() 不会报错但画面出不来（用户看到的「卡住」）。
+            // 必须重新装载四路，等 prepared 后再 seek + 播放。
+            if (videoSingle != null) {
+                videoSingle.pause();
+            }
+            reloadMultiForReturn(savedPosition, wasPlaying);
+        }
+    }
+
+    /**
+     * 切回多路模式时重新装载四路视频。
+     *
+     * <p>单路模式会把四路 VideoView 隐藏，SurfaceView 的 surface 随之销毁。直接对已销毁
+     * surface 的 VideoView 调 start() 是无效的，画面会停在最后一帧不动。
+     * 这里重新 setVideoURI，让 VideoView 拿回新的 surface，prepared 之后再 seek 并恢复播放状态。
+     */
+    private void reloadMultiForReturn(int seekPosition, boolean autoPlay) {
+        if (currentGroup == null) return;
+
+        final java.util.concurrent.atomic.AtomicInteger pending = new java.util.concurrent.atomic.AtomicInteger(0);
+        final java.util.concurrent.atomic.AtomicBoolean resumed = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+        java.util.List<File> targets = new java.util.ArrayList<>();
+        if (currentGroup.hasVideo(VideoGroup.POSITION_FRONT) && videoFront != null) targets.add(currentGroup.getFrontVideo());
+        if (currentGroup.hasVideo(VideoGroup.POSITION_BACK) && videoBack != null) targets.add(currentGroup.getBackVideo());
+        if (currentGroup.hasVideo(VideoGroup.POSITION_LEFT) && videoLeft != null) targets.add(currentGroup.getLeftVideo());
+        if (currentGroup.hasVideo(VideoGroup.POSITION_RIGHT) && videoRight != null) targets.add(currentGroup.getRightVideo());
+
+        if (targets.isEmpty()) {
+            Log.w(TAG, "reloadMultiForReturn: 没有任何可装载的多路视频");
+            return;
+        }
+
+        pending.set(targets.size());
+        isPrepared = false;
+        mediaPlayers.clear();
+
+        Runnable resumeOnce = () -> {
+            if (!resumed.compareAndSet(false, true)) return;
+            isPrepared = true;
+            if (autoPlay) {
+                playToSeek(seekPosition, true);
             } else {
-                // 切换回多路：暂停单路视频
-                if (videoSingle != null) {
-                    videoSingle.pause();
+                seekTo(seekPosition);
+                isPlaying = false;
+                if (playbackListener != null) {
+                    playbackListener.onPlaybackStateChanged(false);
                 }
-                // 直接 seek 到保存的位置
-                seekTo(savedPosition);
-                if (wasPlaying) {
-                    play();
-                } else {
-                    // 确保所有视频都暂停
-                    if (videoFront != null) videoFront.pause();
-                    if (videoBack != null) videoBack.pause();
-                    if (videoLeft != null) videoLeft.pause();
-                    if (videoRight != null) videoRight.pause();
+            }
+        };
+
+        VideoView[] views = {videoFront, videoBack, videoLeft, videoRight};
+        String[] positions = {VideoGroup.POSITION_FRONT, VideoGroup.POSITION_BACK,
+                VideoGroup.POSITION_LEFT, VideoGroup.POSITION_RIGHT};
+
+        for (int i = 0; i < views.length; i++) {
+            VideoView view = views[i];
+            if (view == null || !currentGroup.hasVideo(positions[i])) continue;
+            File file = currentGroup.getVideoFile(positions[i]);
+            if (file == null || !file.exists()) continue;
+            final String pos = positions[i];
+            try {
+                view.setVideoURI(Uri.fromFile(file));
+                view.setOnPreparedListener(mp -> {
+                    mediaPlayers.put(pos, mp);
+                    mp.setVolume(0f, 0f);
+                    setMediaPlayerSpeed(mp, currentSpeed);
+                    // 静默定位，避免用户看到画面从 0 跳到目标位置
+                    mp.seekTo(seekPosition);
+                    if (pending.decrementAndGet() <= 0) {
+                        resumeOnce.run();
+                    }
+                });
+                view.setOnCompletionListener(mp -> {
                     isPlaying = false;
                     if (playbackListener != null) {
                         playbackListener.onPlaybackStateChanged(false);
+                        playbackListener.onCompletion();
                     }
+                });
+                view.setOnErrorListener((mp, what, extra) -> {
+                    Log.w(TAG, "Video error on return: " + pos + ", what=" + what);
+                    // 出错也要递减，否则计数永远到不了 0，播放会卡死
+                    if (pending.decrementAndGet() <= 0) {
+                        resumeOnce.run();
+                    }
+                    return true;
+                });
+            } catch (Exception e) {
+                Log.e(TAG, "reloadMultiForReturn failed: " + pos, e);
+                if (pending.decrementAndGet() <= 0) {
+                    resumeOnce.run();
                 }
             }
+        }
+    }
+
+    /**
+     * 先 seek 再播放，并保持各路的同步起点。
+     */
+    private void playToSeek(int position, boolean autoPlay) {
+        seekTo(position);
+        if (autoPlay) {
+            play();
         }
     }
 

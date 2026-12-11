@@ -135,7 +135,7 @@
                 android:textSize="20sp"
                 android:textStyle="bold"
                 android:layout_marginTop="2dp"
-                android:text="12:54" />
+                android:text="12:54:30" />
 
             <!-- 文件大小 -->
             <TextView
