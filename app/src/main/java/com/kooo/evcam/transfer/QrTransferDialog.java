@@ -252,7 +252,11 @@ public class QrTransferDialog extends Dialog {
     }
 
     /**
-     * 扫描所有可用的 IP 地址
+     * 扫描所有可用的 IP 地址。
+     *
+     * <p>必须和服务端 {@link FileTransferServer#listLocalIpv4()} 的过滤规则一致，
+     * 否则下拉框里会出现手机根本连不上的地址（tbox0 车联网、usb0 调试网卡），
+     * 用户选中后扫码必然失败。
      */
     private void scanIpAddresses() {
         availableIps.clear();
@@ -260,64 +264,68 @@ public class QrTransferDialog extends Dialog {
         List<IpAddressInfo> otherIps = new ArrayList<>();
 
         try {
-            // 遍历所有网络接口
             Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
             while (interfaces.hasMoreElements()) {
                 NetworkInterface networkInterface = interfaces.nextElement();
-                String interfaceName = networkInterface.getName();
+                String interfaceName = networkInterface.getName().toLowerCase();
 
                 if (networkInterface.isLoopback()) continue;
                 if (!networkInterface.isUp()) continue;
-                if (interfaceName.startsWith("rmnet") || interfaceName.startsWith("ccmni")) continue;
+                // 与 FileTransferServer 保持一致：车联网 / USB / 虚拟网卡一律跳过
+                if (interfaceName.startsWith("rmnet") || interfaceName.startsWith("ccmni")
+                        || interfaceName.startsWith("dummy") || interfaceName.startsWith("tun")
+                        || interfaceName.startsWith("tap") || interfaceName.startsWith("tbox")
+                        || interfaceName.startsWith("usb")) {
+                    continue;
+                }
 
                 Enumeration<InetAddress> addresses = networkInterface.getInetAddresses();
                 while (addresses.hasMoreElements()) {
                     InetAddress address = addresses.nextElement();
-                    if (!address.isLoopbackAddress() && address instanceof Inet4Address) {
-                        String ip = address.getHostAddress();
-                        String description = getInterfaceDescription(interfaceName);
-                        IpAddressInfo info = new IpAddressInfo(ip, description, interfaceName);
-                        
-                        // 将热点相关的 IP 放在前面
-                        if (interfaceName.startsWith("wlan") || interfaceName.startsWith("ap")) {
-                            hotspotIps.add(info);
-                        } else {
-                            otherIps.add(info);
-                        }
+                    if (address.isLoopbackAddress() || address.isLinkLocalAddress()) continue;
+                    if (!(address instanceof Inet4Address)) continue;
+
+                    String ip = address.getHostAddress();
+                    if (ip == null || ip.isEmpty()) continue;
+                    String description = getInterfaceDescription(interfaceName);
+                    IpAddressInfo info = new IpAddressInfo(ip, description, interfaceName);
+
+                    // 热点/WiFi 排在前面，用户默认就能选对
+                    if (interfaceName.startsWith("wlan") || interfaceName.startsWith("ap")
+                            || interfaceName.startsWith("p2p")) {
+                        hotspotIps.add(info);
+                    } else {
+                        otherIps.add(info);
                     }
                 }
             }
         } catch (Exception e) {
-            e.printStackTrace();
+            AppLog.e("QrTransferDialog", "扫描网卡失败", e);
         }
 
-        // 合并列表：热点 IP 在前，其他在后
         availableIps.addAll(hotspotIps);
         availableIps.addAll(otherIps);
 
-        // 如果没有找到任何 IP，添加默认地址
+        // 没有任何可用网卡时给出热点默认地址，保证二维码总有一个可扫的 URL
         if (availableIps.isEmpty()) {
             availableIps.add(new IpAddressInfo("192.168.43.1", "热点默认", "hotspot"));
         }
 
-        // 更新 Spinner
         ArrayAdapter<IpAddressInfo> adapter = new ArrayAdapter<>(getContext(),
                 android.R.layout.simple_spinner_item, availableIps);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         ipSpinner.setAdapter(adapter);
-        
-        // 注意：不在这里自动选择 IP，由调用方决定
     }
 
     /**
      * 获取接口描述
      */
     private String getInterfaceDescription(String interfaceName) {
-        if (interfaceName.startsWith("wlan")) return "WiFi热点";
-        if (interfaceName.startsWith("ap")) return "热点";
-        if (interfaceName.startsWith("p2p")) return "WiFi直连";
-        if (interfaceName.startsWith("eth")) return "以太网";
-        if (interfaceName.startsWith("usb")) return "USB网络";
+        String name = interfaceName.toLowerCase();
+        if (name.startsWith("wlan")) return "WiFi热点";
+        if (name.startsWith("ap")) return "热点";
+        if (name.startsWith("p2p")) return "WiFi直连";
+        if (name.startsWith("eth")) return "以太网";
         return interfaceName;
     }
 

@@ -37,6 +37,16 @@ import fi.iki.elonen.NanoHTTPD;
  * 提供类似微信文件传输助手的扫码互传功能
  */
 public class FileTransferServer extends NanoHTTPD {
+
+    /**
+     * socket 读超时。
+     *
+     * <p>NanoHTTPD 默认只有 5 秒，手机端一旦因为锁屏、切后台或信号抖动停顿超过 5 秒，
+     * 连接就被服务端掐断，表现为「下载到一半卡住」「视频看到一半断了」。
+     * 这里放宽到 60 秒——足够容忍手机侧的短暂停顿，又不至于让死连接永久占用线程。
+     */
+    public static final int SOCKET_READ_TIMEOUT = 60 * 1000;
+
     private static final String TAG = "FileTransferServer";
     
     private Context context;
@@ -45,6 +55,8 @@ public class FileTransferServer extends NanoHTTPD {
     private TransferCallback callback;
     private int currentPort;
     private String currentIp;
+    /** 是否由调用方显式指定了 IP（指定后 start() 不再自动探测覆盖） */
+    private boolean ipSpecified = false;
     // 二维码指向的起始路径（如 "/videos"、"/logs"），影响二维码 URL 与主页显示
     private String startPath = "";
 
@@ -68,6 +80,7 @@ public class FileTransferServer extends NanoHTTPD {
 
     public void setSpecifiedIpAddress(String ipAddress) {
         this.currentIp = ipAddress;
+        this.ipSpecified = true;
     }
 
     /** 设置二维码指向的起始路径（如 "/videos"、"/logs"），需在 start() 前调用。 */
@@ -79,9 +92,16 @@ public class FileTransferServer extends NanoHTTPD {
     public void start() throws IOException {
         super.start();
         currentPort = getListeningPort();
-        currentIp = getHotspotIpAddress();
 
-        AppLog.i(TAG, "文件传输服务器启动成功: " + currentIp + ":" + currentPort + startPath);
+        // 外部通过 setSpecifiedIpAddress 指定的 IP 优先，不能被自动探测覆盖。
+        // 原来的实现无条件 currentIp = getHotspotIpAddress()，导致二维码上的地址
+        // 和用户选的网卡不一致，手机扫码后连不上。
+        if (!ipSpecified || currentIp == null || currentIp.isEmpty()) {
+            currentIp = getHotspotIpAddress();
+        }
+
+        AppLog.i(TAG, "文件传输服务器启动成功: " + currentIp + ":" + currentPort + startPath
+                + (ipSpecified ? "（指定 IP）" : "（自动探测）"));
 
         if (callback != null) {
             String qrUrl = "http://" + currentIp + ":" + currentPort + startPath;
@@ -1919,9 +1939,19 @@ public class FileTransferServer extends NanoHTTPD {
     }
 
     /**
-     * 获取热点 IP 地址
+     * 探测本机对外可用的 IPv4 地址。
+     *
+     * <p>优先顺序：
+     * <ol>
+     *   <li>Wi-Fi / 热点接口（wlan0、ap0、p2p0）—— 最常见，手机连的就是这个</li>
+     *   <li>其他非回环、非虚拟的网卡（以太网、USB 网卡）</li>
+     * </ol>
+     *
+     * <p>过滤掉 169.254.x.x（DHCP 失败时的自分配地址，扫了也连不上）
+     * 和 0.0.0.0 这类无效地址。
      */
     private String getHotspotIpAddress() {
+        String fallback = null;
         try {
             Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
             while (interfaces.hasMoreElements()) {
@@ -1929,26 +1959,86 @@ public class FileTransferServer extends NanoHTTPD {
                 if (iface.isLoopback() || !iface.isUp()) continue;
 
                 String name = iface.getName().toLowerCase();
-                // 热点接口通常是 wlan, ap, p2p
-                if (name.contains("wlan") || name.contains("ap") || name.contains("p2p")) {
-                    Enumeration<InetAddress> addresses = iface.getInetAddresses();
-                    while (addresses.hasMoreElements()) {
-                        InetAddress addr = addresses.nextElement();
-                        String ip = addr.getHostAddress();
-                        // 只返回 IPv4 地址
-                        if (!ip.contains(":") && addr instanceof Inet4Address) {
-                            AppLog.i(TAG, "找到热点 IP: " + ip + " (接口: " + name + ")");
-                            return ip;
-                        }
+                // 虚拟网卡 / 车联网模块 / USB 调试网卡都不是手机能访问的出口，跳过
+                if (name.startsWith("rmnet") || name.startsWith("dummy")
+                        || name.startsWith("tun") || name.startsWith("tap")
+                        || name.startsWith("ip6tnl") || name.startsWith("sit")
+                        || name.startsWith("tbox") || name.startsWith("usb")
+                        || name.startsWith("ccmni")) {
+                    continue;
+                }
+
+                boolean preferred = name.contains("wlan") || name.startsWith("ap")
+                        || name.contains("p2p");
+
+                Enumeration<InetAddress> addresses = iface.getInetAddresses();
+                while (addresses.hasMoreElements()) {
+                    InetAddress addr = addresses.nextElement();
+                    if (!(addr instanceof Inet4Address)) continue;
+                    if (addr.isLoopbackAddress() || addr.isLinkLocalAddress()) continue;
+                    String ip = addr.getHostAddress();
+                    if (ip == null || ip.isEmpty() || "0.0.0.0".equals(ip)) continue;
+
+                    if (preferred) {
+                        AppLog.i(TAG, "找到可用的 IP: " + ip + " (接口: " + name + ")");
+                        return ip;
+                    }
+                    if (fallback == null) {
+                        fallback = ip;
+                        AppLog.i(TAG, "候选 IP: " + ip + " (接口: " + name + ")");
                     }
                 }
             }
         } catch (Exception e) {
-            AppLog.e(TAG, "获取热点 IP 失败", e);
+            AppLog.e(TAG, "获取本机 IP 失败", e);
         }
-        
-        // 默认返回常见的热点地址
+
+        if (fallback != null) return fallback;
+
+        AppLog.w(TAG, "未探测到任何可用 IP，回退到 192.168.43.1");
         return "192.168.43.1";
+    }
+
+    /**
+     * 列出所有可用于二维码的 IPv4 地址，供界面上的下拉框选择。
+     *
+     * <p>返回顺序稳定：Wi-Fi/热点类接口排在前面。
+     */
+    public java.util.List<String> listLocalIpv4() {
+        java.util.List<String> preferred = new java.util.ArrayList<>();
+        java.util.List<String> others = new java.util.ArrayList<>();
+        try {
+            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            while (interfaces.hasMoreElements()) {
+                NetworkInterface iface = interfaces.nextElement();
+                if (iface.isLoopback() || !iface.isUp()) continue;
+                String name = iface.getName().toLowerCase();
+                if (name.startsWith("rmnet") || name.startsWith("dummy")
+                        || name.startsWith("tun") || name.startsWith("tap")
+                        || name.startsWith("tbox") || name.startsWith("usb")
+                        || name.startsWith("ccmni")) {
+                    continue;
+                }
+                boolean isWifi = name.contains("wlan") || name.startsWith("ap") || name.contains("p2p");
+                Enumeration<InetAddress> addresses = iface.getInetAddresses();
+                while (addresses.hasMoreElements()) {
+                    InetAddress addr = addresses.nextElement();
+                    if (!(addr instanceof Inet4Address)) continue;
+                    if (addr.isLoopbackAddress() || addr.isLinkLocalAddress()) continue;
+                    String ip = addr.getHostAddress();
+                    if (ip == null || ip.isEmpty()) continue;
+                    if (isWifi) {
+                        if (!preferred.contains(ip)) preferred.add(ip);
+                    } else {
+                        if (!others.contains(ip)) others.add(ip);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            AppLog.e(TAG, "枚举本机 IP 失败", e);
+        }
+        preferred.addAll(others);
+        return preferred;
     }
 
     private String getMimeType(String fileName) {
