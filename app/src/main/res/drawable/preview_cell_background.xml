@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  四路预览格子的底框。
+
+  源画面是 1280x800（1.6），格子比例约 2.4，用 FIT_CENTER 保整图后
+  左右或上下会留出空档。这里用略亮的深色 + 圆角做“画框”，
+  让空档看起来是设计的一部分，而不是画面没铺满留下的黑边。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#12161C" />
+    <corners android:radius="6dp" />
+    <stroke
+        android:width="1dp"
+        android:color="#2A3138" />
+</shape>

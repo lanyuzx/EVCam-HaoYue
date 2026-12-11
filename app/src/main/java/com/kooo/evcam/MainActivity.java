@@ -106,6 +106,9 @@ public class MainActivity extends AppCompatActivity {
     private boolean avmHookInstallPrompted = false;
     private boolean avmHookInstalling = false;
     private boolean evsModePersisted = false;
+    /** Activity 启动时刻：启动宽限期内显示“正在连接”而不是“未连接”。 */
+    private final long appStartUptime = android.os.SystemClock.uptimeMillis();
+    private static final long STARTUP_STATUS_GRACE_MS = 6000;
     private volatile String evsLastError = null;
     private final android.widget.ImageView[] evsOverlays =
             new android.widget.ImageView[4];
@@ -1101,6 +1104,11 @@ public class MainActivity extends AppCompatActivity {
                 overlay.setVisibility(View.GONE);
                 evsOverlays[cam] = overlay;
             }
+            // 纵向压扁铺满：横向按格子宽度、纵向按格子高度分别缩放，
+            // 画面被压成椭圆状但完整落入格子，既不裁剪也不留白。
+            if (overlay.getScaleType() != ImageView.ScaleType.MATRIX) {
+                overlay.setScaleType(ImageView.ScaleType.MATRIX);
+            }
             if (overlay.getParent() != group) {
                 android.view.ViewParent oldParent = overlay.getParent();
                 if (oldParent instanceof android.view.ViewGroup) {
@@ -1108,6 +1116,9 @@ public class MainActivity extends AppCompatActivity {
                 }
                 group.addView(overlay);
             }
+            final ImageView cropTarget = overlay;
+            group.post(() -> applySquashToFill(cropTarget, group));
+            ensureCellClock(group, cam);
         }
 
         EvsRawClient.Listener listener = new EvsRawClient.Listener() {
@@ -1134,6 +1145,9 @@ public class MainActivity extends AppCompatActivity {
                     Bitmap latest = evsPendingBitmaps[cam].getAndSet(null);
                     if (latest == null) return;
                     view.setImageBitmap(latest);
+                    if (view.getParent() instanceof android.view.ViewGroup) {
+                        applySquashToFill(view, (android.view.ViewGroup) view.getParent());
+                    }
                     view.invalidate();
                     if (view.getVisibility() != View.VISIBLE) {
                         view.setVisibility(View.VISIBLE);
@@ -1190,7 +1204,7 @@ public class MainActivity extends AppCompatActivity {
                 AppLog.i(TAG, "AVM hook mode: wait for @evcam_avm");
                 runOnUiThread(() -> {
                     if (evsStatusView != null) {
-                        evsStatusView.setText("等待 AVM hook 出流…");
+                        evsStatusView.setText("正在连接采集通道…");
                     }
                 });
                 if (!AvmHookInstaller.isMarkedInstalled(MainActivity.this)
@@ -1352,11 +1366,7 @@ public class MainActivity extends AppCompatActivity {
                 if (EvsCaptureStarter.isSocketAvailable()) return;
                 new android.app.AlertDialog.Builder(this)
                         .setTitle("安装 AVM 采集模块")
-                        .setMessage("23 款车机的四路鱼眼由原厂 ecarx_avm 独占，"
-                                + "需要先安装采集模块才能取流。\n\n"
-                                + "模块已经内置在 APK 中，安装需要 root（Magisk）授权，"
-                                + "完成后重启一次车机即可。\n\n"
-                                + "如果之前已经装过模块，点“安装 / 修复”可以覆盖更新。")
+                        .setMessage(avmInstallPromptMessage())
                         .setPositiveButton("安装 / 修复", (d, w) -> startAvmHookInstall())
                         .setNeutralButton("重启车机", (d, w) -> confirmRebootForAvmHook())
                         .setNegativeButton("稍后", null)
@@ -1376,13 +1386,33 @@ public class MainActivity extends AppCompatActivity {
         AppLog.i(TAG, "start installing bundled AVM hook module");
         new Thread(() -> {
             AvmHookInstaller.Result r = AvmHookInstaller.install(MainActivity.this);
+            // magisk --install-module 在平台版上会报 "Run this command with root"：
+            // uid=2000 是 shell 身份，Magisk 的 su 授权对它不生效，
+            // 但 shell 身份本身就能写 /data/adb/modules。
+            // 所以命令方式失败时改用手动解压，效果一样且不依赖 su。
+            if (!r.ok) {
+                AppLog.w(TAG, "magisk install failed, fallback to manual extract: " + r.message);
+                AvmModuleInstaller.Result m = AvmModuleInstaller.install(MainActivity.this, true);
+                if (m.ok) {
+                    // 手动解压成功也要置标记，否则每次启动都会重新弹安装框。
+                    AvmHookInstaller.markInstalled(MainActivity.this, true);
+                    try {
+                        TrialManager.persistRootRecordNow(MainActivity.this);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                r = new AvmHookInstaller.Result(m.ok, m.ok
+                        ? "采集模块安装成功，重启车机后生效。"
+                        : ("安装失败：\n" + m.message));
+            }
+            final AvmHookInstaller.Result result = r;
             runOnUiThread(() -> {
                 avmHookInstalling = false;
                 if (isFinishing() || isDestroyed()) return;
-                if (r.ok) {
+                if (result.ok) {
                     showAvmHookRebootDialog();
                 } else {
-                    showAvmHookInstallError(r.message);
+                    showAvmHookInstallError(result.message);
                 }
             });
         }, "AvmHookInstall").start();
@@ -1402,15 +1432,62 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * 安装提示文案按实际状态分支：已装过就不要再说“首次使用”，
+     * 否则会引导用户反复重装。
+     */
+    private String avmInstallPromptMessage() {
+        boolean marked = AvmHookInstaller.isMarkedInstalled(this);
+        boolean onDisk = false;
+        try {
+            onDisk = AvmHookInstaller.isModuleInstalled();
+        } catch (Throwable ignored) {
+        }
+        if (marked || onDisk) {
+            return "采集模块已经安装，但当前没有检测到取流通道。\n\n"
+                    + "最常见的原因是：模块装了之后还没有重启车机，"
+                    + "原厂 AVM 进程不是由模块启动的，hook 无法注入。\n\n"
+                    + "建议先点“重启车机”。\n"
+                    + "如果重启后仍然没有画面，再点“安装 / 修复”覆盖一次模块。";
+        }
+        return "23 款车机的四路鱼眼由原厂 ecarx_avm 独占，"
+                + "需要先安装采集模块才能取流。\n\n"
+                + "模块已经内置在 APK 中，安装需要 root（Magisk）授权，"
+                + "完成后重启一次车机即可。";
+    }
+
+    /**
+     * 按安装失败的具体原因给出可操作的下一步。
+     */
+    private String installHint(String message) {
+        String m = message == null ? "" : message;
+        if (m.contains("INSTALL_MKDIR_FAIL") || m.contains("无法创建模块目录")) {
+            return "原因：/data/adb 目录不可写，EVCam 当前身份没有写 Magisk 模块目录的权限。\n\n"
+                    + "请二选一：\n"
+                    + "1. 在 Magisk 里给 EVCam 授予 root（超级用户 → EVCam → 允许），再点“重试”；\n"
+                    + "2. 手动刷入模块：把 evcam_avm_hook 模块 zip 用 Magisk 刷入，重启车机。";
+        }
+        if (m.contains("Run this command with root") || m.contains("MAGISK_EXIT:1")) {
+            return "原因：Magisk 拒绝执行，命令行身份不是 root。\n\n"
+                    + "EVCam 已自动改用直接写入模块目录，若仍失败，"
+                    + "请在 Magisk 里确认 EVCam 处于“已允许”状态后重试。";
+        }
+        if (m.contains("没有找到 magisk") || m.contains("NO_MAGISK")) {
+            return "原因：没有找到 magisk 命令。\n\n"
+                    + "这台车机可能没有正确刷入 Magisk，或 Magisk 装在非常规位置。\n"
+                    + "请确认 Magisk 应用能正常打开并显示已安装。";
+        }
+        return "请确认：\n"
+                + "1. 车机已刷 Magisk，且 EVCam 在 Magisk 中获得 root 权限；\n"
+                + "2. 如果 Magisk 弹窗被拒绝，重新点“重试”；\n"
+                + "3. 仍然失败请保存日志并联系作者。";
+    }
+
     private void showAvmHookInstallError(String message) {
         try {
             new android.app.AlertDialog.Builder(this)
                     .setTitle("采集模块安装失败")
-                    .setMessage((message == null ? "" : message) + "\n\n"
-                            + "请确认：\n"
-                            + "1. 车机已刷 Magisk，且 EVCam 在 Magisk 中获得了 root 权限；\n"
-                            + "2. 如果 Magisk 弹窗被拒绝，重新点“安装 / 修复”；\n"
-                            + "3. 仍然失败请保存日志并联系作者。")
+                    .setMessage((message == null ? "" : message) + "\n\n" + installHint(message))
                     .setPositiveButton("重试", (d, w) -> startAvmHookInstall())
                     .setNegativeButton("关闭", null)
                     .show();
@@ -1475,10 +1552,11 @@ public class MainActivity extends AppCompatActivity {
                 new android.widget.FrameLayout.LayoutParams(
                         android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
                         android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-                        android.view.Gravity.TOP | android.view.Gravity.START);
-        // 放在顶部按钮条下方，左侧；右上角留给 CPU 浮层
-        lp.topMargin = (int) (84 * d);
-        lp.leftMargin = (int) (12 * d);
+                        android.view.Gravity.TOP | android.view.Gravity.END);
+        // 放到右上角、系统 CPU 浮层的正下方（CPU 文字实测在 y=120-170px）
+        lp.topMargin = (int) (110 * d);
+        lp.rightMargin = (int) (12 * d);
+        lp.leftMargin = 0;
         // 失败时点状态条可以重新打开授权/诊断弹窗
         evsStatusView.setOnClickListener(v -> {
             boolean failed = evsLastError != null
@@ -1541,7 +1619,11 @@ public class MainActivity extends AppCompatActivity {
             status = "360 占用摄像头，EVS 录制已暂停";
         } else if (!EvsRecordingService.isEvsConnected()) {
             if (AppConfig.isAvmHookDevice()) {
-                status = "AVM hook 未连接（点此安装 / 检查）";
+                // 启动后头几秒还在连接，说“未连接”会让人以为要重装。
+                long up = android.os.SystemClock.uptimeMillis() - appStartUptime;
+                status = up < STARTUP_STATUS_GRACE_MS
+                        ? "正在连接采集通道…"
+                        : "AVM hook 未连接（点此安装 / 检查）";
             } else if (evsLastError != null && !evsLastError.isEmpty()) {
                 status = "EVS 启动失败：" + shortError(evsLastError);
             } else {
@@ -1566,13 +1648,226 @@ public class MainActivity extends AppCompatActivity {
                 // 状态条只显示关键标记，机型键值放在 /logs 页面/诊断包里。
                 int probeStart = probe.indexOf(" root=");
                 if (probeStart > 0) probe = probe.substring(probeStart + 1);
-                evsErrorView.setText(AppConfig.isAvmHookDevice()
-                        ? status + "\n\n点这里安装 / 检查 AVM 采集模块"
-                        + (probe.isEmpty() ? "" : "\n" + probe)
-                        : status + "\n\n点这里查看原因 / 授权方法"
+                // 按「当前实际在用的通道」给提示，并把 hook 自己记录的失败原因带出来。
+                String action;
+                if (EvsCaptureStarter.isSocketAvailable()) {
+                    action = "采集通道正常";
+                } else if (AppConfig.isAvmHookDevice()) {
+                    String hookErr = null;
+                    try {
+                        hookErr = AvmColdStartRecovery.readHookFailure(MainActivity.this);
+                    } catch (Throwable ignored) {
+                    }
+                    action = hookErr != null ? hookErr : "点这里安装 / 检查 AVM 采集模块";
+                } else {
+                    action = "点这里查看原因 / 授权方法";
+                }
+                evsErrorView.setText(status + "\n\n" + action
                         + (probe.isEmpty() ? "" : "\n" + probe));
             }
         }
+    }
+
+    /**
+     * 铺满格子宽度，且**只裁最少量的顶部**。
+     *
+     * <p>格子比例（约 2.4）比源画面（1.6）扁。等比放大到宽度填满后高度会超出，
+     * 把溢出的部分全部丢在顶部（底部贴边），这样：
+     * 一是画面横向铺满不留黑边，二是鱼眼下沿的车身/地面完全保留，
+     * 三是顶部裁剪量就是两者比例差对应的最小值，没有额外多裁。
+     */
+    private void applyCropBottomAligned(ImageView overlay, android.view.ViewGroup cell) {
+        int vw = cell.getWidth();
+        int vh = cell.getHeight();
+        if (vw <= 0 || vh <= 0) return;
+        android.graphics.drawable.Drawable d = overlay.getDrawable();
+        if (d == null) return;
+        int dw = d.getIntrinsicWidth();
+        int dh = d.getIntrinsicHeight();
+        if (dw <= 0 || dh <= 0) return;
+        // 以宽度为准等比放大：宽度铺满，高度按比例溢出
+        float scale = (float) vw / dw;
+        float scaledH = dh * scale;
+        // 底部对齐：上移量 = 溢出高度（负值）。溢出多少就裁多少，不多裁。
+        float dy = vh - scaledH;
+        android.graphics.Matrix m = new android.graphics.Matrix();
+        m.setScale(scale, scale);
+        m.postTranslate(0, dy);
+        overlay.setImageMatrix(m);
+    }
+
+    /**
+     * 在画面格子右上角放一个时间标签。
+     * <p>鍔ㄦ€佸垱寤鸿€屼笉鏄啓 4 浠?XML锛涙牸瀛愬鐢ㄦ垨閲嶅缓鏃跺湪杩欓噷琛ラ綈銆?     */
+    private void ensureCellClock(android.view.ViewGroup group, int cam) {
+        if (cellClocks[cam] != null && cellClocks[cam].getParent() == group) return;
+        android.widget.TextView clock = cellClocks[cam];
+        if (clock == null) {
+            float d = getResources().getDisplayMetrics().density;
+            clock = new android.widget.TextView(this);
+            android.widget.FrameLayout.LayoutParams lp =
+                    new android.widget.FrameLayout.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT, (int) (26 * d));
+            lp.gravity = android.view.Gravity.TOP | android.view.Gravity.END;
+            lp.topMargin = (int) (4 * d);
+            lp.rightMargin = (int) (4 * d);
+            clock.setLayoutParams(lp);
+            clock.setGravity(android.view.Gravity.CENTER);
+            clock.setPadding((int) (8 * d), 0, (int) (8 * d), 0);
+            clock.setTextColor(0xFFFFFFFF);
+            clock.setTextSize(16f);
+            clock.setBackgroundColor(0x66000000);
+            clock.setElevation(20f);
+            clock.setText(cellClockFormat.format(new java.util.Date()));
+            cellClocks[cam] = clock;
+        }
+        group.addView(clock);
+        clock.bringToFront();
+    }
+
+    /** 姣忔牸鍙充笂瑙掓椂闂寸粺涓€鏍煎紡鍣ㄣ€?*/
+    private final java.text.SimpleDateFormat cellClockFormat =
+            new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US);
+    /** 四个格子各自的右上角时间标签。 */
+    private final android.widget.TextView[] cellClocks = new android.widget.TextView[4];
+    private android.os.Handler cellClockHandler;
+    private Runnable cellClockRunnable;
+
+    /** 每秒刷新四格时间标签，对齐整秒避免长时间运行后漂移。 */
+    private void startCellClocks() {
+        if (cellClockHandler != null) return;
+        cellClockHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        cellClockRunnable = new Runnable() {
+            @Override public void run() {
+                String now = cellClockFormat.format(new java.util.Date());
+                for (android.widget.TextView c : cellClocks) {
+                    if (c != null) c.setText(now);
+                }
+                if (cellClockHandler != null) {
+                    long delay = 1000 - (System.currentTimeMillis() % 1000);
+                    cellClockHandler.postDelayed(this, delay);
+                }
+            }
+        };
+        cellClockHandler.post(cellClockRunnable);
+    }
+
+    private void stopCellClocks() {
+        if (cellClockHandler != null && cellClockRunnable != null) {
+            cellClockHandler.removeCallbacks(cellClockRunnable);
+        }
+        cellClockHandler = null;
+        cellClockRunnable = null;
+    }
+    /** 允许的高度溢出比例：只裁掉溢出的这部分，其余保留。 */
+    private static final float MAX_VERTICAL_OVERFLOW = 0.05f;
+
+    /**
+     * 纵向压扁铺满：横向、纵向分别按格子尺寸缩放。
+     *
+     * <p>画面 1280×800（比例 1.6）放进 2.36 的格子时，等比缩放必然要么裁剪、
+     * 要么留白。这里放弃等比，纵轴单独压到格子高度，画面变成椭圆状但完整填满格子，
+     * 既不裁切任何内容，也没有黑边。
+     *
+     * <p>纵向实际压缩比约 0.68（压到原来的 68%）。
+     */
+    private void applySquashToFill(ImageView overlay, android.view.ViewGroup cell) {
+        int vw = cell.getWidth();
+        int vh = cell.getHeight();
+        if (vw <= 0 || vh <= 0) return;
+        android.graphics.drawable.Drawable d = overlay.getDrawable();
+        if (d == null) return;
+        int dw = d.getIntrinsicWidth();
+        int dh = d.getIntrinsicHeight();
+        if (dw <= 0 || dh <= 0) return;
+
+        float sx = (float) vw / dw;
+        float sy = (float) vh / dh;
+        android.graphics.Matrix m = new android.graphics.Matrix();
+        m.setScale(sx, sy);
+        overlay.setImageMatrix(m);
+    }
+
+    /**
+     * 轻微裁切：宽度铺满，高度只允许溢出 {@value #MAX_VERTICAL_OVERFLOW}。
+     *
+     * <p>FIT_CENTER 会两侧留白，CENTER_CROP 会上下裁掉近三成。
+     * 这里取中间：按宽度缩放，如果高度溢出超过 5%，就回退到「刚好溢出 5%」的缩放，
+     * 两侧只留很窄的边。鱼眼圆形视野基本完整，只削掉最外圈一点点。
+     */
+    private void applySlightCrop(ImageView overlay, android.view.ViewGroup cell) {
+        int vw = cell.getWidth();
+        int vh = cell.getHeight();
+        if (vw <= 0 || vh <= 0) return;
+        android.graphics.drawable.Drawable d = overlay.getDrawable();
+        if (d == null) return;
+        int dw = d.getIntrinsicWidth();
+        int dh = d.getIntrinsicHeight();
+        if (dw <= 0 || dh <= 0) return;
+
+        // 宽度铺满需要的缩放
+        float scaleByWidth = (float) vw / dw;
+        // 限制：缩放后高度最多是格高的 1.05 倍
+        float maxScaledH = vh * (1f + MAX_VERTICAL_OVERFLOW);
+        float scaleByHeightLimit = maxScaledH / dh;
+        float scale = Math.min(scaleByWidth, scaleByHeightLimit);
+
+        float scaledW = dw * scale;
+        float scaledH = dh * scale;
+        // 居中：宽高都按中心对齐，溢出部分上下/左右均分
+        float dx = (vw - scaledW) / 2f;
+        float dy = (vh - scaledH) / 2f;
+
+        android.graphics.Matrix m = new android.graphics.Matrix();
+        m.setScale(scale, scale);
+        m.postTranslate(dx, dy);
+        overlay.setImageMatrix(m);
+    }
+
+    /**
+     * 桌面预览卡片开关。
+     *
+     * <p>原来藏在「软件设置」里，实测不容易找到，提到主菜单「图片回看」下面。
+     * 逻辑和设置页里那个开关完全一致：开之前要悬浮窗权限，开关直接控制
+     * {@code PreviewCardService} 的显示/隐藏。
+     */
+    private void showPreviewCardToggleDialog() {
+        boolean enabled = appConfig.isPreviewCardEnabled();
+        android.widget.Switch toggle = new android.widget.Switch(this);
+        toggle.setText("显示桌面四路预览卡片");
+        toggle.setChecked(enabled);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setPadding(pad, pad / 2, pad, pad / 2);
+
+        android.widget.TextView hint = new android.widget.TextView(this);
+        hint.setText("在桌面显示四路画面大卡片，可拖动。只显示画面，不影响录像和原车 360。");
+        hint.setTextColor(0xFF888888);
+        hint.setTextSize(14f);
+        hint.setPadding(0, pad / 2, 0, pad / 2);
+        box.addView(toggle);
+        box.addView(hint);
+
+        toggle.setOnCheckedChangeListener((btn, checked) -> {
+            if (checked) {
+                if (!WakeUpHelper.hasOverlayPermission(this)) {
+                    btn.setChecked(false);
+                    android.widget.Toast.makeText(this, "请先授予悬浮窗权限",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                com.kooo.evcam.service.PreviewCardService.show(this);
+            } else {
+                com.kooo.evcam.service.PreviewCardService.hide(this);
+            }
+        });
+
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("桌面预览卡片")
+                .setView(box)
+                .setNegativeButton("关闭", null)
+                .show();
     }
 
     private void requestNativeAvm() {
@@ -1655,6 +1950,7 @@ public class MainActivity extends AppCompatActivity {
         // 初始化录制状态显示
         tvRecordingStats = findViewById(R.id.tv_recording_stats);
         initRecordingStatsDisplay();
+        startCellClocks();
 
         // 初始化调试信息覆盖层
         tvDebugOverlay = findViewById(R.id.tv_debug_overlay);
@@ -2511,6 +2807,9 @@ public class MainActivity extends AppCompatActivity {
             } else if (itemId == R.id.nav_photo_playback) {
                 // 显示图片回看界面
                 showPhotoPlaybackInterface();
+            } else if (itemId == R.id.nav_preview_card) {
+                // 桌面预览卡片：从设置页提出来，放到图片回看下方
+                showPreviewCardToggleDialog();
             } else if (itemId == R.id.nav_secondary_display) {
                 // 显示补盲选项界面
                 showBlindSpotInterface();
@@ -5588,6 +5887,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        stopCellClocks();
         trialCheckHandler.removeCallbacks(trialCheckRunnable);
 
         // 无论是 recreate 还是 finishing，都清掉 Holder 中的旧引用。

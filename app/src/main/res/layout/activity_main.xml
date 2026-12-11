@@ -18,7 +18,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:orientation="horizontal"
-            android:background="@color/menu_background">
+            android:background="#0B0E13">
 
             <!-- 左侧竖排按钮（从上往下：菜单、录制、拍照、关闭） -->
             <LinearLayout
@@ -38,7 +38,9 @@
                     android:layout_marginTop="6dp"
                     android:layout_marginBottom="6dp"
                     android:text="菜单"
-                    android:textSize="22sp"
+                    android:textSize="24sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.06"
                     android:backgroundTint="@color/button_background"
                     android:textColor="@color/button_text"
                     android:elevation="4dp"
@@ -57,7 +59,9 @@
                     android:layout_marginTop="6dp"
                     android:layout_marginBottom="6dp"
                     android:text="录制"
-                    android:textSize="22sp"
+                    android:textSize="24sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.06"
                     android:backgroundTint="@color/button_background"
                     android:textColor="#FF0000"
                     android:elevation="4dp"
@@ -76,7 +80,9 @@
                     android:layout_marginTop="6dp"
                     android:layout_marginBottom="6dp"
                     android:text="拍照"
-                    android:textSize="22sp"
+                    android:textSize="24sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.06"
                     android:backgroundTint="@color/button_background"
                     android:textColor="@color/button_text"
                     android:elevation="4dp"
@@ -95,7 +101,9 @@
                     android:layout_marginTop="6dp"
                     android:layout_marginBottom="6dp"
                     android:text="退出"
-                    android:textSize="22sp"
+                    android:textSize="24sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.06"
                     android:backgroundTint="@color/button_background"
                     android:textColor="@color/button_text"
                     android:elevation="4dp"
@@ -108,7 +116,7 @@
                     app:cornerRadius="10dp" />
             </LinearLayout>
 
-            <!-- 右侧 2x2 画面 -->
+            <!-- 右侧 2x2 画面：前 / 后 在上，左 / 右 在下 -->
             <LinearLayout
                 android:id="@+id/evcam_preview_group"
                 android:layout_width="0dp"
@@ -117,27 +125,24 @@
                 android:layout_weight="1"
                 android:orientation="vertical"
                 android:gravity="center"
-                android:paddingStart="56dp"
+                android:background="#0B0E13"
+                android:paddingStart="2dp"
                 android:paddingEnd="2dp"
                 android:paddingTop="2dp"
                 android:paddingBottom="2dp">
 
-                <!-- 第一行：前视（左）/ 右视（右），第二行：左视（左）/ 后视（右） -->
+                <!-- 第一行：前视 / 后视 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
                     android:layout_weight="1"
                     android:orientation="horizontal">
-
                     <FrameLayout
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"
-                        android:layout_marginStart="2dp"
-                        android:layout_marginTop="2dp"
-                        android:layout_marginEnd="2dp"
-                        android:layout_marginBottom="2dp"
-                        android:gravity="center">
+                        android:layout_margin="1dp"
+                        android:background="@drawable/preview_cell_background">
 
                         <com.kooo.evcam.AutoFitTextureView
                             android:id="@+id/texture_front"
@@ -148,106 +153,26 @@
                         <TextView
                             android:id="@+id/label_front"
                             android:layout_width="wrap_content"
-                            android:layout_height="32dp"
+                            android:layout_height="34dp"
                             android:layout_gravity="top|start"
-                            android:layout_marginStart="12dp"
-                            android:layout_marginTop="8dp"
-                            android:minWidth="56dp"
-                            android:paddingStart="8dp"
-                            android:paddingEnd="8dp"
+                            android:layout_marginStart="2dp"
+                            android:layout_marginTop="2dp"
+                            android:minWidth="66dp"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="2dp"
                             android:background="@drawable/camera_label_background"
                             android:gravity="center"
                             android:text="前视"
                             android:textColor="#FFFFFF"
-                            android:textSize="16sp"
+                            android:textSize="20sp"
                             android:elevation="20dp" />
                     </FrameLayout>
-
                     <FrameLayout
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"
-                        android:layout_marginStart="2dp"
-                        android:layout_marginTop="2dp"
-                        android:layout_marginEnd="2dp"
-                        android:layout_marginBottom="2dp"
-                        android:gravity="center">
-
-                        <com.kooo.evcam.AutoFitTextureView
-                            android:id="@+id/texture_right"
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:layout_gravity="center" />
-
-                        <TextView
-                            android:id="@+id/label_right"
-                            android:layout_width="wrap_content"
-                            android:layout_height="32dp"
-                            android:layout_gravity="top|start"
-                            android:layout_marginStart="12dp"
-                            android:layout_marginTop="8dp"
-                            android:minWidth="56dp"
-                            android:paddingStart="8dp"
-                            android:paddingEnd="8dp"
-                            android:background="@drawable/camera_label_background"
-                            android:gravity="center"
-                            android:text="右视"
-                            android:textColor="#FFFFFF"
-                            android:textSize="16sp"
-                            android:elevation="20dp" />
-                    </FrameLayout>
-                </LinearLayout>
-
-                <!-- 第二行：右视（左）/ 后视（右） -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:orientation="horizontal">
-
-                    <FrameLayout
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:layout_marginStart="2dp"
-                        android:layout_marginTop="2dp"
-                        android:layout_marginEnd="2dp"
-                        android:layout_marginBottom="2dp"
-                        android:gravity="center">
-
-                        <com.kooo.evcam.AutoFitTextureView
-                            android:id="@+id/texture_left"
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:layout_gravity="center" />
-
-                        <TextView
-                            android:id="@+id/label_left"
-                            android:layout_width="wrap_content"
-                            android:layout_height="32dp"
-                            android:layout_gravity="top|start"
-                            android:layout_marginStart="12dp"
-                            android:layout_marginTop="8dp"
-                            android:minWidth="56dp"
-                            android:paddingStart="8dp"
-                            android:paddingEnd="8dp"
-                            android:background="@drawable/camera_label_background"
-                            android:gravity="center"
-                            android:text="左视"
-                            android:textColor="#FFFFFF"
-                            android:textSize="16sp"
-                            android:elevation="20dp" />
-                    </FrameLayout>
-
-                    <FrameLayout
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:layout_marginStart="2dp"
-                        android:layout_marginTop="2dp"
-                        android:layout_marginEnd="2dp"
-                        android:layout_marginBottom="2dp"
-                        android:gravity="center">
+                        android:layout_margin="1dp"
+                        android:background="@drawable/preview_cell_background">
 
                         <com.kooo.evcam.AutoFitTextureView
                             android:id="@+id/texture_back"
@@ -258,18 +183,86 @@
                         <TextView
                             android:id="@+id/label_back"
                             android:layout_width="wrap_content"
-                            android:layout_height="32dp"
+                            android:layout_height="34dp"
                             android:layout_gravity="top|start"
-                            android:layout_marginStart="12dp"
-                            android:layout_marginTop="8dp"
-                            android:minWidth="56dp"
-                            android:paddingStart="8dp"
-                            android:paddingEnd="8dp"
+                            android:layout_marginStart="2dp"
+                            android:layout_marginTop="2dp"
+                            android:minWidth="66dp"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="2dp"
                             android:background="@drawable/camera_label_background"
                             android:gravity="center"
                             android:text="后视"
                             android:textColor="#FFFFFF"
-                            android:textSize="16sp"
+                            android:textSize="20sp"
+                            android:elevation="20dp" />
+                    </FrameLayout>
+                </LinearLayout>
+
+                <!-- 第二行：左视 / 右视 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:orientation="horizontal">
+                    <FrameLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:layout_margin="1dp"
+                        android:background="@drawable/preview_cell_background">
+
+                        <com.kooo.evcam.AutoFitTextureView
+                            android:id="@+id/texture_left"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:layout_gravity="center" />
+
+                        <TextView
+                            android:id="@+id/label_left"
+                            android:layout_width="wrap_content"
+                            android:layout_height="34dp"
+                            android:layout_gravity="top|start"
+                            android:layout_marginStart="2dp"
+                            android:layout_marginTop="2dp"
+                            android:minWidth="66dp"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="2dp"
+                            android:background="@drawable/camera_label_background"
+                            android:gravity="center"
+                            android:text="左视"
+                            android:textColor="#FFFFFF"
+                            android:textSize="20sp"
+                            android:elevation="20dp" />
+                    </FrameLayout>
+                    <FrameLayout
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:layout_margin="1dp"
+                        android:background="@drawable/preview_cell_background">
+
+                        <com.kooo.evcam.AutoFitTextureView
+                            android:id="@+id/texture_right"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:layout_gravity="center" />
+
+                        <TextView
+                            android:id="@+id/label_right"
+                            android:layout_width="wrap_content"
+                            android:layout_height="34dp"
+                            android:layout_gravity="top|start"
+                            android:layout_marginStart="2dp"
+                            android:layout_marginTop="2dp"
+                            android:minWidth="66dp"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="2dp"
+                            android:background="@drawable/camera_label_background"
+                            android:gravity="center"
+                            android:text="右视"
+                            android:textColor="#FFFFFF"
+                            android:textSize="20sp"
                             android:elevation="20dp" />
                     </FrameLayout>
                 </LinearLayout>
@@ -288,11 +281,12 @@
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
             android:paddingTop="6dp"
-            android:paddingBottom="6dp"
+            android:paddingBottom="2dp"
             android:text="00:00 / 1"
             android:textColor="#FFFFFF"
             android:textSize="18sp"
             android:visibility="gone" />
+
 
         <!-- 调试信息覆盖层（连点 5 下空白处显示） -->
         <TextView
@@ -306,7 +300,7 @@
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
             android:paddingTop="6dp"
-            android:paddingBottom="6dp"
+            android:paddingBottom="2dp"
             android:text=""
             android:textColor="#AAFFFFFF"
             android:textSize="12sp"

@@ -15,6 +15,10 @@
             android:id="@+id/nav_photo_playback"
             android:icon="@drawable/ic_nav_photo"
             android:title="图片回看" />
+        <item
+            android:id="@+id/nav_preview_card"
+            android:icon="@drawable/ic_nav_quad"
+            android:title="桌面预览卡片" />
     </group>
 
     <!-- 设置区 -->
