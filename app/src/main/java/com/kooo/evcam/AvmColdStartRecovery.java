@@ -174,6 +174,16 @@ public final class AvmColdStartRecovery {
         if (!AppConfig.isAvmHookDevice()) {
             return new Result(false, false, "not a VF11 unit");
         }
+        // 24 款等「靠 EVS 取流」的批次不该走 AVM hook 恢复流程：
+        // 它们没有 ecarx_avm hook，去拉起原厂 AVM 只会干扰 EVS。
+        //
+        // 判断必须非常严格，不能让 23 款误跳过：
+        // 只有「AVM hook socket 没在跑」且「EVS socket 确实在跑」才说明这是 EVS 车。
+        // 23 款刚开机两者都没有时不算，继续走原逻辑恢复 hook。
+        if (!EvsCaptureStarter.isAvmSocketAvailable()
+                && EvsCaptureStarter.isEvsSocketAvailable()) {
+            return new Result(false, true, "EVS channel active, AVM hook recovery not applicable");
+        }
         // 已经能取流就不用动原厂进程——这一步放在 profile 检查之前：
         // 型号认不出但 hook 已在跑的批次，这边直接判定"已就绪"，不需要重启。
         if (EvsCaptureStarter.isSocketAvailable()) {
@@ -200,6 +210,20 @@ public final class AvmColdStartRecovery {
             AppLog.w(TAG, "hook symbols missing: " + sym.detail);
             return new Result(false, false,
                     "本批次 AVM 与采集 hook 不兼容（" + sym.detail + "），重启无效");
+        }
+        // NO_PROCESS：进程没在跑，不能当成不兼容。主动把原厂 AVM 拉起来，
+        // 起来之后 wrapper 才会注入 hook。按需启动的批次全靠这一步。
+        // UNREADABLE：读不到进程信息（权限不足或进程刚退出），同样先尝试拉起，
+        // 拉起后再探测一次，能读就继续正常流程。
+        if (sym.state == SymbolSupport.SymbolState.NO_PROCESS
+                || sym.state == SymbolSupport.SymbolState.UNREADABLE) {
+            AppLog.i(TAG, "stock AVM state=" + sym.state + ", launching it: " + sym.detail);
+            sLastAttemptAt = android.os.SystemClock.elapsedRealtime();
+            AvmProcessLauncher.LaunchResult launch = AvmProcessLauncher.launchAndWait(context);
+            if (launch.ok) {
+                return new Result(true, false, "拉起原厂 AVM 成功，" + launch.detail);
+            }
+            return new Result(false, false, launch.detail);
         }
         long now = android.os.SystemClock.elapsedRealtime();
         if (!force && sLastAttemptAt != 0 && now - sLastAttemptAt < MIN_RETRY_GAP_MS) {
@@ -344,12 +368,23 @@ public final class AvmColdStartRecovery {
         if (sOverlayCheckedAt != 0 && now - sOverlayCheckedAt < OVERLAY_CACHE_MS) {
             return sOverlayActive;
         }
-        String out = EvsCaptureStarter.runRootCommand(context,
-                "head -c 4 /vendor/bin/ecarx_avm 2>/dev/null");
+        // 检查模块是否真的挂到了 /vendor：看任一候选 wrapper 是否变成了脚本。
+        // 以前只查 /vendor/bin/ecarx_avm，但这台车实际进程名可能不是它
+        // （模块预置了 17 个候选），会导致“其实生效了却判定为没生效”，
+        // 于是反复提示重启、反复重装。
+        StringBuilder probe = new StringBuilder();
+        probe.append("for f in");
+        java.util.List<String> candidates = CarFirmwareAdapter.avmProcessCandidates();
+        for (String c : candidates) {
+            probe.append(" /vendor/bin/").append(c);
+        }
+        probe.append("; do [ -f \"$f\" ] && head -c 2 \"$f\" 2>/dev/null | grep -q '#!' "
+                + "&& { echo OVERLAY_OK:$f; break; }; done");
+        String out = EvsCaptureStarter.runRootCommand(context, probe.toString());
         if (out == null || out.startsWith("(failed")) {
             sOverlayActive = false;
         } else {
-            sOverlayActive = out.startsWith("#!");
+            sOverlayActive = out.contains("OVERLAY_OK:");
         }
         sOverlayCheckedAt = now;
         return sOverlayActive;
@@ -377,6 +412,12 @@ public final class AvmColdStartRecovery {
         AppLog.i(TAG, "ensureModuleInstalled (" + reason + "): " + r);
         if (!r.ok) {
             return "自动安装失败：" + r.message;
+        }
+        // 自动安装成功后同样要置标记：否则界面一直认为“模块未安装”，
+        // 每次启动都重新弹安装框、重新解压一遍。
+        try {
+            AvmHookInstaller.markInstalled(context, true);
+        } catch (Throwable ignored) {
         }
         return reason + "，已写入模块";
     }
@@ -483,7 +524,18 @@ public final class AvmColdStartRecovery {
 
     /** 符号兼容性结论。 */
     static final class SymbolSupport {
-        enum SymbolState { OK, MISSING, UNKNOWN }
+        enum SymbolState {
+            /** 符号齐全，可以注入 */
+            OK,
+            /** 进程在跑，但缺 hook 目标符号：本批次架构不兼容，重启无效 */
+            MISSING,
+            /** 原厂 AVM 进程当前没在运行：不能判为不兼容，只需等它启动或主动拉起 */
+            NO_PROCESS,
+            /** 进程信息读不到（root 权限不足 / maps 不可读）：无法下结论，不能当作不兼容 */
+            UNREADABLE,
+            /** 无法下结论（没有 root 通道、输出无法解析等） */
+            UNKNOWN
+        }
 
         final SymbolState state;
         final String detail;
@@ -512,15 +564,33 @@ public final class AvmColdStartRecovery {
         // 直接找 liblitecamdev.so 在进程里映射的绝对路径，再查符号表。
         // 这不是"猜"：符号存在与否是 ELF 里的客观事实，缺就是缺。
         StringBuilder cmd = new StringBuilder();
-        cmd.append("PIDS=\"$(pidof ").append(serviceName(context))
-                .append(" 2>/dev/null) $(pidof ").append(realName(context)).append(" 2>/dev/null)\"; ")
+        // pidof 在 Android 上会模糊匹配：pidof ecarx_avm 也会命中 ecarx_avm.real，
+        // 于是 wrapper 没起来、只剩 .real 时，也会被当成"进程在跑，但没有目标库"，
+        // 从而错误地判成"本批次不兼容"。这里改成按 cmdline 精确比对。
+        String svc = serviceName(context);
+        String real = realName(context);
+        cmd.append("PIDS=''; ")
+                .append("for p in /proc/[0-9]*; do ")
+                .append("c=$(tr '\\0' ' ' < $p/cmdline 2>/dev/null); ")
+                .append("set -- $c; ")
+                .append("[ \"$1\" = \"").append(svc).append("\" ] || [ \"$1\" = \"").append(real).append("\" ] ")
+                .append("|| [ \"${1##*/}\" = \"").append(svc).append("\" ] ")
+                .append("|| [ \"${1##*/}\" = \"").append(real).append("\" ] ")
+                .append("&& PIDS=\"$PIDS ${p##*/}\"; ")
+                .append("done; ")
                 .append("[ -z \"$PIDS\" ] && { echo NO_PROCESS; exit 0; }; ")
                 .append("PID=$(echo $PIDS | cut -d' ' -f1); ")
-                .append("LIB=$(cat /proc/$PID/maps 2>/dev/null | grep -o '/[^ ]*")
+                // /proc/<pid>/maps 需要足够的权限。读不到时必须报 UNREADABLE，
+                // 绝不能当成“进程里没有这个库”——那是两条完全不同的结论，
+                // 混在一起会让现场误以为“本批次不兼容”，直接放弃恢复。
+                .append("MAPS=$(cat /proc/$PID/maps 2>/dev/null); ")
+                .append("[ -z \"$MAPS\" ] && { echo UNREADABLE; exit 0; }; ")
+                .append("LIB=$(echo \"$MAPS\" | grep -o '/[^ ]*")
                 .append(HOOK_TARGET_LIB)
                 .append("' | head -1); ")
+                // 同样地：库没被映射是“没有”，映射了但文件取不到才是“读不了”。
                 .append("[ -z \"$LIB\" ] && { echo NO_TARGET_LIB; exit 0; }; ")
-                .append("[ -f \"$LIB\" ] || { echo NO_TARGET_LIB; exit 0; }; ")
+                .append("[ -f \"$LIB\" ] || { echo LIB_UNREADABLE; exit 0; }; ")
                 .append("HIT=0; MISS=''; ");
         for (String s : symbols) {
             cmd.append("if strings \"$LIB\" 2>/dev/null | grep -qx '").append(s).append("'; ")
@@ -533,12 +603,28 @@ public final class AvmColdStartRecovery {
         }
         String t = out.trim();
         if (t.contains("NO_PROCESS")) {
-            return new SymbolSupport(SymbolSupport.SymbolState.UNKNOWN, "原厂 AVM 没在跑，无法检测");
+            return new SymbolSupport(SymbolSupport.SymbolState.NO_PROCESS,
+                    "原厂 AVM 进程没在运行（本批次按需启动，不是常驻）");
+        }
+        // 库已映射但文件读不到：同样是权限问题，不是架构问题。
+        // 必须先于 UNREADABLE 判断，因为 "LIB_UNREADABLE" 也包含 "UNREADABLE"。
+        if (t.contains("LIB_UNREADABLE")) {
+            return new SymbolSupport(SymbolSupport.SymbolState.UNREADABLE,
+                    "找得到 " + HOOK_TARGET_LIB + " 但读不了文件内容（权限不足）");
+        }
+        // 读不到 /proc/<pid>/maps：权限不足，不能据此判断兼容性。
+        // 以前这里会掉进 NO_TARGET_LIB，报成「本批次不兼容」并停止恢复。
+        if (t.contains("UNREADABLE")) {
+            return new SymbolSupport(SymbolSupport.SymbolState.UNREADABLE,
+                    "读不到原厂 AVM 的 /proc 映射表（root 权限不足或进程刚退出）");
         }
         if (t.contains("NO_TARGET_LIB")) {
-            // 进程里压根没有目标库：这是确定的「不兼容」，不是未知
+            // 进程确实在跑但没有目标库：这是确定的「不兼容」，不是未知。
+            // 给出可查的方向，避免用户只看到一句结论无从下手。
             return new SymbolSupport(SymbolSupport.SymbolState.MISSING,
-                    "进程里没有 " + HOOK_TARGET_LIB + "，本批次不是 LiteCamera 架构，hook 无法抓帧");
+                    "原厂 AVM 进程里没有 " + HOOK_TARGET_LIB
+                            + "。本批次的取流接口不是 LiteCamera，现有的 hook 方式无法抓帧，"
+                            + "需要改用该批次的采集接口（导出诊断包可看到实际加载的库列表）");
         }
         String[] parts = t.split(" ", 3);
         if (parts.length < 2) {
@@ -568,6 +654,54 @@ public final class AvmColdStartRecovery {
 
     /** hook 挂在哪个库里。 */
     private static final String HOOK_TARGET_LIB = "liblitecamdev.so";
+
+    /** 构建期符号比对结果（由 probeLiteCamDevSymbols 任务写入 assets）。 */
+    private static final String LITECAM_PROBE_ASSET = "avm/litecamdev_probe.txt";
+
+    /**
+     * 说明构建时是否拿车机上的 liblitecamdev.so 做过符号比对。
+     *
+     * <p>库文件本身不进包（厂商固件，且 hook 运行时用系统那份），
+     * 这里只回放构建期算好的结论，便于现场判断“是不是换了采集实现”。
+     *
+     * @return null 表示没有比对记录（没放库就打包），诊断里不显示这一行
+     */
+    static String describeKnownLiteCam(Context context) {
+        if (context == null) return null;
+        String text;
+        try (java.io.InputStream in = context.getAssets().open(LITECAM_PROBE_ASSET)) {
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            text = new String(bos.toByteArray(), "UTF-8");
+        } catch (Throwable t) {
+            return null;
+        }
+        String compatible = field(text, "compatible");
+        String present = field(text, "symbols_present");
+        String required = field(text, "symbols_required");
+        String missing = field(text, "missing");
+        if (compatible == null) return null;
+        if ("true".equals(compatible)) {
+            return "构建时比对通过（" + present + "/" + required + " 符号齐全）";
+        }
+        return "构建时比对不通过（" + present + "/" + required + "，缺 "
+                + (missing == null || missing.isEmpty() ? "未知" : missing)
+                + "）——本批次采集实现已变，hook 需要适配";
+    }
+
+    /** 从 key=value 文本里取一个字段。 */
+    private static String field(String text, String key) {
+        if (text == null) return null;
+        for (String line : text.split("\n")) {
+            int eq = line.indexOf('=');
+            if (eq > 0 && line.substring(0, eq).trim().equals(key)) {
+                return line.substring(eq + 1).trim();
+            }
+        }
+        return null;
+    }
 
     /**
      * 采集链路完整自检，逐项给出「是/否」，用于界面直接展示。
@@ -604,6 +738,11 @@ public final class AvmColdStartRecovery {
                 : (wrapper ? "已加载" : "未加载（原厂进程不是 wrapper 启动）")).append('\n');
         // 6. 符号兼容性：hook 是符号级注入，缺符号时重启也没用
         sb.append("符号兼容：").append(describeSymbolSupport(context)).append('\n');
+        // 6b. 构建期是否比对过这台车的库（来自 tools/pull_litecamdev.sh 拉回的库）
+        String known = describeKnownLiteCam(context);
+        if (known != null) {
+            sb.append("已知库比对：").append(known).append('\n');
+        }
         // 7. 采集 socket
         sb.append("采集 socket：").append(EvsCaptureStarter.isSocketAvailable() ? "已监听" : "未监听")
                 .append('\n');
@@ -693,6 +832,34 @@ public final class AvmColdStartRecovery {
                         + "&& echo LOADED && exit 0; done; echo NOT_LOADED");
         if (out == null || out.startsWith("(failed")) return false;
         return out.contains("NOT_LOADED") && isWrapperProcess(context);
+    }
+
+    /**
+     * 读取 hook 库自己 PLOG 的失败原因。
+     *
+     * <p>hook 在 dexe_ 里的每个失败点（dlopen 失败、符号缺失、vtable 不匹配、
+     * mprotect 失败）都只写了一次 logcat，App 之前完全不看，导致界面只能笼统
+     * 报“hook 没建立采集通道”。把它们读出来就能直接说出卡在哪一步。
+     *
+     * @return 一行可读结论；没有记录时返回 null
+     */
+    public static String readHookFailure(Context context) {
+        String out = EvsCaptureStarter.runRootCommand(context,
+                "logcat -d -t 300 -s AvmHook 2>/dev/null | tail -20");
+        if (out == null || out.startsWith("(failed")) return null;
+        String t = out.trim();
+        if (t.isEmpty()) return null;
+        if (t.contains("dlopen liblitecamdev.so failed"))
+            return "hook 无法加载 liblitecamdev.so（本批次可能没有该库）";
+        if (t.contains("hook symbol missing"))
+            return "hook 目标符号缺失（本批次 LiteCamera 实现不同）";
+        if (t.contains("getImgBuffer not found in vtable"))
+            return "getImgBuffer 不在 vtable 里（本批次 vtable 布局不同）";
+        if (t.contains("mprotect RW failed"))
+            return "无法修改 vtable 内存保护（SELinux 限制）";
+        if (t.contains("patched LiteCameraFrame vtable slot"))
+            return "hook 已成功挂载，等待出帧";
+        return null;
     }
 
     private static String getprop(Context context, String key) {

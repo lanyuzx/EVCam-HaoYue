@@ -367,19 +367,34 @@ public class EvsRecordingService extends Service {
      * 识别车辆环境并应用到 {@link AppConfig}，失败不影响录制。
      */
     private void applyCarProfile() {
+        // 先用缓存立刻定车型，保证采集能马上开始。
+        // 实车日志显示：ensureDetected + retryNameProbeIfNeeded 里的 root 探测
+        // 会连续卡 11 秒（su 5s + 5 个 magisk 路径各 2s），把出流整整推迟 11 秒。
         try {
-            CarEnvironmentProbe.Profile profile = CarProfileStore.ensureDetected(this);
-            AppConfig.setAvmHookOverride(profile == CarEnvironmentProbe.Profile.AVM_HOOK);
-            // 首次安装时 hook 可能还没起来，名字没探到；每次启动补探一次。
-            CarProfileStore.retryNameProbeIfNeeded(this);
-            AppLog.i(TAG, "car profile = " + profile
-                    + " fp=" + CarProfileStore.cachedFingerprint(this)
-                    + " proc=" + CarProfileStore.avmProcess(this)
-                    + " pkg=" + CarProfileStore.factoryPackage(this)
-                    + " socket=" + CarProfileStore.avmSocket(this));
-        } catch (Throwable t) {
-            AppLog.w(TAG, "applyCarProfile failed: " + t);
+            CarEnvironmentProbe.Profile cached = CarProfileStore.cachedProfile(this);
+            if (cached != null) {
+                AppConfig.setAvmHookOverride(cached == CarEnvironmentProbe.Profile.AVM_HOOK);
+                AppLog.i(TAG, "car profile (cached) = " + cached);
+            }
+        } catch (Throwable ignored) {
         }
+        // 完整的探测（含 root 命令）挪到后台线程，不挡首帧。
+        new Thread(() -> {
+            try {
+                CarEnvironmentProbe.Profile profile = CarProfileStore.ensureDetected(this);
+                AppConfig.setAvmHookOverride(profile == CarEnvironmentProbe.Profile.AVM_HOOK);
+                AppLog.i(TAG, "car profile = " + profile
+                        + " fp=" + CarProfileStore.cachedFingerprint(this)
+                        + " proc=" + CarProfileStore.avmProcess(this)
+                        + " pkg=" + CarProfileStore.factoryPackage(this)
+                        + " socket=" + CarProfileStore.avmSocket(this));
+                // 首次安装时 hook 可能还没起来，名字没探到；补探放在车型判定之后，
+                // 且同样在后台，不影响已经开始的采集。
+                CarProfileStore.retryNameProbeIfNeeded(this);
+            } catch (Throwable t) {
+                AppLog.w(TAG, "applyCarProfile failed: " + t);
+            }
+        }, "CarProfileProbe").start();
     }
 
     /**
@@ -430,10 +445,10 @@ public class EvsRecordingService extends Service {
             // 启动时先确认 360/倒车是否已经在前台。
             // 只有“已确认”的 AVM 才避让；单纯 VIDEO_REQUEST_AVM=1 不会触发，
             // 避免属性常驻 1 的车辆被误判成永久暂停、界面空白。
-            final boolean hookMode = AppConfig.isAvmHookDevice();
+            final boolean hookOnly = EvsCaptureStarter.isAvmHookOnlyMode();
             AppLog.i(TAG, "采集启动: " + CaptureProbe.buildQuickLine(this));
             boolean avmAtStart = false;
-            if (!hookMode) {
+            if (!hookOnly) {
                 try {
                     avmAtStart = AvmForegroundMonitor.isAvmConfirmed(this);
                 } catch (Throwable t) {
@@ -480,7 +495,7 @@ public class EvsRecordingService extends Service {
                         updateNotification(NOTIF_STALL);
                     }
                 }
-            }, true, AppConfig.isAvmHookDevice()
+            }, true, EvsCaptureStarter.isAvmHookOnlyMode()
                     ? CarProfileStore.effectiveAvmSocket(this) : EvsRawClient.SOCKET_EVS);
             // 预览转换与 Activity 是否在前台无关：补盲窗等辅助模块也要持续拿到帧。
             newClient.setPreviewListener(dispatchListener());
@@ -552,7 +567,10 @@ public class EvsRecordingService extends Service {
 
     /** 360/倒车检测要快（100ms），不能等 6 秒的录制看门狗。 */
     private void startAvmWatch() {
-        if (AppConfig.isAvmHookDevice()) {
+        // 只有「纯 AVM hook 车型」才跳过：hook 跑在 AVM 进程内部，与 360 共用相机。
+        // 24 款会被判成 AVM hook 但实际走 EVS，必须启动监控，否则 360 一来
+        // 没有任何人通知 daemon 让出摄像头，直接卡死黑屏。
+        if (EvsCaptureStarter.isAvmHookOnlyMode()) {
             // 23 款 hook 跑在 ecarx_avm 内部，与本车 360 共用相机，不存在抢占；
             // 不要因为 360 在前台就暂停录制。
             AppLog.i(TAG, "AVM hook mode: skip AVM pause monitor");
@@ -604,7 +622,11 @@ public class EvsRecordingService extends Service {
      * 不杀 daemon 的话它会一直占着 avm 摄像头，原生 360 打开就会卡死。
      */
     private void pauseForAvm() {
-        if (AppConfig.isAvmHookDevice()) return;
+        // 纯 AVM hook 车型（23 款）没有 EVS daemon，停不停都无意义，直接跳过。
+        // 其它车型（含 24 款）一律让出摄像头——宁可多停一次，也不能让 360 卡死。
+        // fresh=true：让位不能等缓存过期。
+        if (EvsCaptureStarter.isAvmHookOnlyMode(true)) return;
+        if (avmPaused) return;
         avmPaused = true;
         sAvmPaused = true;
         staleChecks = 0;
@@ -629,7 +651,11 @@ public class EvsRecordingService extends Service {
     }
 
     private void resumeAfterAvm() {
-        if (AppConfig.isAvmHookDevice()) return;
+        // 注意：这里不能用 isEvsSocketAvailable() 判断。
+        // pauseForAvm 已经把 daemon 杀掉，socket 必然不存在，
+        // 用 socket 判断会直接 return，导致永远恢复不了。
+        // 真正的闸门是 avmPaused —— 只有“之前因 360 暂停过”才需要恢复。
+        if (!avmPaused) return;
         avmPaused = false;
         sAvmPaused = false;
         avmResuming = true;
@@ -682,12 +708,25 @@ public class EvsRecordingService extends Service {
         try {
             // 首轮 ensure() 可能还在执行（本地 ADB 最坏 20 多秒），先别抢着重启。
             if (!initialStartDone || avmPaused || avmResuming) return;
-            if (AppConfig.isAvmHookDevice()) {
-                // 没出流时先留证据（每分钟一条探测摘要），再尝试自愈。
-                if (!EvsRecordingService.isEvsConnected()
-                        || lastFrameAgeMs() > 3000) {
-                    CaptureProbe.periodic(this, "hook-health", null);
+            if (EvsCaptureStarter.isAvmHookOnlyMode()) {
+                // 已经在正常出帧就什么都不用做：不要再去连一次 socket。
+                // 以前每 6 秒空连一次 @evcam_avm 再断开，hook 侧日志会刷：
+                //   frame client connected fd=7 clients=2
+                //   frame client closed    fd=7 clients=1
+                // 既没用又干扰排查。
+                EvsRawClient rc = client;
+                boolean flowing = rc != null && rc.isConnected();
+                long frameAge = lastFrameAgeMs();
+                if (flowing && frameAge <= 3000) {
+                    staleChecks = 0;
+                    if (!lastHealthy) {
+                        lastHealthy = true;
+                        updateNotification(NOTIF_OK);
+                    }
+                    return;
                 }
+                // 没出流时先留证据（每分钟一条探测摘要），再尝试自愈。
+                CaptureProbe.periodic(this, "hook-health", null);
                 // 采集端缺失时自动恢复：装模块 / 重启 AVM / 校验原厂健康。
                 // 已在监听时 checkAvmCapture 内部直接返回，不会重复动作。
                 checkAvmCapture();

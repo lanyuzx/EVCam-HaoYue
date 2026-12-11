@@ -76,14 +76,26 @@ final class AvmBlindSpotSource {
         if (!isApplicable()) return;
         aux = new EvsRawClient.Listener() {
             @Override public void onFrame(int cameraId, Bitmap bitmap) {
-                if (bitmap == null || sWanted == null) return;
-                if (cameraId == 2) latestLeft = copyForUi(bitmap, 0);
-                else if (cameraId == 1) latestRight = copyForUi(bitmap, 1);
-                else return;
-                frameCount++;
-                logFrames();
-                Listener cb = listener;
-                if (cb != null) cb.onBitmaps(latestLeft, latestRight);
+                // 补盲是辅助功能，任何异常都不能影响录制主链路。
+                // 实车日志里出现过 copyForUi 抛 ArrayIndexOutOfBoundsException
+                // 直接把 EvsRawConvert 线程打崩的情况：
+                //   E/CRASH: java.lang.ArrayIndexOutOfBoundsException: length=2; index=2
+                //   at AvmBlindSpotSource.copyForUi
+                try {
+                    if (bitmap == null || sWanted == null) return;
+                    if (cameraId == 2) latestLeft = copyForUi(bitmap, 0);
+                    else if (cameraId == 1) latestRight = copyForUi(bitmap, 1);
+                    else return;
+                    frameCount++;
+                    logFrames();
+                    Listener cb = listener;
+                    if (cb != null) cb.onBitmaps(latestLeft, latestRight);
+                } catch (Throwable t) {
+                    // 记一次就够，避免每帧刷屏把日志冲掉
+                    if (copyErrorCount++ % 100 == 0) {
+                        AppLog.w(TAG, "blind spot copy failed (ignored): " + t);
+                    }
+                }
             }
         };
         EvsRecordingService.setAuxPreviewListener(aux);
@@ -95,6 +107,8 @@ final class AvmBlindSpotSource {
     /** 2 路（左/右）× 2 缓冲 = 4 个槽位，下标用 slot*2+idx（最大 3）。 */
     private final Bitmap[] uiBuffers = new Bitmap[4];
     private final int[] uiToggle = new int[2];
+    /** 补盲拷贝失败的累计次数，仅用于限频打日志。 */
+    private int copyErrorCount = 0;
 
     /**
      * 把录制侧的双缓冲 Bitmap 拷到补盲专用的缓冲里。
@@ -103,25 +117,28 @@ final class AvmBlindSpotSource {
      * 补盲窗如果直接用同一对象，绘制过程中内容被替换就会卡住或撕裂。
      */
     private Bitmap copyForUi(Bitmap src, int slot) {
+        // 两道防护：外层保证 slot 合法，内层保证任何异常都退回原 Bitmap，
+        // 绝不把异常抛到 EvsRawConvert 线程上（那会直接打崩录制）。
         if (src == null || slot < 0 || slot > 1) return src;
-        int w = src.getWidth(), h = src.getHeight();
-        int idx = uiToggle[slot];
-        int pos = slot * 2 + idx;
-        if (pos < 0 || pos >= uiBuffers.length) return src;
-        Bitmap dst = uiBuffers[pos];
-        if (dst == null || dst.getWidth() != w || dst.getHeight() != h
-                || dst.getConfig() != src.getConfig()) {
-            dst = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
-            uiBuffers[pos] = dst;
-        }
         try {
+            int w = src.getWidth(), h = src.getHeight();
+            if (w <= 0 || h <= 0) return src;
+            // 位掩码而不是直接用 slot 当下标：即使 slot 越界也不会崩
+            int idx = uiToggle[slot & 1];
+            int pos = (slot & 1) * 2 + (idx & 1);
+            Bitmap dst = uiBuffers[pos];
+            if (dst == null || dst.getWidth() != w || dst.getHeight() != h
+                    || dst.getConfig() != src.getConfig()) {
+                dst = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
+                uiBuffers[pos] = dst;
+            }
             android.graphics.Canvas c = new android.graphics.Canvas(dst);
             c.drawBitmap(src, 0, 0, null);
+            uiToggle[slot & 1] = 1 - idx;
+            return dst;
         } catch (Throwable t) {
             return src;
         }
-        uiToggle[slot] = 1 - idx;
-        return dst;
     }
 
     void stop() {

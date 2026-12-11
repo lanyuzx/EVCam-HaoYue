@@ -20,7 +20,15 @@ public final class AvmHookInstaller {
     /** Magisk 模块 ID，与 magisk/evcam_avm_hook/module.prop 保持一致。 */
     public static final String MODULE_ID = "evcam_avm_hook";
 
-    private static final String ASSET_ZIP = "avm_hook/evcam_avm_hook.zip";
+    /**
+     * 内置模块资源。
+     *
+     * <p>这份 zip 由 Gradle 的 {@code packageAvmModule} 任务从 {@code magisk/evcam_avm_hook}
+     * 现场打包，包含全部候选 wrapper 和当次编译的 hook .so。
+     * 以前这里指向 {@code avm_hook/evcam_avm_hook.zip}——那是手工放进去的快照，
+     * 只有 1 个 wrapper 和旧 .so，界面装模块就装回了旧版本。两处资源合并成一份。
+     */
+    private static final String ASSET_ZIP = "avm/evcam_avm_hook_selfheal.zip";
     private static final String MODULE_DIR = "/data/adb/modules/" + MODULE_ID;
     private static final String TMP_ZIP = "/data/local/tmp/evcam_avm_hook.zip";
 
@@ -60,11 +68,14 @@ public final class AvmHookInstaller {
                 .edit().putBoolean(KEY_INSTALLED, installed).commit();
     }
 
-    /** 读取 /data/adb/modules 下是否已经有该模块（需要 root）。 */
+    /** 读取 /data/adb/modules 下是否已经有该模块。 */
     public static boolean isModuleInstalled() {
         String cmd = "if [ -d " + MODULE_DIR + " ]; then echo INSTALLED; "
                 + "else echo MISSING; fi";
-        String out = RootShell.run(cmd, 10000);
+        // 平台版没有 su，必须用自己的 shell 身份执行，否则永远是 MISSING。
+        String out = android.os.Process.myUid() == 2000
+                ? runAsShell(cmd, 10000)
+                : RootShell.run(cmd, 10000);
         return out.contains("INSTALLED");
     }
 
@@ -85,7 +96,13 @@ public final class AvmHookInstaller {
             return new Result(false, "释放内置模块失败: " + t);
         }
 
-        if (!RootShell.hasRoot()) {
+        // 平台版（uid=2000）本身就有 shell 身份，不需要 su 就能执行特权命令。
+        // 以前这里只认 RootShell.hasRoot()（找得到 su 二进制），平台版车机没有 su
+        // 就会被直接判成“没有 root”，模块永远装不上——实车日志里
+        // “direct su available=false … five paths missing” + “RootShell: root unavailable”
+        // 就是这个原因。
+        boolean shellIdentity = android.os.Process.myUid() == 2000;
+        if (!shellIdentity && !RootShell.hasRoot()) {
             return new Result(false, "没有拿到 root 权限。请在 Magisk 弹窗中允许 EVCam，"
                     + "并确认车机已刷 Magisk。");
         }
@@ -121,8 +138,12 @@ public final class AvmHookInstaller {
             return new Result(false, "写入安装脚本失败: " + t);
         }
 
-        AppLog.i(TAG, "installing bundled module: " + zip.getAbsolutePath());
-        String out = RootShell.run("sh " + script.getAbsolutePath(), 180000);
+        AppLog.i(TAG, "installing bundled module: " + zip.getAbsolutePath()
+                + " shellIdentity=" + shellIdentity);
+        // 平台版直接以自身 shell uid 执行；其余走 su。
+        String out = shellIdentity
+                ? runAsShell("sh " + script.getAbsolutePath(), 180000)
+                : RootShell.run("sh " + script.getAbsolutePath(), 180000);
         AppLog.i(TAG, "magisk install output: " + out.trim());
 
         if (out.contains("NO_MAGISK")) {
@@ -144,7 +165,35 @@ public final class AvmHookInstaller {
 
     /** 立即重启车机（需要 root）。root 授权可能弹窗，放到后台线程，避免卡 UI。 */
     public static void reboot() {
-        new Thread(() -> RootShell.run("reboot", 5000), "AvmHookReboot").start();
+        new Thread(() -> {
+            if (android.os.Process.myUid() == 2000) {
+                runAsShell("reboot", 5000);
+            } else {
+                RootShell.run("reboot", 5000);
+            }
+        }, "AvmHookReboot").start();
+    }
+
+    /**
+     * 以本进程身份（平台版 = shell uid 2000）直接执行命令，不经过 su。
+     *
+     * <p>平台版声明了 {@code sharedUserId="android.uid.shell"}，本身就带 shell 权限，
+     * 车机上通常也没有 su 二进制。只认 su 会让平台版被判成“没有 root”。
+     */
+    static String runAsShell(String command, long timeoutMs) {
+        try {
+            Process p = new ProcessBuilder("sh", "-c", command)
+                    .redirectErrorStream(true).start();
+            StringBuilder sb = new StringBuilder();
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(p.getInputStream()));
+            String line;
+            while ((line = r.readLine()) != null) sb.append(line).append('\n');
+            p.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+            return sb.toString();
+        } catch (Throwable t) {
+            return "SHELL_ERROR: " + t;
+        }
     }
 
     // ---------------------------------------------------------------- helpers

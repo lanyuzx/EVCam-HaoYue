@@ -29,6 +29,13 @@ final class AvmTurnLightLogObserver {
     private static final String TAG = "AvmTurnLightLog";
     private static final Pattern VALUE = Pattern.compile("turnLight=(\\d+)");
     private static final Pattern SPEED = Pattern.compile("setEventIpkSpeed\\(\\d+\\)\\s+speed=(-?\\d+)");
+
+    /** 截断过长的日志行，避免一条脏日志把文件撑爆。 */
+    private static String clip(String s) {
+        if (s == null) return "";
+        String t = s.trim();
+        return t.length() <= 80 ? t : t.substring(0, 80) + "…";
+    }
     /**
      * logcat 内容正则：同时匹配转向灯和车速。
      *
@@ -105,12 +112,20 @@ final class AvmTurnLightLogObserver {
                         if (l == null) continue;
                         // 内容已由 logcat -e 原生过滤，这里再做一次粗筛+正则，
                         // 既防御不同版本的 -e 行为差异，也便于取具体数值。
+                        // 必须排除本类的输出：这条日志以前写成 "turnLight=N"，
+                        // 而本类监控的正是 turnLight=，于是自己写的内容被自己读到、
+                        // 再写一遍，指数级自我复制，最终刷爆日志把进程拖死。
+                        if (line.startsWith(TAG + "(") || line.contains("AvmTurnLightLog")) {
+                            continue;
+                        }
                         if (line.contains("turnLight=")) {
                             Matcher m = VALUE.matcher(line);
                             if (m.find()) {
                                 int value = parseValue(m.group(1));
                                 if (value >= 0) {
-                                    AppLog.i(TAG, "turnLight=" + value + " line=" + line.trim());
+                                    // 注意：日志里不能再出现 turnLight= 字面量
+                                    AppLog.i(TAG, "indicator value " + value
+                                            + " from: " + clip(line));
                                     l.onTurnLight(value);
                                 }
                             }

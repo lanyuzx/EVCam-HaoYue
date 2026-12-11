@@ -25,7 +25,22 @@ final class FisheyeUndistort {
     }
 
     /** 是否启用。关掉可对比原始画面，快速判断问题出在去畸变还是别处。 */
-    static final boolean ENABLED = false;
+    static boolean ENABLED = false;
+
+    /** 供界面/诊断读取当前是否开启。 */
+    static boolean isEnabled() {
+        return ENABLED;
+    }
+
+    /** 运行时开关（切换后清空映射表缓存，避免沿用旧参数的映射）。 */
+    static void setEnabled(boolean enabled) {
+        if (ENABLED != enabled) {
+            ENABLED = enabled;
+            sMap = null;
+            sMapW = -1;
+            sMapH = -1;
+        }
+    }
 
     /**
      * 鱼眼视场角（度）。
@@ -126,23 +141,27 @@ final class FisheyeUndistort {
         float thetaMax = (float) Math.toRadians(FOV_DEG / 2f);
         float tanMax = (float) Math.tan(thetaMax);
 
+        // 归一化基准用「对角线半径」：保证整幅画面（含四角）都落在 rn ≤ 1，
+        // 不需要再钳位。以前用 sqrt(u²+v²) 再钳到 1，四角全部被压到边缘，
+        // 画面上就出现放射状条纹。
+        float diagHalf = (float) Math.sqrt(halfW * halfW + halfH * halfH);
+
         for (int y = 0; y < h; y++) {
-            float v = (y - cy) / halfH;      // -1..1，纵向
+            float v = (y - cy) / diagHalf;   // 按对角线归一化
             int rowBase = y * w;
             for (int x = 0; x < w; x++) {
-                float u = (x - cx) / halfW;  // -1..1，横向
-                // 椭圆归一化半径：画布四边都对应 rn=1，不会被提前钳位。
-                // （对角方向 rn 会超过 1，那一圈按边缘处理，只影响四个角。）
-                float rn = (float) Math.sqrt(u * u + v * v);
-                if (rn > 1f) rn = 1f;
+                float u = (x - cx) / diagHalf;
+                float rn = (float) Math.sqrt(u * u + v * v);   // 0..1，四角正好 1
 
-                // 目标半径 → 入射角 → 源半径（等距鱼眼）
+                // 目标半径 → 入射角 → 源半径（等距鱼眼模型）
                 float theta = (float) Math.atan(rn * tanMax);
                 float rFish = theta / thetaMax;
+                rFish *= OUTPUT_ZOOM;   // 放大，裁掉边缘黑角
 
-                float scale = rn > 1e-6f ? rFish / rn : 1f;
-                int sx = Math.round(cx + u * scale * halfW);
-                int sy = Math.round(cy + v * scale * halfH);
+                float scale = rn > 1e-6f ? rFish / rn : OUTPUT_ZOOM;
+                // 源坐标同样按对角线半径还原
+                int sx = Math.round(cx + u * scale * diagHalf);
+                int sy = Math.round(cy + v * scale * diagHalf);
                 map[rowBase + x] = clampCoord(sy, h) * w + clampCoord(sx, w);
             }
         }

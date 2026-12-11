@@ -192,11 +192,31 @@ public final class CaptureProbe {
     }
 
     /** 一行摘要：root / 模块 / 进程 / socket / 帧 / 画面。 */
+    /** canConnect 返回 ✓/✗，这里转成布尔。 */
+    private static boolean isSocketOk(String marker) {
+        return "✓".equals(marker);
+    }
+
     public static String buildQuickLine(Context context) {
         StringBuilder sb = new StringBuilder(220);
         sb.append("机型=").append(Build.MODEL)
-                .append("(").append(Build.DEVICE).append('/').append(Build.PRODUCT).append(')')
-                .append(" hook=").append(AppConfig.isAvmHookDevice());
+                .append("(").append(Build.DEVICE).append('/').append(Build.PRODUCT).append(')');
+        // 按「实际在用哪条通道」输出，而不是按车型。
+        // 23 款也可能跑 EVS（车机自带 EVS HAL 时），此时 AVM 那些字段
+        // （ecarx_avm 进程、模块目录）本来就不该有值，显示出来只会让人误判。
+        boolean evsSocket = isSocketOk(canConnect(EvsRawClient.SOCKET_EVS));
+        boolean avmSocket = isSocketOk(canConnect(EvsRawClient.SOCKET_AVM));
+        // 23 款优先按 AVM 显示：它的诊断字段（ecarx_avm 进程、模块目录）
+        // 才是排查问题的关键，不能因为残留的 evcam_evs 被切成 EVS 视图。
+        boolean preferAvm = AppConfig.isAvmHookDevice() && avmSocket;
+        if (!preferAvm && (evsSocket || !AppConfig.isAvmHookDevice())) {
+            sb.append(" 通道=EVS");
+            sb.append(" root=").append(rootMarker());
+            sb.append(" 帧=").append(framesMarker());
+            return sb.toString();
+        }
+        sb.append(" hook=").append(AppConfig.isAvmHookDevice());
+        sb.append(" 通道=AVM");
         sb.append(" root=").append(rootMarker());
         sb.append(" 模块=").append(moduleMarker(context));
         sb.append(" 进程=").append(processMarker(false));
@@ -285,12 +305,50 @@ public final class CaptureProbe {
         sb.append('\n');
     }
 
+    /**
+     * 轻量模式下判断 root 通道：只做「能不能试」的判断，不执行会弹授权框的命令。
+     *
+     * <p>普通版启动时不希望一开机就弹 Magisk 授权，但又必须让日志说明这台车
+     * 到底哪条通道可用，否则现场拿到日志也不知道卡在哪。
+     */
+    static String describeRootProspect() {
+        int uid = android.os.Process.myUid();
+        if (uid == 2000) return "平台版 shell 身份（无需 su）";
+        if (uid == 0) return "已经是 root";
+        if (suBinaryExists()) {
+            return "su 存在，但本进程尚未授权（需要 Magisk 放行 EVCam）";
+        }
+        return "没有 su，只能依赖本地 ADB（127.0.0.1:5555）；"
+                + "需要车机预先 adb tcpip 5555 并把本 App 公钥写入 /data/misc/adb/adb_keys";
+    }
+
+    /** su 二进制是否存在：只查文件，不执行。 */
+    private static boolean suBinaryExists() {
+        for (String p : new String[]{
+                "/system/xbin/su", "/system/bin/su", "/sbin/su",
+                "/su/bin/su", "/debug_ramdisk/su", "/system/sbin/su"}) {
+            try {
+                if (new java.io.File(p).exists()) return true;
+            } catch (Throwable ignored) {
+            }
+        }
+        return false;
+    }
+
     private static void appendRootAndModule(StringBuilder sb, boolean withRoot) {
         sb.append("---------- Root / Magisk / 模块 ----------\n");
         sb.append("su 文件: ").append(suFiles()).append('\n');
         if (!withRoot) {
             sb.append("root 命令: 轻量模式未执行（避免弹 Magisk 授权）\n");
             sb.append("模块目录: ").append(dirExists("/data/adb/modules/evcam_avm_hook")).append('\n');
+            // 轻量模式也要说清「能不能拿 root、缺什么」。
+            // uid 是本进程的，不需要任何权限；不主动执行 su/adb，避免弹授权框。
+            int uid = android.os.Process.myUid();
+            sb.append("本进程 uid: ").append(uid)
+                    .append(uid == 2000 ? "（平台版 shell 身份，可直接用 root）"
+                            : (uid == 0 ? "（root）" : "（普通版，必须靠 su 或本地 ADB）"))
+                    .append('\n');
+            sb.append("root 通道: ").append(describeRootProspect()).append('\n');
             sb.append('\n');
             return;
         }
@@ -312,6 +370,31 @@ public final class CaptureProbe {
         sb.append("模块: ").append(oneLine(module)).append('\n');
         String avmPid = rootExec("pidof ecarx_avm 2>/dev/null || ps -A 2>/dev/null | grep -i ecarx_avm", 10_000);
         sb.append("ecarx_avm 进程: ").append(oneLine(avmPid)).append('\n');
+        // AVM 进程实际加载了哪些 vendor 库。
+        // 「本批次不是 LiteCamera」这类结论必须能自证：这里直接把库列表打出来，
+        // 判断 hook 该挂哪个 .so，不用再靠猜。
+        String avmLibs = rootExec(
+                "P=\"\"; for p in /proc/[0-9]*; do "
+                        + "c=$(tr '\\0' ' ' < $p/cmdline 2>/dev/null); set -- $c; "
+                        + "[ \"${1##*/}\" = ecarx_avm ] && P=\"$P ${p##*/}\"; done; "
+                        + "if [ -z \"$P\" ]; then echo NO_PROCESS; exit 0; fi; "
+                        + "PID=$(echo $P | cut -d' ' -f1); "
+                        + "cat /proc/$PID/maps 2>/dev/null | awk '{print $6}' "
+                        + "| grep -E '/vendor/lib|/system/lib|/odm/lib' | sort -u",
+                15_000);
+        sb.append("AVM 加载的库:\n");
+        String libs = oneLine(avmLibs);
+        if (libs.isEmpty() || libs.startsWith("(failed") || libs.contains("NO_PROCESS")) {
+            sb.append("  ").append(libs.isEmpty() ? "（读不到，进程未运行或无权限）" : libs).append('\n');
+        } else {
+            for (String one : libs.split("\\s+")) {
+                if (one.endsWith(".so")) {
+                    sb.append("  ").append(one)
+                            .append(one.contains("litecamdev") ? "   <-- hook 目标，存在" : "")
+                            .append('\n');
+                }
+            }
+        }
         String unix = rootExec("cat /proc/net/unix 2>/dev/null | grep -i evcam", 10_000);
         sb.append("/proc/net/unix: ").append(oneLine(unix)).append('\n');
         String selinux = rootExec("getenforce 2>&1", 5000);
@@ -344,6 +427,13 @@ public final class CaptureProbe {
         if (daemonLog != null && !daemonLog.trim().isEmpty()
                 && !daemonLog.contains("(empty or not readable)")) {
             sb.append("daemon.log 末尾:\n").append(clip(daemonLog, 2500)).append('\n');
+        }
+        // 把最常见的失败直接翻译成「该怎么办」。
+        // 现场日志里只出现一行英文异常，根本看不出是 ADB 没开还是签名不对。
+        if (daemonLog != null && daemonLog.contains("AdbAuthenticationFailed")) {
+            sb.append("诊断: 本地 ADB 认证被拒 → ")
+                    .append(AdbLocalShell.explainAuthFailure().replace("\n", " "))
+                    .append('\n');
         }
         sb.append('\n');
     }
@@ -437,13 +527,45 @@ public final class CaptureProbe {
     // ==================== 探测细节 ====================
 
     private static String rootMarker() {
+        // 平台版：shell 身份本身就是特权身份，直接算可用（不依赖 su 二进制）
+        // 平台版与 root 直接算可用。su 在平台版上本来就不可用，
+        // 这里不能再去看 su 二进制，否则会与“平台版有权限”自相矛盾。
+        int uid = android.os.Process.myUid();
+        if (uid == 2000) return "✓";
+        if (uid == 0) return "✓";
+        boolean hasSuBinary = false;
         for (String su : SU_CANDIDATES) {
             try {
-                if (new File(su).exists() && new File(su).canExecute()) return "✓";
+                if (new File(su).exists()) {
+                    hasSuBinary = true;
+                    if (new File(su).canExecute()) return "✓";
+                }
             } catch (Throwable ignored) {
             }
         }
-        return "?";
+        // 区分“这台车没 root”和“App 没拿到 root”，两种处理方式完全不同
+        if (!hasSuBinary) return "无su";
+        return "需授权";
+    }
+
+    /**
+     * 一句话说明「拿不到 root 该怎么办」，直接显示给车主。
+     *
+     * <p>现场最常见的情况就是这一条：装完 App 发现没画面，其实只是没做 root 授权。
+     *
+     * @return null 表示 root 正常，不需要提示
+     */
+    public static String rootHint() {
+        String m = rootMarker();
+        if ("✓".equals(m)) return null;
+        if ("无su".equals(m)) {
+            return "这台车没有可用的 su，EVCam 无法接管采集，需要先 root（Magisk）。";
+        }
+        if ("shell无su".equals(m)) {
+            return "App 已是 shell 身份但 su 不可执行，请检查 Magisk 是否放行。";
+        }
+        return "App 没有拿到 root：请在 Magisk 里允许 EVCam 使用 root，"
+                + "或给普通版做一次 ADB 授权。";
     }
 
     private static String suFiles() {
@@ -462,6 +584,15 @@ public final class CaptureProbe {
         } catch (Throwable ignored) {
         }
         String dir = dirExists("/data/adb/modules/evcam_avm_hook");
+        // dir=? 表示 Java 侧读不到（平台版读不了 /data/adb）。
+        // 这时再问一次 shell，避免把“读不到”显示成“没装”。
+        // 启动宽限期内不查：isModuleInstalled 要起一个 shell，会拖慢首屏。
+        if ("?".equals(dir) && !inStartupGrace()) {
+            try {
+                dir = AvmHookInstaller.isModuleInstalled() ? "✓(shell)" : "?";
+            } catch (Throwable ignored) {
+            }
+        }
         return "mark=" + marked + " dir=" + dir;
     }
 
@@ -481,9 +612,16 @@ public final class CaptureProbe {
     private static String processMarker(boolean withRoot) {
         String pid = findProcess("ecarx_avm");
         if (!"?".equals(pid)) return pid;
-        if (!withRoot) return "?";
+        // 自身进程读不到 /proc：用 root/shell 通道再确认一次，避免把
+        // “读不到”报成“没在运行”。仅在允许执行 root 命令时尝试，
+        // 普通版启动时不弹 Magisk 授权框。
+        if (!withRoot) return "?（读不到，未确认）";
         String out = rootExec("pidof ecarx_avm 2>/dev/null", 8000);
-        return out == null || out.trim().isEmpty() ? "not running" : "pid=" + oneLine(out);
+        if (out != null && !out.trim().isEmpty() && !out.startsWith("(failed")) {
+            return "pid=" + oneLine(out);
+        }
+        // 启动宽限期内还没探测完，不能断言“没在运行”
+        return inStartupGrace() ? "检测中…" : "not running";
     }
 
     /** 遍历 /proc 找进程名（无 root 时不一定成功）。 */
@@ -491,13 +629,19 @@ public final class CaptureProbe {
         try {
             File[] procs = new File("/proc").listFiles();
             if (procs == null) return "?";
+            boolean anyReadable = false;
             for (File p : procs) {
                 if (!p.getName().matches("\\d+")) continue;
                 String cmd = readSmall(new File(p, "cmdline"));
+                if (cmd != null && !cmd.isEmpty()) anyReadable = true;
                 if (cmd != null && cmd.contains(needle)) {
                     return "pid=" + p.getName();
                 }
             }
+            // 一个 cmdline 都读不到 → SELinux 挡住了，而不是进程不存在。
+            // 以前直接返回 "not running"，会给出误导性结论（日志里就出现过
+            // 「not running」和「进程里没有某个库」同时成立的自相矛盾）。
+            if (!anyReadable) return "?";
             return "not running";
         } catch (Throwable t) {
             return "?";
@@ -527,9 +671,32 @@ public final class CaptureProbe {
         }
     }
 
+    /**
+     * 启动后的宽限期：这段时间内采集链路还在建立，
+     * 把「还没开始」显示成「检测中」，而不是容易被误读成故障的 not running / -/-/-/-。
+     *
+     * <p>实测冷启动到四路出帧约 1.4 秒，留 5 秒余量足够。
+     */
+    private static final long STARTUP_GRACE_MS = 5000;
+
+    private static long sProcessStartedAt = 0;
+
+    private static boolean inStartupGrace() {
+        if (sProcessStartedAt == 0) {
+            // 用进程启动时间近似：uptimeMillis 减去 Process 已运行时长
+            long elapsed = android.os.SystemClock.elapsedRealtime()
+                    - android.os.Process.getElapsedCpuTime();
+            sProcessStartedAt = android.os.SystemClock.uptimeMillis();
+        }
+        return android.os.SystemClock.uptimeMillis() - sProcessStartedAt < STARTUP_GRACE_MS;
+    }
+
     private static String framesMarker() {
         String frames = EvsRecordingService.getEvsFrameCountSummary();
-        return frames == null || frames.isEmpty() ? "-/-/-/-" : frames;
+        if (frames == null || frames.isEmpty()) {
+            return inStartupGrace() ? "正在连接…" : "-/-/-/-";
+        }
+        return frames;
     }
 
     private static long lastFrameAgeMs() {

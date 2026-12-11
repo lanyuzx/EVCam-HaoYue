@@ -80,30 +80,40 @@ public final class AvmModuleInstaller {
                 return new Result(false, "内置模块内容不完整（缺 module.prop 或 hook so）");
             }
 
-            // 2. 用 root 把已解好的文件搬进 Magisk 模块目录。
-            //    先复制到 .staging，校验通过再原子替换，避免把旧模块弄没。
+            // 2. 把已解好的文件搬进 Magisk 模块目录。
+            //    多级降级：任何一级成功都算装好，避免卡在单一失败点。
+            //      A. staging + 校验 + 原子替换（最安全，可回滚）
+            //      B. 原子替换失败 → 清空目标后直接复制
+            //      C. /data/adb/modules 不可写 → 改写 /data/adb/modules_update
             String dir = replace ? MODULE_ROOT : UPDATE_DIR;
             String src = stageDir.getAbsolutePath();
             String script =
-                    "DST='" + dir + "'; "
-                            + "STG='" + dir + ".staging'; "
-                            + "SRC='" + src + "'; "
+                    "SRC='" + src + "'; "
                             + "[ -f \"$SRC/module.prop\" ] || { echo INSTALL_NO_SRC; exit 10; }; "
-                            + "rm -rf \"$STG\"; mkdir -p \"$STG\" || { echo INSTALL_MKDIR_FAIL; exit 11; }; "
-                            // 复制文件：cp -R 优先，busybox cp 备份（Android 9 一定有其中之一）
-                            + "cp -R \"$SRC/.\" \"$STG/\" 2>/dev/null "
-                            + "|| busybox cp -R \"$SRC/.\" \"$STG/\" 2>/dev/null "
-                            + "|| { echo INSTALL_COPY_FAIL; rm -rf \"$STG\"; exit 12; }; "
-                            + "[ -f \"$STG/module.prop\" ] && "
-                            + "[ -f \"$STG/system/vendor/lib64/evcam_avm_hook.so\" ] "
-                            + "|| { echo INSTALL_VERIFY_FAIL; rm -rf \"$STG\"; exit 13; }; "
-                            // 原子替换，失败可回滚
-                            + "rm -rf \"$DST.bak\"; "
-                            + "[ -d \"$DST\" ] && mv \"$DST\" \"$DST.bak\" 2>/dev/null; "
-                            + "if ! mv \"$STG\" \"$DST\" 2>/dev/null; then "
-                            + "  [ -d \"$DST.bak\" ] && mv \"$DST.bak\" \"$DST\" 2>/dev/null; "
-                            + "  echo INSTALL_MOVE_FAIL; exit 14; fi; "
-                            + "rm -rf \"$DST.bak\"; "
+                            + "try_install() { "
+                            + "D=\"$1\"; S=\"$1.staging\"; "
+                            + "rm -rf \"$S\" 2>/dev/null; mkdir -p \"$S\" 2>/dev/null || return 11; "
+                            + "cp -R \"$SRC/.\" \"$S/\" 2>/dev/null "
+                            + "|| busybox cp -R \"$SRC/.\" \"$S/\" 2>/dev/null "
+                            + "|| cp -r \"$SRC/.\" \"$S/\" 2>/dev/null "
+                            + "|| { rm -rf \"$S\" 2>/dev/null; return 12; }; "
+                            + "{ [ -f \"$S/module.prop\" ] && [ -f \"$S/system/vendor/lib64/evcam_avm_hook.so\" ]; } "
+                            + "|| { rm -rf \"$S\" 2>/dev/null; return 13; }; "
+                            + "rm -rf \"$D.bak\" 2>/dev/null; "
+                            + "[ -d \"$D\" ] && mv \"$D\" \"$D.bak\" 2>/dev/null; "
+                            + "if mv \"$S\" \"$D\" 2>/dev/null; then rm -rf \"$D.bak\" 2>/dev/null; return 0; fi; "
+                            + "[ -d \"$D.bak\" ] && mv \"$D.bak\" \"$D\" 2>/dev/null; "
+                            + "rm -rf \"$S\" 2>/dev/null; "
+                            + "mkdir -p \"$D\" 2>/dev/null || return 14; "
+                            + "cp -R \"$SRC/.\" \"$D/\" 2>/dev/null "
+                            + "|| busybox cp -R \"$SRC/.\" \"$D/\" 2>/dev/null; "
+                            + "{ [ -f \"$D/module.prop\" ] && [ -f \"$D/system/vendor/lib64/evcam_avm_hook.so\" ]; } "
+                            + "|| return 14; "
+                            + "return 0; }; "
+                            + "if try_install '" + MODULE_ROOT + "'; then DST='" + MODULE_ROOT + "'; "
+                            + "elif try_install '" + UPDATE_DIR + "'; then DST='" + UPDATE_DIR + "'; "
+                            + "echo INSTALL_USED_UPDATE; "
+                            + "else echo INSTALL_MKDIR_FAIL; exit 11; fi; "
                             + "chmod 755 \"$DST/service.sh\" \"$DST/customize.sh\" 2>/dev/null; "
                             + "chmod 755 \"$DST/system/vendor/bin/ecarx_avm\" "
                             + "\"$DST/system/vendor/bin/ecarx_avm.real\" 2>/dev/null; "
@@ -132,16 +142,32 @@ public final class AvmModuleInstaller {
                 return new Result(false, adapt);
             }
 
-            // 3. 校验落地
+            // 3. 校验落地。
+            //    注意：脚本可能降级写到 modules_update，所以两个位置都要查，
+            //    否则会在“其实装成功了”的情况下误报校验失败。
             String verify = EvsCaptureStarter.runRootCommand(context,
-                    "test -f " + dir + "/module.prop && test -f " + dir
-                            + "/system/vendor/lib64/evcam_avm_hook.so && echo VERIFY_OK");
-            boolean ok = verify != null && verify.contains("VERIFY_OK");
-            AppLog.i(TAG, "install -> " + dir + " ok=" + ok + " out=" + out.trim());
-            if (!ok) {
-                return new Result(false, "文件未落地，校验失败");
+                    "for d in " + MODULE_ROOT + " " + UPDATE_DIR + "; do "
+                            + "if [ -f \"$d/module.prop\" ] && "
+                            + "[ -f \"$d/system/vendor/lib64/evcam_avm_hook.so\" ]; then "
+                            + "echo VERIFY_OK:$d; fi; done");
+            String verifiedDir = null;
+            if (verify != null) {
+                for (String line : verify.split("\n")) {
+                    String t2 = line.trim();
+                    if (t2.startsWith("VERIFY_OK:")) {
+                        verifiedDir = t2.substring("VERIFY_OK:".length()).trim();
+                    }
+                }
             }
-            return new Result(true, "模块已写入 " + dir + (adapt == null ? "" : "（" + adapt + "）"));
+            boolean ok = verifiedDir != null;
+            AppLog.i(TAG, "install -> " + dir + " verified=" + verifiedDir
+                    + " out=" + (out == null ? "null" : out.trim()));
+            if (!ok) {
+                return new Result(false, "文件未落地，校验失败（"
+                        + MODULE_ROOT + " 与 " + UPDATE_DIR + " 都没有关键文件）");
+            }
+            return new Result(true, "模块已写入 " + verifiedDir
+                    + (adapt == null ? "" : "（" + adapt + "）"));
         } catch (Throwable t) {
             AppLog.e(TAG, "install failed", t);
             return new Result(false, String.valueOf(t));

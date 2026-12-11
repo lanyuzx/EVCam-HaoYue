@@ -88,6 +88,8 @@ public class BlindSpotService extends Service {
     private volatile long avmLastTurnAt;
     /** 最近一次读到的车速（km/h），来自 AVM 状态日志，每秒更新。 */
     private volatile int lastVehicleSpeedKmh;
+    /** 上次处理的方向灯值，用于去重：原厂日志会持续重复上报同一个值。 */
+    private volatile int lastTurnLightValue = Integer.MIN_VALUE;
     /** 是否已经收到过车速；没收到时不做车速判断，避免启动初期误拦补盲。 */
     private volatile boolean speedKnown;
     /** 最近一次收到车速的时间（uptime），用于判断数据是否已过期。 */
@@ -785,9 +787,13 @@ public class BlindSpotService extends Service {
             public void onTurnLight(int indicators) {
                 if (!appConfig.isBlindSpotGlobalEnabled()) return;
                 if (!appConfig.isTurnSignalLinkageEnabled()) return;
+                // 只在上报值变化时处理。原厂日志里 turnLight 会持续重复上报，
+                // 每帧都走一遍会让日志和 UI 都被刷爆。
+                if (indicators == lastTurnLightValue) return;
+                lastTurnLightValue = indicators;
                 // 回调在日志读取线程；窗口创建和动画必须在主线程执行，
                 // 否则会抛 "Animators may only be run on Looper threads"。
-                AppLog.i(TAG, "turnLog -> onAvmStateChanged(" + indicators + ")");
+                AppLog.i(TAG, "turn light changed -> " + indicators);
                 mainHandler.post(() -> onAvmStateChanged(-1, indicators));
             }
 

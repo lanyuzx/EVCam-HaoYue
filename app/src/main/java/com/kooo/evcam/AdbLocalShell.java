@@ -111,11 +111,35 @@ public class AdbLocalShell {
                 String text = output.toString("UTF-8");
                 AppLog.i(TAG, "adb command done: " + text.trim());
                 return text;
+            } catch (Exception e) {
+                // 认证被拒是最常见的一种失败，且修法很明确：需要先开通本地 ADB 并授权。
+                // 原样抛出只会得到一行英文异常，现场看不到该做什么。
+                String name = e.getClass().getSimpleName();
+                if (name.contains("AdbAuthenticationFailed")) {
+                    AppLog.w(TAG, "local adb auth rejected: " + explainAuthFailure());
+                }
+                throw e;
             } finally {
                 try { if (stream != null) stream.close(); } catch (Exception ignored) {}
                 try { if (connection != null) connection.close(); } catch (Exception ignored) {}
                 try { socket.close(); } catch (Exception ignored) {}
             }
         }
+    }
+
+    /**
+     * 本地 ADB 认证失败时给车主看的说明。
+     *
+     * <p>普通版没有 shell 身份，只能靠 127.0.0.1:5555 拿 root。这条路要求车机
+     * 事先执行过 {@code adb tcpip 5555}，并且把本 App 的公钥写进
+     * {@code /data/misc/adb/adb_keys}。U 盘安装的车机通常两件都没做，
+     * 于是必然认证被拒——这与 App 本身无关。
+     */
+    static String explainAuthFailure() {
+        return "本地 ADB 认证被拒。普通版需要先开通车机本地 ADB 并授权本 App：\n"
+                + "1) 车机执行 adb tcpip 5555\n"
+                + "2) 把 App 生成的公钥写入 /data/misc/adb/adb_keys\n"
+                + "3) 重启后重试\n"
+                + "如果车机是同一固件，改装平台版可跳过以上全部步骤（直接获得 shell 身份）。";
     }
 }

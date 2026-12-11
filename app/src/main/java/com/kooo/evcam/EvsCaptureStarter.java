@@ -137,13 +137,17 @@ public class EvsCaptureStarter {
         }
         String[] candidates = {
                 "su", "/system/xbin/su", "/system/bin/su", "/sbin/su",
-                "/su/bin/su", "/debug_ramdisk/su"
+                "/su/bin/su", "/debug_ramdisk/su", "/product/bin/su"
         };
         boolean ok = false;
         StringBuilder errors = new StringBuilder();
         for (String su : candidates) {
             try {
-                Process p = new ProcessBuilder(su, "0", "id")
+                // 必须经 sh 调用，不能直接 exec。
+                // 实车日志里 "/sbin/su: ;"（存在但无输出）就是这样来的：
+                // Magisk 的 su 采用非标准入口，ProcessBuilder(su, "0", "id")
+                // 直接 exec 能启动进程却拿不到 uid=0，而 sh -c "su 0 id" 正常。
+                Process p = new ProcessBuilder("sh", "-c", su + " 0 id")
                         .redirectErrorStream(true).start();
                 String out = readProcess(p, 3000);
                 if (out.contains("uid=0")) {
@@ -154,6 +158,28 @@ public class EvsCaptureStarter {
                 errors.append(su).append(": ").append(out.trim()).append("; ");
             } catch (Throwable t) {
                 errors.append(su).append(": ").append(t.getMessage()).append("; ");
+            }
+        }
+        // 兜底：Magisk 装在非标准位置时，常规路径都拿不到 uid=0，
+        // 但 magisk 自带的 su 一定可用。日志里五次 "root unavailable"
+        // 就是这个场景，用户已确认 Magisk 已装且已授权。
+        if (!ok) {
+            for (String m : new String[]{"magisk", "/sbin/magisk",
+                    "/debug_ramdisk/magisk", "/system/bin/magisk", "/sbin/.magisk/magisk"}) {
+                try {
+                    Process p = new ProcessBuilder("sh", "-c", m + " su 0 id")
+                            .redirectErrorStream(true).start();
+                    String out = readProcess(p, 3000);
+                    if (out.contains("uid=0")) {
+                        sSuPath = m + " su";
+                        ok = true;
+                        errors.append("magisk-su: ok; ");
+                        break;
+                    }
+                    errors.append(m).append(" su: ").append(out.trim()).append("; ");
+                } catch (Throwable t) {
+                    errors.append(m).append(" su: ").append(t.getMessage()).append("; ");
+                }
             }
         }
         sSuError = errors.toString();
@@ -247,13 +273,26 @@ public class EvsCaptureStarter {
      * 供 360/倒车避让时调用，避免原生 AVM 打开同一个摄像头时卡死。
      */
     public static Result stopDaemon(Context context) {
-        if (AppConfig.isAvmHookDevice()) {
+        // 23 款（纯 AVM hook）保持原样：hook 跑在原厂进程里，没有 EVS daemon 可停，
+        // 绝不能执行任何 kill —— 改造前就是直接返回，这里必须保持不变。
+        if (isAvmHookOnlyMode()) {
             sLastStatus = "hook: keep running";
             return new Result(true, "AVM hook untouched");
         }
+        // 24 款等 EVS 车型：真的要把 daemon 停掉、释放摄像头，否则 360 卡死。
+        if (!isEvsSocketAvailable() && !EvsRecordingService.isRunning()) {
+            sLastStatus = "stop: nothing to stop";
+            return new Result(true, "no EVS daemon");
+        }
         sLastStatus = "stop: starting";
         try {
-            String command = "killall evs_camera_daemon 2>/dev/null; echo DAEMON_STOPPED";
+            // 先要求 daemon 自己退出，再兜底 killall；两条都做，确保摄像头真的释放。
+            String command = "killall evs_camera_daemon 2>/dev/null; "
+                    + "i=0; while pidof evs_camera_daemon >/dev/null 2>&1 && [ $i -lt 10 ]; do "
+                    + "sleep 1; i=$((i+1)); done; "
+                    + "pidof evs_camera_daemon >/dev/null 2>&1 && kill -9 $(pidof evs_camera_daemon) 2>/dev/null; "
+                    + "sleep 1; "
+                    + "if pidof evs_camera_daemon >/dev/null 2>&1; then echo DAEMON_STILL_RUNNING; else echo DAEMON_STOPPED; fi";
             String output = runRootWithTimeout(context, command, 12000);
             AppLog.i(TAG, "daemon stop output: " + output);
             sLastStatus = "stop: " + output.trim();
@@ -267,10 +306,28 @@ public class EvsCaptureStarter {
 
     /** 检查当前数据源 socket 是否已在监听（EVS daemon 或 23 款 AVM hook）。 */
     public static boolean isSocketAvailable() {
-        if (!AppConfig.isAvmHookDevice()) {
-            return isSocketAvailable(EvsRawClient.SOCKET_EVS);
+        // 保持 23 款原有行为完全不变：纯 hook 车型只查 AVM socket。
+        // 24 款等「代号相同但走 EVS」的批次，用 anyCaptureSocketAvailable() 判断，
+        // 不要在这里混进来——这个方法被十几处「是否需要停/重启 daemon」引用，
+        // 语义一旦变化会把 23 款的既有流程带偏。
+        if (isAvmHookOnlyMode()) {
+            for (String name : CarFirmwareAdapter.avmSocketCandidates()) {
+                if (isSocketAvailable(name)) return true;
+            }
+            return false;
         }
-        // 23 款：优先尝试所有候选 socket 名，兼容不同批次。
+        return isSocketAvailable(EvsRawClient.SOCKET_EVS);
+    }
+
+    /**
+     * 任意采集通道是否在跑（EVS 或 AVM 都算）。
+     *
+     * <p>只用于「24 款是不是走 EVS」这类需要两边都看的地方；
+     * 判断 daemon 是否需要重启请继续用 {@link #isSocketAvailable()}。
+     */
+    public static boolean anyCaptureSocketAvailable() {
+        if (isSocketAvailable(EvsRawClient.SOCKET_EVS)) return true;
+        if (!AppConfig.isAvmHookDevice()) return false;
         for (String name : CarFirmwareAdapter.avmSocketCandidates()) {
             if (isSocketAvailable(name)) return true;
         }
@@ -282,6 +339,92 @@ public class EvsCaptureStarter {
     }
 
     /** 判断任意抽象 socket 能否连接（供环境探测使用）。 */
+    public static boolean isEvsSocketAvailable() {
+        return isSocketAvailable(EvsRawClient.SOCKET_EVS);
+    }
+
+    /**
+     * 是否属于「纯 AVM hook 车型」：车型判定是 AVM hook，且确实没有 EVS 通道在跑。
+     *
+     * <p>24 款的固件代号与 23 款相同，会被判成 AVM hook，但它实际靠 EVS 取流。
+     * 所以不能只看车型，必须同时确认「EVS socket 不在监听」，
+     * 否则会在错误的地方跳过启动/停止/重启，导致 360 卡死或断流后无法自愈。
+     */
+    /**
+     * 是否属于「纯 AVM hook 车型」：车型判定是 AVM hook，且没有 EVS 通道在跑。
+     *
+     * <p>24 款的固件代号与 23 款相同，都会被判成 AVM hook，只能靠运行时信号区分。
+     * 判断顺序很重要，直接决定 23 款会不会被误伤：
+     * <ol>
+     *   <li>AVM hook socket 已经在监听 → 确定是 23 款 hook 在跑，直接返回 true。
+     *       这一条必须放在最前：只要 hook 起来了，就绝不能被 EVS 的残留判反。</li>
+     *   <li>AVM socket 没起来时，再看 EVS socket：有 EVS 说明是 24 款这类真 EVS 车。</li>
+     *   <li>两者都没有（刚装完、都还没启动）→ 按车型当成纯 hook 车型，
+     *       与改造前的行为一致，保证 23 款的既有流程完全不变。</li>
+     * </ol>
+     */
+    public static boolean isAvmHookOnlyMode() {
+        return isAvmHookOnlyMode(false);
+    }
+
+    /**
+     * @param fresh true 时忽略缓存，立即探测。360 让位这类不能延迟的场景用它。
+     */
+    public static boolean isAvmHookOnlyMode(boolean fresh) {
+        if (!AppConfig.isAvmHookDevice()) return false;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!fresh && sHookOnlyCachedAt != 0 && now - sHookOnlyCachedAt < HOOK_ONLY_CACHE_MS) {
+            return sHookOnlyCached;
+        }
+        boolean result;
+        // 1) hook 已经在监听：一定是 23 款，优先级最高。
+        //    这一条必须最先判：23 款只要 hook 起来了，就不能被任何残留 socket 判反。
+        if (isAvmSocketAvailable()) {
+            result = true;
+        } else if (isEvsModeConfirmedOnThisUnit()) {
+            // 2) 本机曾经稳定走过 EVS：按 EVS 车处理（24 款这类批次）。
+            result = false;
+        } else {
+            // 3) 其余情况一律按 23 款 hook 车型处理 —— 这是改造前的行为，
+            //    保证 23 款刚开机、hook 还没起来时不会被误判成 EVS 车。
+            //    以前这里直接看 evcam_evs 是否存在，只要有个残留 socket
+            //    就会把 23 款判成 EVS，导致整个 hook 路径被跳过。
+            result = true;
+        }
+        sHookOnlyCached = result;
+        sHookOnlyCachedAt = now;
+        return result;
+    }
+
+    /** isAvmHookOnlyMode 的短时缓存，避免高频 socket 探测。 */
+    private static final long HOOK_ONLY_CACHE_MS = 1500;
+    private static volatile boolean sHookOnlyCached = false;
+    private static volatile long sHookOnlyCachedAt = 0;
+
+    /**
+     * 本机是否「确认走 EVS」。
+     *
+     * <p>判据不是“有没有 evcam_evs socket”——23 款残留一个 socket 就会因此
+     * 被误判成 EVS 车、跳过整个 hook 路径。这里改成看“EVS 是否真的出过帧”：
+     * 只有真正取到过画面，才认为这台车靠 EVS 工作。
+     */
+    private static boolean isEvsModeConfirmedOnThisUnit() {
+        try {
+            // 出过帧 = EVS 真的在工作，而不是仅仅有个 socket
+            return EvsRecordingService.getEvsLastFrameUptime() != 0;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+
+    public static boolean isAvmSocketAvailable() {
+        if (isSocketAvailable(EvsRawClient.SOCKET_AVM)) return true;
+        for (String name : CarFirmwareAdapter.avmSocketCandidates()) {
+            if (isSocketAvailable(name)) return true;
+        }
+        return false;
+    }
     public static boolean canConnectAbstract(String name) {
         android.net.LocalSocket socket = new android.net.LocalSocket();
         try {
@@ -308,9 +451,11 @@ public class EvsCaptureStarter {
      */
     public static Result ensure(Context context) {
         sForceUsed = false;
-        // 23 款：AVM hook 由外部加载，App 不启动/重启任何采集进程。
-        if (AppConfig.isAvmHookDevice()) {
-            boolean ok = isSocketAvailable();
+        // 只有「确认是纯 AVM hook 车型」才跳过：判断依据是 AVM socket 在、且没有 EVS 通道。
+        // 24 款的固件代号与 23 款相同会被判成 AVM hook，但它实际靠 EVS 取流，
+        // 按车型直接返回会让它永远等不到 daemon。
+        if (isAvmHookOnlyMode()) {
+            boolean ok = isAvmSocketAvailable();
             sLastStatus = ok ? "hook: running" : "hook: waiting";
             return new Result(ok, ok ? "AVM hook running" : "AVM hook not running");
         }
@@ -635,17 +780,32 @@ public class EvsCaptureStarter {
         try {
             if (canRunDaemonDirectly()) {
                 String direct = runShellDirect(command, timeoutMs);
+                // 只有明确失败才回退。空输出不等于失败：
+                // mkdir / cp / chmod 这类命令成功时就是没有输出，
+                // 以前把空输出当失败，会导致 shell 身份能装模块却被判成不可用，
+                // 白白回退到 su，而 su 在本机又完全不可用。
                 if (direct != null && !direct.startsWith("(failed")) {
                     return direct;
                 }
-                AppLog.w(TAG, "shell direct exec failed, fallback: "
+                AppLog.w(TAG, "shell direct exec failed: "
                         + (direct == null ? "null" : direct));
             }
             if (canExecuteSu()) {
-                return runDirectSu(command, timeoutMs);
+                String suOut = runDirectSu(command, timeoutMs);
+                if (suOut != null && !suOut.trim().isEmpty()) {
+                    return suOut;
+                }
+                AppLog.w(TAG, "su produced no output, trying local adb");
             }
             if (context == null) {
                 return "(failed: no root channel and no context for adb)";
+            }
+            // 平台版是 shell 身份，本身就有权限，不该退到本地 ADB：
+            // 车机的 adbd 通常没开 tcpip，认证必被拒，只会白刷一堆
+            // “local adb auth rejected”。走到这里说明 shell 也失败了，
+            // 直接把失败原因带回去，比再转一圈 ADB 更有用。
+            if (android.os.Process.myUid() == 2000) {
+                return "(failed: platform shell exec failed, skip adb)";
             }
             return AdbLocalShell.runRoot(context, "su 0 sh -c '" + command + "'");
         } catch (Throwable t) {
@@ -670,7 +830,8 @@ public class EvsCaptureStarter {
             String out = readProcess(p, timeoutMs);
             // 命令不存在/被拒时常见输出，视为失败以便回退
             String lower = out == null ? "" : out.toLowerCase(java.util.Locale.US);
-            if (lower.contains("permission denied") || lower.contains("not found")) {
+            if (lower.contains("permission denied") || lower.contains("not found")
+                    || lower.contains("operation not permitted")) {
                 return "(failed: direct exec: " + out.trim() + ")";
             }
             return out;
@@ -721,8 +882,8 @@ public class EvsCaptureStarter {
      * 供录制服务看门狗在 daemon 崩溃或断流时调用。
      */
     public static Result restartDaemon(Context context) {
-        if (AppConfig.isAvmHookDevice()) {
-            boolean ok = isSocketAvailable();
+        if (isAvmHookOnlyMode()) {
+            boolean ok = isAvmSocketAvailable();
             sLastStatus = ok ? "hook: running" : "hook: waiting";
             return new Result(ok, ok ? "AVM hook running" : "AVM hook not running");
         }

@@ -358,6 +358,29 @@ public class EvsRawClient {
         }
     }
 
+    /** 每路一个去畸变输出缓冲，避免每帧新建 Bitmap。 */
+    private final Bitmap[] undistortBuffers = new Bitmap[4];
+
+    /**
+     * 对预览帧做鱼眼拉直，复用缓冲。
+     *
+     * @return 拉直后的 Bitmap；失败时返回原图
+     */
+    private Bitmap undistortPreview(int cam, Bitmap src) {
+        try {
+            int w = src.getWidth(), h = src.getHeight();
+            Bitmap dst = undistortBuffers[cam];
+            if (dst == null || dst.getWidth() != w || dst.getHeight() != h
+                    || dst.isRecycled()) {
+                dst = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                undistortBuffers[cam] = dst;
+            }
+            return FisheyeUndistort.apply(src, dst) ? dst : src;
+        } catch (Throwable t) {
+            return src;
+        }
+    }
+
     /** 独立转换线程：逐个机位把最新待转换帧做成 Bitmap 回调。 */
     private void convertLoop() {
         // 纯录制时用低优先级让位给 socket 读；有预览/补盲订阅时需要及时出帧，
@@ -382,6 +405,11 @@ public class EvsRawClient {
                     long convertStart = System.nanoTime();
                     bitmap = convertToBitmap(cam, frame.width, frame.height,
                             frame.format, frame.stride, frame.data, frame.size);
+                    // 鱼眼拉直：把弯曲的画面重投影成接近平面的画面。
+                    // 只处理预览，录制仍走原始帧，避免拉直影响取证画面。
+                    if (bitmap != null && FisheyeUndistort.isEnabled()) {
+                        bitmap = undistortPreview(cam, bitmap);
+                    }
                     previewConvertNanos += System.nanoTime() - convertStart;
                     previewFrames++;
                 } finally {
