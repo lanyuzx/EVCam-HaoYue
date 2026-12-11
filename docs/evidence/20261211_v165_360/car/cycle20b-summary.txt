@@ -1,0 +1,64 @@
+start 2026-12-11 22:03:50
+done 2026-12-11 22:08:16
+===MARKS
+cycle 1 enter 22:03:50
+cycle 1 exit 22:04:03 eng=10552 app=10607 daemon= tmp=4 bytes=37359454
+cycle 2 enter 22:04:03
+cycle 2 exit 22:04:16 eng=10552 app=10607 daemon= tmp=4 bytes=45977315
+cycle 3 enter 22:04:16
+cycle 3 exit 22:04:30 eng=10552 app=10607 daemon= tmp=4 bytes=54762239
+cycle 4 enter 22:04:30
+cycle 4 exit 22:04:43 eng=10552 app=10607 daemon= tmp=4 bytes=63400930
+cycle 5 enter 22:04:43
+cycle 5 exit 22:04:56 eng=10552 app=10607 daemon= tmp=4 bytes=72269300
+cycle 6 enter 22:04:56
+cycle 6 exit 22:05:10 eng=10552 app=10607 daemon= tmp=4 bytes=80937169
+cycle 7 enter 22:05:10
+cycle 7 exit 22:05:23 eng=10552 app=10607 daemon= tmp=4 bytes=89558641
+cycle 8 enter 22:05:23
+cycle 8 exit 22:05:36 eng=10552 app=10607 daemon= tmp=4 bytes=98161079
+cycle 9 enter 22:05:36
+cycle 9 exit 22:05:49 eng=10552 app=10607 daemon= tmp=4 bytes=106790060
+cycle 10 enter 22:05:50
+cycle 10 exit 22:06:03 eng=10552 app=10607 daemon= tmp=4 bytes=115493747
+cycle 11 enter 22:06:03
+cycle 11 exit 22:06:16 eng=10552 app=10607 daemon= tmp=4 bytes=6308305
+cycle 12 enter 22:06:16
+cycle 12 exit 22:06:30 eng=10552 app=10607 daemon= tmp=4 bytes=14877086
+cycle 13 enter 22:06:30
+cycle 13 exit 22:06:43 eng=10552 app=10607 daemon= tmp=4 bytes=23645962
+cycle 14 enter 22:06:43
+cycle 14 exit 22:06:56 eng=10552 app=10607 daemon= tmp=4 bytes=32054029
+cycle 15 enter 22:06:56
+cycle 15 exit 22:07:09 eng=10552 app=10607 daemon= tmp=4 bytes=40765912
+cycle 16 enter 22:07:10
+cycle 16 exit 22:07:23 eng=10552 app=10607 daemon= tmp=4 bytes=49426726
+cycle 17 enter 22:07:23
+cycle 17 exit 22:07:36 eng=10552 app=10607 daemon= tmp=4 bytes=58073804
+cycle 18 enter 22:07:36
+cycle 18 exit 22:07:49 eng=10552 app=10607 daemon= tmp=4 bytes=66753201
+cycle 19 enter 22:07:49
+cycle 19 exit 22:08:03 eng=10552 app=10607 daemon= tmp=4 bytes=75329790
+cycle 20 enter 22:08:03
+cycle 20 exit 22:08:16 eng=10552 app=10607 daemon= tmp=4 bytes=83868717
+===FILES
+cycle=1 tmp=4 bytes=37359454
+cycle=2 tmp=4 bytes=45977315
+cycle=3 tmp=4 bytes=54762239
+cycle=4 tmp=4 bytes=63400930
+cycle=5 tmp=4 bytes=72269300
+cycle=6 tmp=4 bytes=80937169
+cycle=7 tmp=4 bytes=89558641
+cycle=8 tmp=4 bytes=98161079
+cycle=9 tmp=4 bytes=106790060
+cycle=10 tmp=4 bytes=115493747
+cycle=11 tmp=4 bytes=6308305
+cycle=12 tmp=4 bytes=14877086
+cycle=13 tmp=4 bytes=23645962
+cycle=14 tmp=4 bytes=32054029
+cycle=15 tmp=4 bytes=40765912
+cycle=16 tmp=4 bytes=49426726
+cycle=17 tmp=4 bytes=58073804
+cycle=18 tmp=4 bytes=66753201
+cycle=19 tmp=4 bytes=75329790
+cycle=20 tmp=4 bytes=83868717

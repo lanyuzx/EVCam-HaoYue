@@ -1,0 +1,1414 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 0b1a981..5cfa422 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -50,7 +50,7 @@ android {
+         minSdk = 28
+         targetSdk = 36
+         versionCode = 164
+-        versionName = "1.7.3-test-1211-root-recovery"
++        versionName = "1.7.3-test-12112144"
+         buildConfigField("String", "LEGACY_LICENSE_SECRET", "\"$legacySecret\"")
+ 
+ 
+diff --git a/app/src/main/java/com/kooo/evcam/EvsHookHealth.java b/app/src/main/java/com/kooo/evcam/EvsHookHealth.java
+new file mode 100644
+index 0000000..c79f79e
+--- /dev/null
++++ b/app/src/main/java/com/kooo/evcam/EvsHookHealth.java
+@@ -0,0 +1,25 @@
++package com.kooo.evcam;
++
++/**
++ * 原厂引擎接管后的健康判定（纯函数，便于 JVM 单测锁死）。
++ *
++ * <p>实车 2026-12-11：{@code /proc/net/unix} 会同时列出监听端和每个已连接客户端，
++ * 有客户端时 {@code grep -c '@evcam_evs_hook'} 是 2、3……而不是 1。
++ * 旧代码要求等于 1，导致接管成功后仍被判 unhealthy，随后 deferred restore
++ * 把刚接管的引擎杀掉。这里只要求 socket 计数 {@code > 0}。
++ */
++public final class EvsHookHealth {
++
++    private EvsHookHealth() {
++    }
++
++    /**
++     * @param engineCount {@code pidof evsrenderengine} 的进程数，必须恰好 1
++     * @param appCount    {@code pidof evsapp} 的进程数，必须恰好 1
++     * @param socketCount {@code grep -c '@evcam_evs_hook' /proc/net/unix} 的结果，
++     *                    监听端 + 任意客户端都算，必须 &gt; 0
++     */
++    public static boolean isHealthy(int engineCount, int appCount, int socketCount) {
++        return engineCount == 1 && appCount == 1 && socketCount > 0;
++    }
++}
+diff --git a/app/src/main/java/com/kooo/evcam/EvsHookShareController.java b/app/src/main/java/com/kooo/evcam/EvsHookShareController.java
+index ee39167..0d92132 100644
+--- a/app/src/main/java/com/kooo/evcam/EvsHookShareController.java
++++ b/app/src/main/java/com/kooo/evcam/EvsHookShareController.java
+@@ -200,7 +200,7 @@ public final class EvsHookShareController {
+                 markTakeover();
+                 String out = runPriv(
+                         "sh " + writeStartScript(so));
+-                if (!out.contains("HOOK_STARTED") || !isHealthyLocked()) {
++                if (!out.contains("HOOK_STARTED") || !awaitHealthyLocked(3000)) {
+                     AppLog.w(TAG, "hook start failed: " + out.trim());
+                     restoreStockLocked();
+                     failed = true;
+@@ -270,13 +270,42 @@ public final class EvsHookShareController {
+                     "grep -c '@" + SOCKET + "' /proc/net/unix 2>/dev/null || true").trim();
+             int engineCount = engine.isEmpty() ? 0 : engine.split("\\s+").length;
+             int appCount = app.isEmpty() ? 0 : app.split("\\s+").length;
+-            return engineCount == 1 && appCount == 1 && "1".equals(socket);
++            int socketCount = 0;
++            try {
++                socketCount = Integer.parseInt(socket);
++            } catch (Throwable ignored) {
++            }
++            // /proc/net/unix 里的抽象 socket 会同时列出监听端和每个已连接客户端，
++            // 因此有客户端时计数是 2、3……而不是 1（2026-12-11 实车：
++            // 严格的 "1".equals 让接管成功后仍判 unhealthy，随后 deferred restore
++            // 把刚接管的引擎杀掉）。这里只要求监听/连接存在。
++            boolean healthy = EvsHookHealth.isHealthy(engineCount, appCount, socketCount);
++            if (!healthy) {
++                AppLog.w(TAG, "health check: engine=" + engineCount
++                        + " app=" + appCount + " sockets=" + socketCount);
++            }
++            return healthy;
+         } catch (Throwable t) {
+             AppLog.w(TAG, "health check failed: " + t.getMessage());
+             return false;
+         }
+     }
+ 
++    /** 接管脚本刚结束时进程/socket 可能还在收尾，给一个有界等待，避免假失败。 */
++    private boolean awaitHealthyLocked(long timeoutMs) {
++        long deadline = android.os.SystemClock.uptimeMillis() + timeoutMs;
++        do {
++            if (isHealthyLocked()) return true;
++            try {
++                Thread.sleep(200);
++            } catch (InterruptedException ie) {
++                Thread.currentThread().interrupt();
++                return false;
++            }
++        } while (android.os.SystemClock.uptimeMillis() < deadline);
++        return false;
++    }
++
+     private int enginePidCount() {
+         try {
+             String engine = runPriv("pidof evsrenderengine 2>/dev/null || true").trim();
+diff --git a/app/src/main/java/com/kooo/evcam/EvsRecordingService.java b/app/src/main/java/com/kooo/evcam/EvsRecordingService.java
+index dce9b6a..8ee4bb3 100644
+--- a/app/src/main/java/com/kooo/evcam/EvsRecordingService.java
++++ b/app/src/main/java/com/kooo/evcam/EvsRecordingService.java
+@@ -618,7 +618,10 @@ public class EvsRecordingService extends Service {
+                     && (EvsCaptureStarter.isHookSocketAvailable()
+                     || (hookShare != null && hookShare.isRunning()));
+             if (hookPossible) {
+-                newHook = newHookClient(initialPreviewMask);
++                // 懒创建（onAvmActive）和这里可能并发：必须复用同一个客户端。
++                // 否则两个 EvsRawClient 会互相顶掉 hook 的唯一 socket，
++                // 表现为每 2s 重连一次、帧源 hook/none 反复抖动。
++                newHook = obtainHookClient(initialPreviewMask);
+                 newHook.start();
+                 newSource.attachHook(newHook);
+                 hookFresh = waitForFirstFrame(newHook, HOOK_PROBE_MS);
+@@ -690,7 +693,17 @@ public class EvsRecordingService extends Service {
+             synchronized (lifecycleLock) {
+                 if (destroyed) return;
+                 client = newClient;
++                // 启动探测时为 null 但 onAvmActive 已经懒创建的客户端要接住，
++                // 不能用一个 null 覆盖掉它（会泄漏一个抢 socket 的客户端）。
++                if (newHook == null) newHook = hookClient;
+                 hookClient = newHook;
++                if (newHook != null && newSource.getHookClient() != newHook) {
++                    newSource.attachHook(newHook);
++                    if (!hookFresh) {
++                        hookFresh = newHook.isConnected()
++                                && newHook.getLastFrameUptime() > 0;
++                    }
++                }
+                 frameSource = newSource;
+                 manager = newManager;
+                 newSource.setGateIdle(AvmGate.isIdleNow());
+@@ -1151,15 +1164,8 @@ public class EvsRecordingService extends Service {
+         if (previewMask == 0) previewMask = 0x6;
+         sHookPreviewMask = previewMask;
+         AppLog.i(TAG, "hook preview mask=0x" + Integer.toHexString(previewMask));
+-        EvsRawClient hc = new EvsRawClient(new EvsRawClient.Listener() {
+-            @Override public void onFrame(int cameraId, Bitmap bitmap) {
+-                // hook 客户端同时用于预览和录制。
+-            }
+-
+-            @Override public void onConnectionChanged(boolean connected) {
+-                AppLog.i(TAG, "hook evs connected=" + connected);
+-            }
+-        }, true, EvsRawClient.HOOK_SOCKET_NAME, previewMask);
++        EvsRawClient hc = obtainHookClient(previewMask);
++        hc.setPreviewMask(previewMask);
+         hc.setPreviewListener(sPreviewDispatcher);
+         hc.start();
+         hookClient = hc;
+@@ -1176,16 +1182,29 @@ public class EvsRecordingService extends Service {
+         if (hookClient != null) return hookClient;
+         int previewMask = (sConfiguredPreviewMask | sExtraPreviewMask) & 0xF;
+         if (previewMask == 0) previewMask = 0x6;
+-        EvsRawClient hc = newHookClient(previewMask);
+-        hc.start();
++        EvsRawClient hc = obtainHookClient(previewMask);
+         EvsFrameSource src = frameSource;
+         if (src != null) src.attachHook(hc);
+-        hookClient = hc;
+         AppLog.i(TAG, "hook client created lazily, mask=0x"
+                 + Integer.toHexString(previewMask));
+         return hc;
+     }
+ 
++    /**
++     * 进程内唯一的 hook 客户端。
++     *
++     * <p>hook 引擎的 {@code @evcam_evs_hook} 只接受一个客户端：新连接会顶掉旧连接。
++     * 服务启动探测和 onAvmActive 的懒创建必须共用同一个实例，否则两个客户端
++     * 每 2 秒互相踢一次，表现为帧源 hook/none 抖动、倒车期间录像断续。
++     */
++    private synchronized EvsRawClient obtainHookClient(int previewMask) {
++        if (hookClient != null) return hookClient;
++        EvsRawClient hc = newHookClient(previewMask);
++        hc.start();
++        hookClient = hc;
++        return hc;
++    }
++
+     private synchronized void stopHookRecording() {
+         if (frameSource != null) {
+             // 共存路径（B4）：只关闭监控窗口，不停录制器、不关 hook 客户端。
+diff --git a/app/src/test/java/com/kooo/evcam/EvsHookHealthTest.java b/app/src/test/java/com/kooo/evcam/EvsHookHealthTest.java
+new file mode 100644
+index 0000000..6c02044
+--- /dev/null
++++ b/app/src/test/java/com/kooo/evcam/EvsHookHealthTest.java
+@@ -0,0 +1,39 @@
++package com.kooo.evcam;
++
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertTrue;
++
++import org.junit.Test;
++
++/**
++ * 2026-12-11 实车回归：socket 计数不能要求恰好 1。
++ *
++ * <p>hook 引擎的抽象 socket 在 {@code /proc/net/unix} 里：
++ * 只有监听端 = 1；有 1 个客户端 = 2；两个客户端 = 3。
++ * 接管成功后客户端已连上，旧的 {@code "1".equals(socket)} 必然假失败，
++ * 进而触发 deferred restore 杀掉刚接管的引擎。
++ */
++public class EvsHookHealthTest {
++
++    @Test
++    public void healthy_requiresOneEngineOneAppAndAnySocket() {
++        assertTrue(EvsHookHealth.isHealthy(1, 1, 1));
++        assertTrue("有客户端时 socket 计数是 2", EvsHookHealth.isHealthy(1, 1, 2));
++        assertTrue("多个客户端/探测连接时是 3+", EvsHookHealth.isHealthy(1, 1, 3));
++    }
++
++    @Test
++    public void unhealthy_whenEngineOrAppNotExactlyOne() {
++        assertFalse(EvsHookHealth.isHealthy(0, 1, 1));
++        assertFalse(EvsHookHealth.isHealthy(2, 1, 1));
++        assertFalse(EvsHookHealth.isHealthy(1, 0, 1));
++        assertFalse(EvsHookHealth.isHealthy(1, 2, 1));
++    }
++
++    @Test
++    public void unhealthy_whenSocketMissing() {
++        assertFalse("引擎/App 都在但 socket 没了，不能算接管成功",
++                EvsHookHealth.isHealthy(1, 1, 0));
++        assertFalse(EvsHookHealth.isHealthy(1, 1, -1));
++    }
++}
+diff --git a/docs/evidence/20261211_v165_360/car/README.md b/docs/evidence/20261211_v165_360/car/README.md
+new file mode 100644
+index 0000000..2396eeb
+--- /dev/null
++++ b/docs/evidence/20261211_v165_360/car/README.md
+@@ -0,0 +1,143 @@
++# v165 360 共存真机验证（2026-12-11 夜）
++
++> 设备：VX11_A3 / Android 11 / userdebug / root ADB 172.20.10.2:5555
++> 测试包：`1.7.3-test-12112144-plat`（versionCode 164，基于 `27a05c7` + 本目录修复）
++> 证据：本目录；原始 logcat、PID 时间线、文件大小采样见同目录文件。
++
++## 1. 环境前置（实车）
++
++| 项 | 结果 |
++|---|---|
++| `adb shell su 0 id` | uid=0，root 可用 |
++| App 的本地 ADB 密钥 | 原 **未授权**；已按 `DEPLOY_OTHER_HAOYUE.md` 追加到 `/data/misc/adb/adb_keys` 并重启 adbd |
++| `persist.adb.tcp.port` | 5555 |
++| 原厂服务 | `evsapp` / `evsrenderengine`，init 管理 |
++| 原厂 360 | `com.ecarx.parking/.MainAvmActivity` |
++
++> 注意：App 在本地 ADB 首次连接失败时会 `setprop ctl.restart adbd`（AdbLocalShell.kickAdbd），
++> 这会短暂踢掉 PC 端 adb；重连后恢复正常。本次 21:47 左右出现过一次，属于既有设计。
++
++## 2. 实车发现并修复的缺陷
++
++### D-1 接管成功后仍被判 unhealthy，5 分钟后被误恢复（高）
++
++`EvsHookShareController.isHealthyLocked()` 用
++`grep -c '@evcam_evs_hook' /proc/net/unix` 必须等于 `"1"`。
++实车 `/proc/net/unix` 会同时列出监听端和每个已连接客户端，有 1 个客户端时计数为 2。
++结果：接管脚本已输出 `HOOK_STARTED`、引擎和 socket 都正常，仍打印
++`hook start failed: HOOK_STARTED` 并挂起 deferred restore；10s 空闲后
++`deferred stock restore executing` 把刚接管的引擎杀掉。
++
++修复：
++- socket 计数只要求 `> 0`，并打印实际 engine/app/socket 计数；
++- 接管后增加 3s 有界健康等待，避免脚本收尾瞬间的假失败。
++
++### D-2 两个 hook 客户端抢同一个 socket，2 秒一次重连（高）
++
++服务启动探测（`startRecording` 里的 `newHookClient`）与 AVM 懒创建
++（`ensureHookClient`）会各自创建一个 `EvsRawClient`。hook 引擎只接受一个客户端，
++新连接会把旧连接顶掉，实车日志表现为：
++
++```text
++hook evs client connected -> socket closed by hook -> source hook -> none
++（每 ~2s 一次，持续抖动）
++```
++
++修复：新增 `obtainHookClient()` 作为进程内唯一入口，启动探测、懒创建、旧路径
++统一复用；服务生命周期赋值时接住并发懒创建的客户端，避免被 null 覆盖泄漏。
++
++## 3. 自动循环（20 次 AVM 属性边沿）
++
++- 每轮：`VIDEO_REQUEST_AVM` 0 → 1（hold 6s）→ 0（gap 5s）
++- 采样：每 0.5s 记录 engine/app/daemon PID + 属性；每轮记录 `.tmp` 数量/总字节
++- 结果见 `cycle20-summary.txt`、`cycle20-pidtrack.txt`、`cycle20-logcat.txt`
++
++**实测结果（21:52:19–21:56:45）**：
++
++| 断言 | 结果 |
++|---|---|
++| `evsrenderengine` PID | 10552，20 轮全程不变 |
++| `evsapp` PID | 10607，20 轮全程不变 |
++| `hook engine stopped for AVM` | 0 |
++| `Text file busy` | 0 |
++| `EVS recording stopped` | 0 |
++| `stock restore` / deferred restore | 0 |
++| `watchdog restart` | 0 |
++| hook 客户端 2s 抖动 | 0（修复后单客户端） |
++| 四路 `.tmp` | 每轮都是 4 个，字节同步增长 |
++
++> 前 9 轮 hookFresh=false：这是脚本合成的 AVM 属性边沿，原厂 360 并未真正渲染，
++> 所以没有 hook 帧、帧源为 none；不是录制器停掉。
++> 从第 10 轮（21:54:19，人工转向灯/倒挡）开始 hookFresh=true，帧源稳定 hook，
++> 每轮四路总字节增长约 8.6MB，daemon 不再需要（M2：引擎持续出帧）。
++
++## 3.1 人工操作（真实 360）
++
++用户在 21:54、21:56、21:59 多次挂倒挡/打转向灯。日志与文件证据：
++
++| 时间 | 现象 |
++|---|---|
++| 21:54:19–21:54:26 | `source none -> hook (hook-fresh)`；`coexist: AVM ACTIVE ... hookFresh=true`；engine 10552 不变 |
++| 21:56:39–21:56:44 | 同上，四路 `.tmp` 持续增长 |
++| 21:59:15–21:59:22 | `source hook`，`recording kept`；daemon 让出 |
++| 21:59:46–21:59:52 | `source daemon -> hook (hook-fresh)`；0 封段 |
++| 22:00 | 截图 `screen-2159.png`：App 四路预览为实时车库画面，提示“360 全景影像使用中 原厂画面录制中” |
++
++- 成片校验：`20261211_215406_back.mp4` 时长 **179.9s**（3 分钟分段完整）。
++- 真实 AVM 窗口内 `hookFresh=true` 共 77 次，`hookFresh=false` 27 次（其中 21:47 有一次
++  20 秒窗口无 hook 帧，需人工确认当时 360 是否真的在显示）。
++- hook 帧耗时（实车）：p50 ~17ms、p99 ~88ms、max ~97ms，高于方案 G2 的
++  p99<3ms/max<10ms 目标；若主观看到 360 卡顿，需要做零阻塞投递改造。
++
++## 3.2 第二轮 20 次（22:03:50–22:08:16，hook 已持续出帧）
++
++这一轮专门跑“原厂 360 + 四眼录制共存”，20/20 轮全部 `hookFresh=true`、`source=hook`：
++
++| 断言 | 结果 |
++|---|---|
++| `evsrenderengine` PID | 10552，20 轮不变 |
++| `evsapp` PID | 10607，20 轮不变 |
++| `coexist: AVM ACTIVE` | 65 次，全部 `hookFresh=true` |
++| `source -> none` | **0** |
++| `source` 切换 | **0**（全程 hook，M2） |
++| `hook engine stopped for AVM` | 0 |
++| `Text file busy` | 0 |
++| `EVS recording stopped` | 0 |
++| `stock restore` / `defer stock restore` | 0 |
++| `watchdog restart` | 0 |
++| `socket closed by hook` | 0 |
++| 四路 `.tmp` | 20/20 轮都是 4 个 |
++| 每轮增长 | **+8.0–8.5MB / 13s**，20 轮连续 |
++| 分段轮转 | 22:06:07 keyframe 正常切四路，新段继续增长 |
++
++> 22:01:53–22:02:30 的 37 秒 `source=none` 在本轮 20 次中 **没有复现**（0 次）。
++> 当时 hook 引擎侧 `sent` 仍在增长，初步判断是原厂渲染短暂停更（360 画面静止/切换），
++> 不是客户端断链；后续长稳继续观察。
++>
++> hook 帧耗时：p50 ~13–15ms，p99 ~20–32ms，max ~32ms；仍高于方案 G2 的 p99<3ms，
++> 但已从早前的 p99 ~88ms 明显下降，未观察到 `queue_overwrite` 激增（37/13100）。
++
++## 3.3 结论
++
++- 原厂 360 活跃期间：不再杀/停原厂引擎，`evsapp`/`evsrenderengine` PID 稳定；
++- 四眼录制在 20 次 AVM 进出的完整周期内持续写入，无封段、无 0 字节、无缺口；
++- hook 客户端不再 2s 抖动，接管成功后不再被误判 unhealthy 并误恢复；
++- 仍需人工确认原厂 360 画面本身（黑屏/卡顿属于视觉验收，日志不能替代）。
++
++
++## 4. 待人工确认
++
++- [x] 真挂 R 挡 / 打转向灯时原厂 360 画面正常：用户多次倒挡、转向灯，**未再出现黑屏**（2026-12-11 22:1x 口头确认）。
++- 静止挂 R 挡较长时间时，画面是否保持（本轮 20 次未复现 source=none，但 22:01 有过一次）。
++
++## 5. 结论
++
++- [x] C02/C03 单次 AVM：通过（真实操作窗口 hookFresh=true、source=hook、recording kept）
++- [x] C04 20 次：通过（PID 不变、0 杀引擎、0 Text file busy、0 停录、0 误恢复）
++- [x] 倒车期间四路连续：通过（20 轮每轮 +8.0–8.5MB，四路同步）
++- [x] 真车画面：通过（多次倒挡/转向灯无黑屏）
++- 单测：`EvsHookHealthTest` 新增 3 条；全量 JVM 168 项、0 失败。
++
++> 原始 logcat 体积较大（128MB），仅保留在本地 worktree，不随提交入库；
++> 入库证据为 README、summary、pidtrack、截图、APK 哈希和构建日志。
++
+diff --git a/docs/evidence/20261211_v165_360/car/apk-sha256.txt b/docs/evidence/20261211_v165_360/car/apk-sha256.txt
+new file mode 100644
+index 0000000..6aa05fc
+--- /dev/null
++++ b/docs/evidence/20261211_v165_360/car/apk-sha256.txt
+@@ -0,0 +1,2 @@
++89c6e4a1ecb1c73cf7ea0ddc4f14275ad9050a5b305ed5f7eba5969ebae667a0  app/build/outputs/apk/platform/release/app-platform-release.apk
++package: name='com.kooo.evcam' versionCode='164' versionName='1.7.3-test-12112144-plat' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+diff --git a/docs/evidence/20261211_v165_360/car/baseline.txt b/docs/evidence/20261211_v165_360/car/baseline.txt
+new file mode 100644
+index 0000000..f8fdb87
+--- /dev/null
++++ b/docs/evidence/20261211_v165_360/car/baseline.txt
+@@ -0,0 +1 @@
++adb: device offline
+diff --git a/docs/evidence/20261211_v165_360/car/cycle20-pidtrack.txt b/docs/evidence/20261211_v165_360/car/cycle20-pidtrack.txt
+new file mode 100644
+index 0000000..f0718e9
+--- /dev/null
++++ b/docs/evidence/20261211_v165_360/car/cycle20-pidtrack.txt
+@@ -0,0 +1,428 @@
++21:52:19 prop=0 eng=10552 app=10607 daemon=11355
++21:52:20 prop=0 eng=10552 app=10607 daemon=11355
++21:52:20 prop=0 eng=10552 app=10607 daemon=11355
++21:52:21 prop=0 eng=10552 app=10607 daemon=11355
++21:52:21 prop=1 eng=10552 app=10607 daemon=
++21:52:22 prop=1 eng=10552 app=10607 daemon=
++21:52:23 prop=1 eng=10552 app=10607 daemon=
++21:52:23 prop=1 eng=10552 app=10607 daemon=
++21:52:24 prop=1 eng=10552 app=10607 daemon=
++21:52:24 prop=1 eng=10552 app=10607 daemon=
++21:52:25 prop=1 eng=10552 app=10607 daemon=
++21:52:26 prop=1 eng=10552 app=10607 daemon=
++21:52:26 prop=1 eng=10552 app=10607 daemon=
++21:52:27 prop=1 eng=10552 app=10607 daemon=
++21:52:28 prop=0 eng=10552 app=10607 daemon=
++21:52:28 prop=0 eng=10552 app=10607 daemon=
++21:52:29 prop=0 eng=10552 app=10607 daemon=
++21:52:29 prop=0 eng=10552 app=10607 daemon=
++21:52:30 prop=0 eng=10552 app=10607 daemon=
++21:52:31 prop=0 eng=10552 app=10607 daemon=
++21:52:31 prop=0 eng=10552 app=10607 daemon=
++21:52:32 prop=0 eng=10552 app=10607 daemon=
++21:52:32 prop=0 eng=10552 app=10607 daemon=12156
++21:52:33 prop=0 eng=10552 app=10607 daemon=12156
++21:52:34 prop=0 eng=10552 app=10607 daemon=12156
++21:52:34 prop=0 eng=10552 app=10607 daemon=12156
++21:52:35 prop=1 eng=10552 app=10607 daemon=
++21:52:35 prop=1 eng=10552 app=10607 daemon=
++21:52:36 prop=1 eng=10552 app=10607 daemon=
++21:52:37 prop=1 eng=10552 app=10607 daemon=
++21:52:37 prop=1 eng=10552 app=10607 daemon=
++21:52:38 prop=1 eng=10552 app=10607 daemon=
++21:52:38 prop=1 eng=10552 app=10607 daemon=
++21:52:39 prop=1 eng=10552 app=10607 daemon=
++21:52:40 prop=1 eng=10552 app=10607 daemon=
++21:52:40 prop=1 eng=10552 app=10607 daemon=
++21:52:41 prop=0 eng=10552 app=10607 daemon=
++21:52:41 prop=0 eng=10552 app=10607 daemon=
++21:52:42 prop=0 eng=10552 app=10607 daemon=
++21:52:42 prop=0 eng=10552 app=10607 daemon=
++21:52:43 prop=0 eng=10552 app=10607 daemon=
++21:52:44 prop=0 eng=10552 app=10607 daemon=
++21:52:44 prop=0 eng=10552 app=10607 daemon=
++21:52:45 prop=0 eng=10552 app=10607 daemon=
++21:52:46 prop=0 eng=10552 app=10607 daemon=12434
++21:52:46 prop=0 eng=10552 app=10607 daemon=12434
++21:52:47 prop=0 eng=10552 app=10607 daemon=12434
++21:52:47 prop=0 eng=10552 app=10607 daemon=12434
++21:52:48 prop=1 eng=10552 app=10607 daemon=
++21:52:49 prop=1 eng=10552 app=10607 daemon=
++21:52:49 prop=1 eng=10552 app=10607 daemon=
++21:52:50 prop=1 eng=10552 app=10607 daemon=
++21:52:50 prop=1 eng=10552 app=10607 daemon=
++21:52:51 prop=1 eng=10552 app=10607 daemon=
++21:52:51 prop=1 eng=10552 app=10607 daemon=
++21:52:52 prop=1 eng=10552 app=10607 daemon=
++21:52:53 prop=1 eng=10552 app=10607 daemon=
++21:52:53 prop=1 eng=10552 app=10607 daemon=
++21:52:54 prop=0 eng=10552 app=10607 daemon=
++21:52:54 prop=0 eng=10552 app=10607 daemon=
++21:52:55 prop=0 eng=10552 app=10607 daemon=
++21:52:56 prop=0 eng=10552 app=10607 daemon=
++21:52:56 prop=0 eng=10552 app=10607 daemon=
++21:52:57 prop=0 eng=10552 app=10607 daemon=
++21:52:58 prop=0 eng=10552 app=10607 daemon=
++21:52:58 prop=0 eng=10552 app=10607 daemon=
++21:52:59 prop=0 eng=10552 app=10607 daemon=12672
++21:52:59 prop=0 eng=10552 app=10607 daemon=12672
++21:53:00 prop=0 eng=10552 app=10607 daemon=12672
++21:53:01 prop=0 eng=10552 app=10607 daemon=12672
++21:53:01 prop=1 eng=10552 app=10607 daemon=
++21:53:02 prop=1 eng=10552 app=10607 daemon=
++21:53:02 prop=1 eng=10552 app=10607 daemon=
++21:53:03 prop=1 eng=10552 app=10607 daemon=
++21:53:04 prop=1 eng=10552 app=10607 daemon=
++21:53:04 prop=1 eng=10552 app=10607 daemon=
++21:53:05 prop=1 eng=10552 app=10607 daemon=
++21:53:06 prop=1 eng=10552 app=10607 daemon=
++21:53:06 prop=1 eng=10552 app=10607 daemon=
++21:53:07 prop=1 eng=10552 app=10607 daemon=
++21:53:07 prop=0 eng=10552 app=10607 daemon=
++21:53:08 prop=0 eng=10552 app=10607 daemon=
++21:53:09 prop=0 eng=10552 app=10607 daemon=
++21:53:09 prop=0 eng=10552 app=10607 daemon=
++21:53:10 prop=0 eng=10552 app=10607 daemon=
++21:53:10 prop=0 eng=10552 app=10607 daemon=
++21:53:11 prop=0 eng=10552 app=10607 daemon=
++21:53:12 prop=0 eng=10552 app=10607 daemon=13002
++21:53:12 prop=0 eng=10552 app=10607 daemon=13002
++21:53:13 prop=0 eng=10552 app=10607 daemon=13002
++21:53:13 prop=0 eng=10552 app=10607 daemon=13002
++21:53:14 prop=1 eng=10552 app=10607 daemon=
++21:53:15 prop=1 eng=10552 app=10607 daemon=
++21:53:15 prop=1 eng=10552 app=10607 daemon=
++21:53:16 prop=1 eng=10552 app=10607 daemon=
++21:53:17 prop=1 eng=10552 app=10607 daemon=
++21:53:17 prop=1 eng=10552 app=10607 daemon=
++21:53:18 prop=1 eng=10552 app=10607 daemon=
++21:53:18 prop=1 eng=10552 app=10607 daemon=
++21:53:19 prop=1 eng=10552 app=10607 daemon=
++21:53:20 prop=1 eng=10552 app=10607 daemon=
++21:53:20 prop=0 eng=10552 app=10607 daemon=
++21:53:21 prop=0 eng=10552 app=10607 daemon=
++21:53:21 prop=0 eng=10552 app=10607 daemon=
++21:53:22 prop=0 eng=10552 app=10607 daemon=
++21:53:23 prop=0 eng=10552 app=10607 daemon=
++21:53:23 prop=0 eng=10552 app=10607 daemon=
++21:53:24 prop=0 eng=10552 app=10607 daemon=
++21:53:25 prop=0 eng=10552 app=10607 daemon=
++21:53:25 prop=0 eng=10552 app=10607 daemon=13306
++21:53:26 prop=0 eng=10552 app=10607 daemon=13306
++21:53:26 prop=0 eng=10552 app=10607 daemon=13306
++21:53:27 prop=0 eng=10552 app=10607 daemon=13306
++21:53:28 prop=1 eng=10552 app=10607 daemon=
++21:53:28 prop=1 eng=10552 app=10607 daemon=
++21:53:29 prop=1 eng=10552 app=10607 daemon=
++21:53:29 prop=1 eng=10552 app=10607 daemon=
++21:53:30 prop=1 eng=10552 app=10607 daemon=
++21:53:31 prop=1 eng=10552 app=10607 daemon=
++21:53:31 prop=1 eng=10552 app=10607 daemon=
++21:53:32 prop=1 eng=10552 app=10607 daemon=
++21:53:32 prop=1 eng=10552 app=10607 daemon=
++21:53:33 prop=1 eng=10552 app=10607 daemon=
++21:53:34 prop=0 eng=10552 app=10607 daemon=
++21:53:34 prop=0 eng=10552 app=10607 daemon=
++21:53:35 prop=0 eng=10552 app=10607 daemon=
++21:53:35 prop=0 eng=10552 app=10607 daemon=
++21:53:36 prop=0 eng=10552 app=10607 daemon=
++21:53:37 prop=0 eng=10552 app=10607 daemon=
++21:53:37 prop=0 eng=10552 app=10607 daemon=
++21:53:38 prop=0 eng=10552 app=10607 daemon=
++21:53:38 prop=0 eng=10552 app=10607 daemon=13563
++21:53:39 prop=0 eng=10552 app=10607 daemon=13563
++21:53:40 prop=0 eng=10552 app=10607 daemon=13563
++21:53:40 prop=0 eng=10552 app=10607 daemon=13563
++21:53:41 prop=1 eng=10552 app=10607 daemon=
++21:53:41 prop=1 eng=10552 app=10607 daemon=
++21:53:42 prop=1 eng=10552 app=10607 daemon=
++21:53:43 prop=1 eng=10552 app=10607 daemon=
++21:53:43 prop=1 eng=10552 app=10607 daemon=
++21:53:44 prop=1 eng=10552 app=10607 daemon=
++21:53:45 prop=1 eng=10552 app=10607 daemon=
++21:53:45 prop=1 eng=10552 app=10607 daemon=
++21:53:46 prop=1 eng=10552 app=10607 daemon=
++21:53:46 prop=1 eng=10552 app=10607 daemon=
++21:53:47 prop=0 eng=10552 app=10607 daemon=
++21:53:48 prop=0 eng=10552 app=10607 daemon=
++21:53:48 prop=0 eng=10552 app=10607 daemon=
++21:53:49 prop=0 eng=10552 app=10607 daemon=
++21:53:49 prop=0 eng=10552 app=10607 daemon=
++21:53:50 prop=0 eng=10552 app=10607 daemon=
++21:53:51 prop=0 eng=10552 app=10607 daemon=
++21:53:51 prop=0 eng=10552 app=10607 daemon=
++21:53:52 prop=0 eng=10552 app=10607 daemon=13807
++21:53:52 prop=0 eng=10552 app=10607 daemon=13807
++21:53:53 prop=0 eng=10552 app=10607 daemon=13807
++21:53:54 prop=0 eng=10552 app=10607 daemon=13807
++21:53:54 prop=1 eng=10552 app=10607 daemon=
++21:53:55 prop=1 eng=10552 app=10607 daemon=
++21:53:56 prop=1 eng=10552 app=10607 daemon=
++21:53:56 prop=1 eng=10552 app=10607 daemon=
++21:53:57 prop=1 eng=10552 app=10607 daemon=
++21:53:57 prop=1 eng=10552 app=10607 daemon=
++21:53:58 prop=1 eng=10552 app=10607 daemon=
++21:53:59 prop=1 eng=10552 app=10607 daemon=
++21:53:59 prop=1 eng=10552 app=10607 daemon=
++21:54:00 prop=1 eng=10552 app=10607 daemon=
++21:54:00 prop=0 eng=10552 app=10607 daemon=
++21:54:01 prop=0 eng=10552 app=10607 daemon=
++21:54:01 prop=0 eng=10552 app=10607 daemon=
++21:54:02 prop=0 eng=10552 app=10607 daemon=
++21:54:03 prop=0 eng=10552 app=10607 daemon=
++21:54:03 prop=0 eng=10552 app=10607 daemon=
++21:54:04 prop=0 eng=10552 app=10607 daemon=
++21:54:04 prop=0 eng=10552 app=10607 daemon=
++21:54:05 prop=0 eng=10552 app=10607 daemon=14109
++21:54:06 prop=0 eng=10552 app=10607 daemon=14109
++21:54:06 prop=0 eng=10552 app=10607 daemon=14109
++21:54:07 prop=0 eng=10552 app=10607 daemon=14109
++21:54:07 prop=1 eng=10552 app=10607 daemon=
++21:54:08 prop=1 eng=10552 app=10607 daemon=
++21:54:09 prop=1 eng=10552 app=10607 daemon=
++21:54:09 prop=1 eng=10552 app=10607 daemon=
++21:54:10 prop=1 eng=10552 app=10607 daemon=
++21:54:11 prop=1 eng=10552 app=10607 daemon=
++21:54:11 prop=1 eng=10552 app=10607 daemon=
++21:54:12 prop=1 eng=10552 app=10607 daemon=
++21:54:12 prop=1 eng=10552 app=10607 daemon=
++21:54:13 prop=1 eng=10552 app=10607 daemon=
++21:54:14 prop=0 eng=10552 app=10607 daemon=
++21:54:14 prop=0 eng=10552 app=10607 daemon=
++21:54:15 prop=0 eng=10552 app=10607 daemon=
++21:54:15 prop=0 eng=10552 app=10607 daemon=
++21:54:16 prop=0 eng=10552 app=10607 daemon=
++21:54:17 prop=0 eng=10552 app=10607 daemon=
++21:54:17 prop=0 eng=10552 app=10607 daemon=
++21:54:18 prop=0 eng=10552 app=10607 daemon=
++21:54:18 prop=0 eng=10552 app=10607 daemon=14391
++21:54:19 prop=0 eng=10552 app=10607 daemon=14391
++21:54:20 prop=0 eng=10552 app=10607 daemon=14391
++21:54:20 prop=1 eng=10552 app=10607 daemon=
++21:54:21 prop=1 eng=10552 app=10607 daemon=
++21:54:22 prop=1 eng=10552 app=10607 daemon=
++21:54:22 prop=1 eng=10552 app=10607 daemon=
++21:54:23 prop=0 eng=10552 app=10607 daemon=
++21:54:23 prop=0 eng=10552 app=10607 daemon=
++21:54:24 prop=1 eng=10552 app=10607 daemon=
++21:54:25 prop=1 eng=10552 app=10607 daemon=
++21:54:25 prop=1 eng=10552 app=10607 daemon=
++21:54:26 prop=1 eng=10552 app=10607 daemon=
++21:54:27 prop=0 eng=10552 app=10607 daemon=
++21:54:27 prop=0 eng=10552 app=10607 daemon=
++21:54:28 prop=0 eng=10552 app=10607 daemon=
++21:54:29 prop=0 eng=10552 app=10607 daemon=
++21:54:29 prop=1 eng=10552 app=10607 daemon=
++21:54:30 prop=1 eng=10552 app=10607 daemon=
++21:54:31 prop=1 eng=10552 app=10607 daemon=
++21:54:31 prop=1 eng=10552 app=10607 daemon=
++21:54:32 prop=0 eng=10552 app=10607 daemon=
++21:54:32 prop=0 eng=10552 app=10607 daemon=
++21:54:33 prop=1 eng=10552 app=10607 daemon=
++21:54:34 prop=1 eng=10552 app=10607 daemon=
++21:54:34 prop=1 eng=10552 app=10607 daemon=
++21:54:35 prop=1 eng=10552 app=10607 daemon=
++21:54:36 prop=1 eng=10552 app=10607 daemon=
++21:54:36 prop=0 eng=10552 app=10607 daemon=
++21:54:37 prop=0 eng=10552 app=10607 daemon=
++21:54:38 prop=1 eng=10552 app=10607 daemon=
++21:54:38 prop=1 eng=10552 app=10607 daemon=
++21:54:39 prop=1 eng=10552 app=10607 daemon=
++21:54:39 prop=1 eng=10552 app=10607 daemon=
++21:54:40 prop=0 eng=10552 app=10607 daemon=
++21:54:41 prop=0 eng=10552 app=10607 daemon=
++21:54:41 prop=0 eng=10552 app=10607 daemon=
++21:54:42 prop=1 eng=10552 app=10607 daemon=
++21:54:43 prop=1 eng=10552 app=10607 daemon=
++21:54:43 prop=1 eng=10552 app=10607 daemon=
++21:54:44 prop=1 eng=10552 app=10607 daemon=
++21:54:44 prop=1 eng=10552 app=10607 daemon=
++21:54:45 prop=0 eng=10552 app=10607 daemon=
++21:54:46 prop=0 eng=10552 app=10607 daemon=
++21:54:46 prop=0 eng=10552 app=10607 daemon=
++21:54:47 prop=1 eng=10552 app=10607 daemon=
++21:54:48 prop=1 eng=10552 app=10607 daemon=
++21:54:48 prop=1 eng=10552 app=10607 daemon=
++21:54:49 prop=1 eng=10552 app=10607 daemon=
++21:54:49 prop=1 eng=10552 app=10607 daemon=
++21:54:50 prop=1 eng=10552 app=10607 daemon=
++21:54:51 prop=1 eng=10552 app=10607 daemon=
++21:54:51 prop=1 eng=10552 app=10607 daemon=
++21:54:52 prop=1 eng=10552 app=10607 daemon=
++21:54:53 prop=1 eng=10552 app=10607 daemon=
++21:54:53 prop=0 eng=10552 app=10607 daemon=
++21:54:54 prop=0 eng=10552 app=10607 daemon=
++21:54:55 prop=0 eng=10552 app=10607 daemon=
++21:54:55 prop=0 eng=10552 app=10607 daemon=
++21:54:56 prop=0 eng=10552 app=10607 daemon=
++21:54:56 prop=0 eng=10552 app=10607 daemon=
++21:54:57 prop=0 eng=10552 app=10607 daemon=
++21:54:58 prop=0 eng=10552 app=10607 daemon=
++21:54:58 prop=0 eng=10552 app=10607 daemon=
++21:54:59 prop=0 eng=10552 app=10607 daemon=
++21:54:59 prop=0 eng=10552 app=10607 daemon=
++21:55:00 prop=0 eng=10552 app=10607 daemon=
++21:55:01 prop=1 eng=10552 app=10607 daemon=
++21:55:01 prop=1 eng=10552 app=10607 daemon=
++21:55:02 prop=1 eng=10552 app=10607 daemon=
++21:55:03 prop=1 eng=10552 app=10607 daemon=
++21:55:03 prop=1 eng=10552 app=10607 daemon=
++21:55:04 prop=1 eng=10552 app=10607 daemon=
++21:55:05 prop=1 eng=10552 app=10607 daemon=
++21:55:05 prop=1 eng=10552 app=10607 daemon=
++21:55:06 prop=1 eng=10552 app=10607 daemon=
++21:55:06 prop=0 eng=10552 app=10607 daemon=
++21:55:07 prop=0 eng=10552 app=10607 daemon=
++21:55:08 prop=0 eng=10552 app=10607 daemon=
++21:55:08 prop=0 eng=10552 app=10607 daemon=
++21:55:09 prop=0 eng=10552 app=10607 daemon=
++21:55:10 prop=0 eng=10552 app=10607 daemon=
++21:55:10 prop=0 eng=10552 app=10607 daemon=
++21:55:11 prop=0 eng=10552 app=10607 daemon=
++21:55:12 prop=0 eng=10552 app=10607 daemon=
++21:55:12 prop=0 eng=10552 app=10607 daemon=
++21:55:13 prop=0 eng=10552 app=10607 daemon=
++21:55:13 prop=0 eng=10552 app=10607 daemon=
++21:55:14 prop=1 eng=10552 app=10607 daemon=
++21:55:15 prop=1 eng=10552 app=10607 daemon=
++21:55:15 prop=1 eng=10552 app=10607 daemon=
++21:55:16 prop=1 eng=10552 app=10607 daemon=
++21:55:17 prop=1 eng=10552 app=10607 daemon=
++21:55:17 prop=1 eng=10552 app=10607 daemon=
++21:55:18 prop=1 eng=10552 app=10607 daemon=
++21:55:19 prop=1 eng=10552 app=10607 daemon=
++21:55:19 prop=1 eng=10552 app=10607 daemon=
++21:55:20 prop=0 eng=10552 app=10607 daemon=
++21:55:20 prop=0 eng=10552 app=10607 daemon=
++21:55:21 prop=0 eng=10552 app=10607 daemon=
++21:55:22 prop=0 eng=10552 app=10607 daemon=
++21:55:22 prop=0 eng=10552 app=10607 daemon=
++21:55:23 prop=0 eng=10552 app=10607 daemon=
++21:55:24 prop=0 eng=10552 app=10607 daemon=
++21:55:24 prop=0 eng=10552 app=10607 daemon=
++21:55:25 prop=0 eng=10552 app=10607 daemon=
++21:55:26 prop=0 eng=10552 app=10607 daemon=
++21:55:26 prop=0 eng=10552 app=10607 daemon=
++21:55:27 prop=1 eng=10552 app=10607 daemon=
++21:55:27 prop=1 eng=10552 app=10607 daemon=
++21:55:28 prop=1 eng=10552 app=10607 daemon=
++21:55:29 prop=1 eng=10552 app=10607 daemon=
++21:55:29 prop=1 eng=10552 app=10607 daemon=
++21:55:30 prop=1 eng=10552 app=10607 daemon=
++21:55:31 prop=1 eng=10552 app=10607 daemon=
++21:55:31 prop=1 eng=10552 app=10607 daemon=
++21:55:32 prop=1 eng=10552 app=10607 daemon=
++21:55:33 prop=1 eng=10552 app=10607 daemon=
++21:55:33 prop=0 eng=10552 app=10607 daemon=
++21:55:34 prop=0 eng=10552 app=10607 daemon=
++21:55:34 prop=0 eng=10552 app=10607 daemon=
++21:55:35 prop=0 eng=10552 app=10607 daemon=
++21:55:36 prop=0 eng=10552 app=10607 daemon=
++21:55:36 prop=0 eng=10552 app=10607 daemon=
++21:55:37 prop=0 eng=10552 app=10607 daemon=
++21:55:38 prop=0 eng=10552 app=10607 daemon=
++21:55:38 prop=0 eng=10552 app=10607 daemon=
++21:55:39 prop=0 eng=10552 app=10607 daemon=
++21:55:39 prop=0 eng=10552 app=10607 daemon=
++21:55:40 prop=1 eng=10552 app=10607 daemon=
++21:55:41 prop=1 eng=10552 app=10607 daemon=
++21:55:41 prop=1 eng=10552 app=10607 daemon=
++21:55:42 prop=1 eng=10552 app=10607 daemon=
++21:55:43 prop=1 eng=10552 app=10607 daemon=
++21:55:43 prop=1 eng=10552 app=10607 daemon=
++21:55:44 prop=1 eng=10552 app=10607 daemon=
++21:55:45 prop=1 eng=10552 app=10607 daemon=
++21:55:45 prop=1 eng=10552 app=10607 daemon=
++21:55:46 prop=1 eng=10552 app=10607 daemon=
++21:55:47 prop=0 eng=10552 app=10607 daemon=
++21:55:47 prop=0 eng=10552 app=10607 daemon=
++21:55:48 prop=0 eng=10552 app=10607 daemon=
++21:55:49 prop=0 eng=10552 app=10607 daemon=
++21:55:49 prop=0 eng=10552 app=10607 daemon=
++21:55:50 prop=0 eng=10552 app=10607 daemon=
++21:55:50 prop=0 eng=10552 app=10607 daemon=
++21:55:51 prop=0 eng=10552 app=10607 daemon=
++21:55:52 prop=0 eng=10552 app=10607 daemon=
++21:55:52 prop=0 eng=10552 app=10607 daemon=
++21:55:53 prop=0 eng=10552 app=10607 daemon=
++21:55:54 prop=1 eng=10552 app=10607 daemon=
++21:55:54 prop=1 eng=10552 app=10607 daemon=
++21:55:55 prop=1 eng=10552 app=10607 daemon=
++21:55:55 prop=1 eng=10552 app=10607 daemon=
++21:55:56 prop=1 eng=10552 app=10607 daemon=
++21:55:57 prop=1 eng=10552 app=10607 daemon=
++21:55:57 prop=1 eng=10552 app=10607 daemon=
++21:55:58 prop=1 eng=10552 app=10607 daemon=
++21:55:59 prop=1 eng=10552 app=10607 daemon=
++21:55:59 prop=1 eng=10552 app=10607 daemon=
++21:56:00 prop=0 eng=10552 app=10607 daemon=
++21:56:00 prop=0 eng=10552 app=10607 daemon=
++21:56:01 prop=0 eng=10552 app=10607 daemon=
++21:56:02 prop=0 eng=10552 app=10607 daemon=
++21:56:02 prop=0 eng=10552 app=10607 daemon=
++21:56:03 prop=0 eng=10552 app=10607 daemon=
++21:56:04 prop=0 eng=10552 app=10607 daemon=
++21:56:04 prop=0 eng=10552 app=10607 daemon=
++21:56:05 prop=0 eng=10552 app=10607 daemon=
++21:56:05 prop=0 eng=10552 app=10607 daemon=
++21:56:06 prop=0 eng=10552 app=10607 daemon=
++21:56:07 prop=0 eng=10552 app=10607 daemon=
++21:56:07 prop=1 eng=10552 app=10607 daemon=
++21:56:08 prop=1 eng=10552 app=10607 daemon=
++21:56:09 prop=1 eng=10552 app=10607 daemon=
++21:56:09 prop=1 eng=10552 app=10607 daemon=
++21:56:10 prop=1 eng=10552 app=10607 daemon=
++21:56:11 prop=1 eng=10552 app=10607 daemon=
++21:56:11 prop=1 eng=10552 app=10607 daemon=
++21:56:12 prop=1 eng=10552 app=10607 daemon=
++21:56:13 prop=1 eng=10552 app=10607 daemon=
++21:56:13 prop=0 eng=10552 app=10607 daemon=
++21:56:14 prop=0 eng=10552 app=10607 daemon=
++21:56:14 prop=0 eng=10552 app=10607 daemon=
++21:56:15 prop=0 eng=10552 app=10607 daemon=
++21:56:16 prop=0 eng=10552 app=10607 daemon=
++21:56:16 prop=0 eng=10552 app=10607 daemon=
++21:56:17 prop=0 eng=10552 app=10607 daemon=
++21:56:18 prop=0 eng=10552 app=10607 daemon=
++21:56:18 prop=0 eng=10552 app=10607 daemon=
++21:56:19 prop=0 eng=10552 app=10607 daemon=
++21:56:19 prop=0 eng=10552 app=10607 daemon=
++21:56:20 prop=1 eng=10552 app=10607 daemon=
++21:56:21 prop=1 eng=10552 app=10607 daemon=
++21:56:21 prop=1 eng=10552 app=10607 daemon=
++21:56:22 prop=1 eng=10552 app=10607 daemon=
++21:56:23 prop=1 eng=10552 app=10607 daemon=
++21:56:23 prop=1 eng=10552 app=10607 daemon=
++21:56:24 prop=1 eng=10552 app=10607 daemon=
++21:56:25 prop=1 eng=10552 app=10607 daemon=
++21:56:25 prop=1 eng=10552 app=10607 daemon=
++21:56:26 prop=1 eng=10552 app=10607 daemon=
++21:56:27 prop=0 eng=10552 app=10607 daemon=
++21:56:27 prop=0 eng=10552 app=10607 daemon=
++21:56:28 prop=0 eng=10552 app=10607 daemon=
++21:56:28 prop=0 eng=10552 app=10607 daemon=
++21:56:29 prop=0 eng=10552 app=10607 daemon=
++21:56:30 prop=0 eng=10552 app=10607 daemon=
++21:56:30 prop=0 eng=10552 app=10607 daemon=
++21:56:31 prop=0 eng=10552 app=10607 daemon=
++21:56:32 prop=0 eng=10552 app=10607 daemon=
++21:56:32 prop=0 eng=10552 app=10607 daemon=
++21:56:33 prop=0 eng=10552 app=10607 daemon=
++21:56:33 prop=1 eng=10552 app=10607 daemon=
++21:56:34 prop=1 eng=10552 app=10607 daemon=
++21:56:35 prop=1 eng=10552 app=10607 daemon=
++21:56:35 prop=1 eng=10552 app=10607 daemon=
++21:56:36 prop=1 eng=10552 app=10607 daemon=
++21:56:37 prop=1 eng=10552 app=10607 daemon=
++21:56:37 prop=1 eng=10552 app=10607 daemon=
++21:56:38 prop=1 eng=10552 app=10607 daemon=
++21:56:39 prop=1 eng=10552 app=10607 daemon=
++21:56:39 prop=1 eng=10552 app=10607 daemon=
++21:56:40 prop=0 eng=10552 app=10607 daemon=
++21:56:41 prop=0 eng=10552 app=10607 daemon=
++21:56:41 prop=0 eng=10552 app=10607 daemon=
++21:56:42 prop=0 eng=10552 app=10607 daemon=
++21:56:42 prop=0 eng=10552 app=10607 daemon=
++21:56:43 prop=0 eng=10552 app=10607 daemon=
++21:56:44 prop=0 eng=10552 app=10607 daemon=
++21:56:44 prop=0 eng=10552 app=10607 daemon=
+diff --git a/docs/evidence/20261211_v165_360/car/cycle20-summary.txt b/docs/evidence/20261211_v165_360/car/cycle20-summary.txt
+new file mode 100644
+index 0000000..89fc572
+--- /dev/null
++++ b/docs/evidence/20261211_v165_360/car/cycle20-summary.txt
+@@ -0,0 +1,64 @@
++start 2026-12-11 21:52:19
++done 2026-12-11 21:56:45
++===MARKS
++cycle 1 enter 21:52:19
++cycle 1 exit 21:52:32 eng=10552 app=10607 daemon=12156
++cycle 2 enter 21:52:32
++cycle 2 exit 21:52:45 eng=10552 app=10607 daemon=12434
++cycle 3 enter 21:52:46
++cycle 3 exit 21:52:59 eng=10552 app=10607 daemon=12672
++cycle 4 enter 21:52:59
++cycle 4 exit 21:53:12 eng=10552 app=10607 daemon=13002
++cycle 5 enter 21:53:12
++cycle 5 exit 21:53:25 eng=10552 app=10607 daemon=13306
++cycle 6 enter 21:53:25
++cycle 6 exit 21:53:38 eng=10552 app=10607 daemon=13563
++cycle 7 enter 21:53:38
++cycle 7 exit 21:53:52 eng=10552 app=10607 daemon=13807
++cycle 8 enter 21:53:52
++cycle 8 exit 21:54:05 eng=10552 app=10607 daemon=14109
++cycle 9 enter 21:54:05
++cycle 9 exit 21:54:18 eng=10552 app=10607 daemon=14391
++cycle 10 enter 21:54:18
++cycle 10 exit 21:54:31 eng=10552 app=10607 daemon=
++cycle 11 enter 21:54:32
++cycle 11 exit 21:54:45 eng=10552 app=10607 daemon=
++cycle 12 enter 21:54:45
++cycle 12 exit 21:54:58 eng=10552 app=10607 daemon=
++cycle 13 enter 21:54:58
++cycle 13 exit 21:55:11 eng=10552 app=10607 daemon=
++cycle 14 enter 21:55:11
++cycle 14 exit 21:55:25 eng=10552 app=10607 daemon=
++cycle 15 enter 21:55:25
++cycle 15 exit 21:55:38 eng=10552 app=10607 daemon=
++cycle 16 enter 21:55:38
++cycle 16 exit 21:55:51 eng=10552 app=10607 daemon=
++cycle 17 enter 21:55:51
++cycle 17 exit 21:56:04 eng=10552 app=10607 daemon=
++cycle 18 enter 21:56:05
++cycle 18 exit 21:56:18 eng=10552 app=10607 daemon=
++cycle 19 enter 21:56:18
++cycle 19 exit 21:56:31 eng=10552 app=10607 daemon=
++cycle 20 enter 21:56:31
++cycle 20 exit 21:56:44 eng=10552 app=10607 daemon=
++===FILES
++cycle=1 tmp=4 bytes=40786561
++cycle=2 tmp=4 bytes=41328455
++cycle=3 tmp=4 bytes=42021977
++cycle=4 tmp=4 bytes=42535780
++cycle=5 tmp=4 bytes=42869388
++cycle=6 tmp=4 bytes=43397517
++cycle=7 tmp=4 bytes=43684862
++cycle=8 tmp=4 bytes=44176734
++cycle=9 tmp=4 bytes=397671
++cycle=10 tmp=4 bytes=7769780
++cycle=11 tmp=4 bytes=16023532
++cycle=12 tmp=4 bytes=24774026
++cycle=13 tmp=4 bytes=33491510
++cycle=14 tmp=4 bytes=42030191
++cycle=15 tmp=4 bytes=50703370
++cycle=16 tmp=4 bytes=59336729
++cycle=17 tmp=4 bytes=67993782
++cycle=18 tmp=4 bytes=76728703
++cycle=19 tmp=4 bytes=85310549
++cycle=20 tmp=4 bytes=93859591
+diff --git a/docs/evidence/20261211_v165_360/car/cycle20b-pidtrack.txt b/docs/evidence/20261211_v165_360/car/cycle20b-pidtrack.txt
+new file mode 100644
+index 0000000..a6dd57b
+--- /dev/null
++++ b/docs/evidence/20261211_v165_360/car/cycle20b-pidtrack.txt
+@@ -0,0 +1,424 @@
++22:03:50 prop=0 eng=10552 app=10607 daemon=
++22:03:51 prop=0 eng=10552 app=10607 daemon=
++22:03:51 prop=0 eng=10552 app=10607 daemon=
++22:03:52 prop=0 eng=10552 app=10607 daemon=
++22:03:52 prop=1 eng=10552 app=10607 daemon=
++22:03:53 prop=1 eng=10552 app=10607 daemon=
++22:03:54 prop=1 eng=10552 app=10607 daemon=
++22:03:54 prop=1 eng=10552 app=10607 daemon=
++22:03:55 prop=1 eng=10552 app=10607 daemon=
++22:03:56 prop=1 eng=10552 app=10607 daemon=
++22:03:56 prop=1 eng=10552 app=10607 daemon=
++22:03:57 prop=1 eng=10552 app=10607 daemon=
++22:03:57 prop=1 eng=10552 app=10607 daemon=
++22:03:58 prop=0 eng=10552 app=10607 daemon=
++22:03:59 prop=0 eng=10552 app=10607 daemon=
++22:03:59 prop=0 eng=10552 app=10607 daemon=
++22:04:00 prop=0 eng=10552 app=10607 daemon=
++22:04:01 prop=0 eng=10552 app=10607 daemon=
++22:04:01 prop=0 eng=10552 app=10607 daemon=
++22:04:02 prop=0 eng=10552 app=10607 daemon=
++22:04:02 prop=0 eng=10552 app=10607 daemon=
++22:04:03 prop=0 eng=10552 app=10607 daemon=
++22:04:04 prop=0 eng=10552 app=10607 daemon=
++22:04:04 prop=0 eng=10552 app=10607 daemon=
++22:04:05 prop=0 eng=10552 app=10607 daemon=
++22:04:06 prop=1 eng=10552 app=10607 daemon=
++22:04:06 prop=1 eng=10552 app=10607 daemon=
++22:04:07 prop=1 eng=10552 app=10607 daemon=
++22:04:07 prop=1 eng=10552 app=10607 daemon=
++22:04:08 prop=1 eng=10552 app=10607 daemon=
++22:04:09 prop=1 eng=10552 app=10607 daemon=
++22:04:09 prop=1 eng=10552 app=10607 daemon=
++22:04:10 prop=1 eng=10552 app=10607 daemon=
++22:04:11 prop=1 eng=10552 app=10607 daemon=
++22:04:11 prop=1 eng=10552 app=10607 daemon=
++22:04:12 prop=0 eng=10552 app=10607 daemon=
++22:04:12 prop=0 eng=10552 app=10607 daemon=
++22:04:13 prop=0 eng=10552 app=10607 daemon=
++22:04:14 prop=0 eng=10552 app=10607 daemon=
++22:04:14 prop=0 eng=10552 app=10607 daemon=
++22:04:15 prop=0 eng=10552 app=10607 daemon=
++22:04:16 prop=0 eng=10552 app=10607 daemon=
++22:04:16 prop=0 eng=10552 app=10607 daemon=
++22:04:17 prop=0 eng=10552 app=10607 daemon=
++22:04:17 prop=0 eng=10552 app=10607 daemon=
++22:04:18 prop=0 eng=10552 app=10607 daemon=
++22:04:19 prop=1 eng=10552 app=10607 daemon=
++22:04:19 prop=1 eng=10552 app=10607 daemon=
++22:04:20 prop=1 eng=10552 app=10607 daemon=
++22:04:21 prop=1 eng=10552 app=10607 daemon=
++22:04:21 prop=1 eng=10552 app=10607 daemon=
++22:04:22 prop=1 eng=10552 app=10607 daemon=
++22:04:22 prop=1 eng=10552 app=10607 daemon=
++22:04:23 prop=1 eng=10552 app=10607 daemon=
++22:04:24 prop=1 eng=10552 app=10607 daemon=
++22:04:24 prop=1 eng=10552 app=10607 daemon=
++22:04:25 prop=0 eng=10552 app=10607 daemon=
++22:04:26 prop=0 eng=10552 app=10607 daemon=
++22:04:26 prop=0 eng=10552 app=10607 daemon=
++22:04:27 prop=0 eng=10552 app=10607 daemon=
++22:04:27 prop=0 eng=10552 app=10607 daemon=
++22:04:28 prop=0 eng=10552 app=10607 daemon=
++22:04:29 prop=0 eng=10552 app=10607 daemon=
++22:04:29 prop=0 eng=10552 app=10607 daemon=
++22:04:30 prop=0 eng=10552 app=10607 daemon=
++22:04:31 prop=0 eng=10552 app=10607 daemon=
++22:04:31 prop=0 eng=10552 app=10607 daemon=
++22:04:32 prop=1 eng=10552 app=10607 daemon=
++22:04:32 prop=1 eng=10552 app=10607 daemon=
++22:04:33 prop=1 eng=10552 app=10607 daemon=
++22:04:34 prop=1 eng=10552 app=10607 daemon=
++22:04:34 prop=1 eng=10552 app=10607 daemon=
++22:04:35 prop=1 eng=10552 app=10607 daemon=
++22:04:36 prop=1 eng=10552 app=10607 daemon=
++22:04:36 prop=1 eng=10552 app=10607 daemon=
++22:04:37 prop=1 eng=10552 app=10607 daemon=
++22:04:37 prop=1 eng=10552 app=10607 daemon=
++22:04:38 prop=0 eng=10552 app=10607 daemon=
++22:04:39 prop=0 eng=10552 app=10607 daemon=
++22:04:39 prop=0 eng=10552 app=10607 daemon=
++22:04:40 prop=0 eng=10552 app=10607 daemon=
++22:04:40 prop=0 eng=10552 app=10607 daemon=
++22:04:41 prop=0 eng=10552 app=10607 daemon=
++22:04:42 prop=0 eng=10552 app=10607 daemon=
++22:04:42 prop=0 eng=10552 app=10607 daemon=
++22:04:43 prop=0 eng=10552 app=10607 daemon=
++22:04:44 prop=0 eng=10552 app=10607 daemon=
++22:04:44 prop=0 eng=10552 app=10607 daemon=
++22:04:45 prop=0 eng=10552 app=10607 daemon=
++22:04:45 prop=1 eng=10552 app=10607 daemon=
++22:04:46 prop=1 eng=10552 app=10607 daemon=
++22:04:47 prop=1 eng=10552 app=10607 daemon=
++22:04:47 prop=1 eng=10552 app=10607 daemon=
++22:04:48 prop=1 eng=10552 app=10607 daemon=
++22:04:49 prop=1 eng=10552 app=10607 daemon=
++22:04:49 prop=1 eng=10552 app=10607 daemon=
++22:04:50 prop=1 eng=10552 app=10607 daemon=
++22:04:51 prop=1 eng=10552 app=10607 daemon=
++22:04:51 prop=0 eng=10552 app=10607 daemon=
++22:04:52 prop=0 eng=10552 app=10607 daemon=
++22:04:52 prop=0 eng=10552 app=10607 daemon=
++22:04:53 prop=0 eng=10552 app=10607 daemon=
++22:04:54 prop=0 eng=10552 app=10607 daemon=
++22:04:54 prop=0 eng=10552 app=10607 daemon=
++22:04:55 prop=0 eng=10552 app=10607 daemon=
++22:04:56 prop=0 eng=10552 app=10607 daemon=
++22:04:56 prop=0 eng=10552 app=10607 daemon=
++22:04:57 prop=0 eng=10552 app=10607 daemon=
++22:04:58 prop=0 eng=10552 app=10607 daemon=
++22:04:58 prop=0 eng=10552 app=10607 daemon=
++22:04:59 prop=1 eng=10552 app=10607 daemon=
++22:04:59 prop=1 eng=10552 app=10607 daemon=
++22:05:00 prop=1 eng=10552 app=10607 daemon=
++22:05:01 prop=1 eng=10552 app=10607 daemon=
++22:05:01 prop=1 eng=10552 app=10607 daemon=
++22:05:02 prop=1 eng=10552 app=10607 daemon=
++22:05:03 prop=1 eng=10552 app=10607 daemon=
++22:05:03 prop=1 eng=10552 app=10607 daemon=
++22:05:04 prop=1 eng=10552 app=10607 daemon=
++22:05:04 prop=0 eng=10552 app=10607 daemon=
++22:05:05 prop=0 eng=10552 app=10607 daemon=
++22:05:06 prop=0 eng=10552 app=10607 daemon=
++22:05:06 prop=0 eng=10552 app=10607 daemon=
++22:05:07 prop=0 eng=10552 app=10607 daemon=
++22:05:08 prop=0 eng=10552 app=10607 daemon=
++22:05:08 prop=0 eng=10552 app=10607 daemon=
++22:05:09 prop=0 eng=10552 app=10607 daemon=
++22:05:10 prop=0 eng=10552 app=10607 daemon=
++22:05:10 prop=0 eng=10552 app=10607 daemon=
++22:05:11 prop=0 eng=10552 app=10607 daemon=
++22:05:11 prop=0 eng=10552 app=10607 daemon=
++22:05:12 prop=1 eng=10552 app=10607 daemon=
++22:05:13 prop=1 eng=10552 app=10607 daemon=
++22:05:13 prop=1 eng=10552 app=10607 daemon=
++22:05:14 prop=1 eng=10552 app=10607 daemon=
++22:05:15 prop=1 eng=10552 app=10607 daemon=
++22:05:15 prop=1 eng=10552 app=10607 daemon=
++22:05:16 prop=1 eng=10552 app=10607 daemon=
++22:05:17 prop=1 eng=10552 app=10607 daemon=
++22:05:17 prop=1 eng=10552 app=10607 daemon=
++22:05:18 prop=0 eng=10552 app=10607 daemon=
++22:05:18 prop=0 eng=10552 app=10607 daemon=
++22:05:19 prop=0 eng=10552 app=10607 daemon=
++22:05:20 prop=0 eng=10552 app=10607 daemon=
++22:05:20 prop=0 eng=10552 app=10607 daemon=
++22:05:21 prop=0 eng=10552 app=10607 daemon=
++22:05:22 prop=0 eng=10552 app=10607 daemon=
++22:05:22 prop=0 eng=10552 app=10607 daemon=
++22:05:23 prop=0 eng=10552 app=10607 daemon=
++22:05:23 prop=0 eng=10552 app=10607 daemon=
++22:05:24 prop=0 eng=10552 app=10607 daemon=
++22:05:25 prop=0 eng=10552 app=10607 daemon=
++22:05:25 prop=1 eng=10552 app=10607 daemon=
++22:05:26 prop=1 eng=10552 app=10607 daemon=
++22:05:27 prop=1 eng=10552 app=10607 daemon=
++22:05:27 prop=1 eng=10552 app=10607 daemon=
++22:05:28 prop=1 eng=10552 app=10607 daemon=
++22:05:29 prop=1 eng=10552 app=10607 daemon=
++22:05:29 prop=1 eng=10552 app=10607 daemon=
++22:05:30 prop=1 eng=10552 app=10607 daemon=
++22:05:31 prop=1 eng=10552 app=10607 daemon=
++22:05:31 prop=0 eng=10552 app=10607 daemon=
++22:05:32 prop=0 eng=10552 app=10607 daemon=
++22:05:32 prop=0 eng=10552 app=10607 daemon=
++22:05:33 prop=0 eng=10552 app=10607 daemon=
++22:05:34 prop=0 eng=10552 app=10607 daemon=
++22:05:34 prop=0 eng=10552 app=10607 daemon=
++22:05:35 prop=0 eng=10552 app=10607 daemon=
++22:05:35 prop=0 eng=10552 app=10607 daemon=
++22:05:36 prop=0 eng=10552 app=10607 daemon=
++22:05:37 prop=0 eng=10552 app=10607 daemon=
++22:05:37 prop=0 eng=10552 app=10607 daemon=
++22:05:38 prop=0 eng=10552 app=10607 daemon=
++22:05:39 prop=1 eng=10552 app=10607 daemon=
++22:05:39 prop=1 eng=10552 app=10607 daemon=
++22:05:40 prop=1 eng=10552 app=10607 daemon=
++22:05:40 prop=1 eng=10552 app=10607 daemon=
++22:05:41 prop=1 eng=10552 app=10607 daemon=
++22:05:42 prop=1 eng=10552 app=10607 daemon=
++22:05:42 prop=1 eng=10552 app=10607 daemon=
++22:05:43 prop=1 eng=10552 app=10607 daemon=
++22:05:44 prop=1 eng=10552 app=10607 daemon=
++22:05:44 prop=1 eng=10552 app=10607 daemon=
++22:05:45 prop=0 eng=10552 app=10607 daemon=
++22:05:45 prop=0 eng=10552 app=10607 daemon=
++22:05:46 prop=0 eng=10552 app=10607 daemon=
++22:05:47 prop=0 eng=10552 app=10607 daemon=
++22:05:47 prop=0 eng=10552 app=10607 daemon=
++22:05:48 prop=0 eng=10552 app=10607 daemon=
++22:05:49 prop=0 eng=10552 app=10607 daemon=
++22:05:49 prop=0 eng=10552 app=10607 daemon=
++22:05:50 prop=0 eng=10552 app=10607 daemon=
++22:05:50 prop=0 eng=10552 app=10607 daemon=
++22:05:51 prop=0 eng=10552 app=10607 daemon=
++22:05:52 prop=1 eng=10552 app=10607 daemon=
++22:05:52 prop=1 eng=10552 app=10607 daemon=
++22:05:53 prop=1 eng=10552 app=10607 daemon=
++22:05:54 prop=1 eng=10552 app=10607 daemon=
++22:05:54 prop=1 eng=10552 app=10607 daemon=
++22:05:55 prop=1 eng=10552 app=10607 daemon=
++22:05:55 prop=1 eng=10552 app=10607 daemon=
++22:05:56 prop=1 eng=10552 app=10607 daemon=
++22:05:57 prop=1 eng=10552 app=10607 daemon=
++22:05:57 prop=1 eng=10552 app=10607 daemon=
++22:05:58 prop=0 eng=10552 app=10607 daemon=
++22:05:59 prop=0 eng=10552 app=10607 daemon=
++22:05:59 prop=0 eng=10552 app=10607 daemon=
++22:06:00 prop=0 eng=10552 app=10607 daemon=
++22:06:01 prop=0 eng=10552 app=10607 daemon=
++22:06:01 prop=0 eng=10552 app=10607 daemon=
++22:06:02 prop=0 eng=10552 app=10607 daemon=
++22:06:02 prop=0 eng=10552 app=10607 daemon=
++22:06:03 prop=0 eng=10552 app=10607 daemon=
++22:06:04 prop=0 eng=10552 app=10607 daemon=
++22:06:04 prop=0 eng=10552 app=10607 daemon=
++22:06:05 prop=0 eng=10552 app=10607 daemon=
++22:06:05 prop=1 eng=10552 app=10607 daemon=
++22:06:06 prop=1 eng=10552 app=10607 daemon=
++22:06:07 prop=1 eng=10552 app=10607 daemon=
++22:06:07 prop=1 eng=10552 app=10607 daemon=
++22:06:08 prop=1 eng=10552 app=10607 daemon=
++22:06:09 prop=1 eng=10552 app=10607 daemon=
++22:06:09 prop=1 eng=10552 app=10607 daemon=
++22:06:10 prop=1 eng=10552 app=10607 daemon=
++22:06:10 prop=1 eng=10552 app=10607 daemon=
++22:06:11 prop=0 eng=10552 app=10607 daemon=
++22:06:12 prop=0 eng=10552 app=10607 daemon=
++22:06:12 prop=0 eng=10552 app=10607 daemon=
++22:06:13 prop=0 eng=10552 app=10607 daemon=
++22:06:14 prop=0 eng=10552 app=10607 daemon=
++22:06:14 prop=0 eng=10552 app=10607 daemon=
++22:06:15 prop=0 eng=10552 app=10607 daemon=
++22:06:16 prop=0 eng=10552 app=10607 daemon=
++22:06:16 prop=0 eng=10552 app=10607 daemon=
++22:06:17 prop=0 eng=10552 app=10607 daemon=
++22:06:18 prop=0 eng=10552 app=10607 daemon=
++22:06:18 prop=0 eng=10552 app=10607 daemon=
++22:06:19 prop=1 eng=10552 app=10607 daemon=
++22:06:19 prop=1 eng=10552 app=10607 daemon=
++22:06:20 prop=1 eng=10552 app=10607 daemon=
++22:06:21 prop=1 eng=10552 app=10607 daemon=
++22:06:21 prop=1 eng=10552 app=10607 daemon=
++22:06:22 prop=1 eng=10552 app=10607 daemon=
++22:06:23 prop=1 eng=10552 app=10607 daemon=
++22:06:23 prop=1 eng=10552 app=10607 daemon=
++22:06:24 prop=1 eng=10552 app=10607 daemon=
++22:06:25 prop=0 eng=10552 app=10607 daemon=
++22:06:25 prop=0 eng=10552 app=10607 daemon=
++22:06:26 prop=0 eng=10552 app=10607 daemon=
++22:06:26 prop=0 eng=10552 app=10607 daemon=
++22:06:27 prop=0 eng=10552 app=10607 daemon=
++22:06:28 prop=0 eng=10552 app=10607 daemon=
++22:06:28 prop=0 eng=10552 app=10607 daemon=
++22:06:29 prop=0 eng=10552 app=10607 daemon=
++22:06:29 prop=0 eng=10552 app=10607 daemon=
++22:06:30 prop=0 eng=10552 app=10607 daemon=
++22:06:31 prop=0 eng=10552 app=10607 daemon=
++22:06:31 prop=0 eng=10552 app=10607 daemon=
++22:06:32 prop=1 eng=10552 app=10607 daemon=
++22:06:32 prop=1 eng=10552 app=10607 daemon=
++22:06:33 prop=1 eng=10552 app=10607 daemon=
++22:06:34 prop=1 eng=10552 app=10607 daemon=
++22:06:34 prop=1 eng=10552 app=10607 daemon=
++22:06:35 prop=1 eng=10552 app=10607 daemon=
++22:06:36 prop=1 eng=10552 app=10607 daemon=
++22:06:36 prop=1 eng=10552 app=10607 daemon=
++22:06:37 prop=1 eng=10552 app=10607 daemon=
++22:06:37 prop=1 eng=10552 app=10607 daemon=
++22:06:38 prop=0 eng=10552 app=10607 daemon=
++22:06:39 prop=0 eng=10552 app=10607 daemon=
++22:06:39 prop=0 eng=10552 app=10607 daemon=
++22:06:40 prop=0 eng=10552 app=10607 daemon=
++22:06:41 prop=0 eng=10552 app=10607 daemon=
++22:06:41 prop=0 eng=10552 app=10607 daemon=
++22:06:42 prop=0 eng=10552 app=10607 daemon=
++22:06:43 prop=0 eng=10552 app=10607 daemon=
++22:06:43 prop=0 eng=10552 app=10607 daemon=
++22:06:44 prop=0 eng=10552 app=10607 daemon=
++22:06:44 prop=0 eng=10552 app=10607 daemon=
++22:06:45 prop=1 eng=10552 app=10607 daemon=
++22:06:46 prop=1 eng=10552 app=10607 daemon=
++22:06:46 prop=1 eng=10552 app=10607 daemon=
++22:06:47 prop=1 eng=10552 app=10607 daemon=
++22:06:48 prop=1 eng=10552 app=10607 daemon=
++22:06:48 prop=1 eng=10552 app=10607 daemon=
++22:06:49 prop=1 eng=10552 app=10607 daemon=
++22:06:49 prop=1 eng=10552 app=10607 daemon=
++22:06:50 prop=1 eng=10552 app=10607 daemon=
++22:06:51 prop=1 eng=10552 app=10607 daemon=
++22:06:51 prop=0 eng=10552 app=10607 daemon=
++22:06:52 prop=0 eng=10552 app=10607 daemon=
++22:06:53 prop=0 eng=10552 app=10607 daemon=
++22:06:53 prop=0 eng=10552 app=10607 daemon=
++22:06:54 prop=0 eng=10552 app=10607 daemon=
++22:06:54 prop=0 eng=10552 app=10607 daemon=
++22:06:55 prop=0 eng=10552 app=10607 daemon=
++22:06:56 prop=0 eng=10552 app=10607 daemon=
++22:06:56 prop=0 eng=10552 app=10607 daemon=
++22:06:57 prop=0 eng=10552 app=10607 daemon=
++22:06:58 prop=0 eng=10552 app=10607 daemon=
++22:06:58 prop=0 eng=10552 app=10607 daemon=
++22:06:59 prop=1 eng=10552 app=10607 daemon=
++22:06:59 prop=1 eng=10552 app=10607 daemon=
++22:07:00 prop=1 eng=10552 app=10607 daemon=
++22:07:01 prop=1 eng=10552 app=10607 daemon=
++22:07:01 prop=1 eng=10552 app=10607 daemon=
++22:07:02 prop=1 eng=10552 app=10607 daemon=
++22:07:03 prop=1 eng=10552 app=10607 daemon=
++22:07:03 prop=1 eng=10552 app=10607 daemon=
++22:07:04 prop=1 eng=10552 app=10607 daemon=
++22:07:04 prop=0 eng=10552 app=10607 daemon=
++22:07:05 prop=0 eng=10552 app=10607 daemon=
++22:07:06 prop=0 eng=10552 app=10607 daemon=
++22:07:06 prop=0 eng=10552 app=10607 daemon=
++22:07:07 prop=0 eng=10552 app=10607 daemon=
++22:07:08 prop=0 eng=10552 app=10607 daemon=
++22:07:08 prop=0 eng=10552 app=10607 daemon=
++22:07:09 prop=0 eng=10552 app=10607 daemon=
++22:07:09 prop=0 eng=10552 app=10607 daemon=
++22:07:10 prop=0 eng=10552 app=10607 daemon=
++22:07:11 prop=0 eng=10552 app=10607 daemon=
++22:07:11 prop=0 eng=10552 app=10607 daemon=
++22:07:12 prop=1 eng=10552 app=10607 daemon=
++22:07:13 prop=1 eng=10552 app=10607 daemon=
++22:07:13 prop=1 eng=10552 app=10607 daemon=
++22:07:14 prop=1 eng=10552 app=10607 daemon=
++22:07:14 prop=1 eng=10552 app=10607 daemon=
++22:07:15 prop=1 eng=10552 app=10607 daemon=
++22:07:16 prop=1 eng=10552 app=10607 daemon=
++22:07:16 prop=1 eng=10552 app=10607 daemon=
++22:07:17 prop=1 eng=10552 app=10607 daemon=
++22:07:18 prop=0 eng=10552 app=10607 daemon=
++22:07:18 prop=0 eng=10552 app=10607 daemon=
++22:07:19 prop=0 eng=10552 app=10607 daemon=
++22:07:20 prop=0 eng=10552 app=10607 daemon=
++22:07:20 prop=0 eng=10552 app=10607 daemon=
++22:07:21 prop=0 eng=10552 app=10607 daemon=
++22:07:22 prop=0 eng=10552 app=10607 daemon=
++22:07:22 prop=0 eng=10552 app=10607 daemon=
++22:07:23 prop=0 eng=10552 app=10607 daemon=
++22:07:23 prop=0 eng=10552 app=10607 daemon=
++22:07:24 prop=0 eng=10552 app=10607 daemon=
++22:07:25 prop=0 eng=10552 app=10607 daemon=
++22:07:25 prop=1 eng=10552 app=10607 daemon=
++22:07:26 prop=1 eng=10552 app=10607 daemon=
++22:07:27 prop=1 eng=10552 app=10607 daemon=
++22:07:27 prop=1 eng=10552 app=10607 daemon=
++22:07:28 prop=1 eng=10552 app=10607 daemon=
++22:07:28 prop=1 eng=10552 app=10607 daemon=
++22:07:29 prop=1 eng=10552 app=10607 daemon=
++22:07:30 prop=1 eng=10552 app=10607 daemon=
++22:07:30 prop=1 eng=10552 app=10607 daemon=
++22:07:31 prop=0 eng=10552 app=10607 daemon=
++22:07:32 prop=0 eng=10552 app=10607 daemon=
++22:07:32 prop=0 eng=10552 app=10607 daemon=
++22:07:33 prop=0 eng=10552 app=10607 daemon=
++22:07:33 prop=0 eng=10552 app=10607 daemon=
++22:07:34 prop=0 eng=10552 app=10607 daemon=
++22:07:35 prop=0 eng=10552 app=10607 daemon=
++22:07:35 prop=0 eng=10552 app=10607 daemon=
++22:07:36 prop=0 eng=10552 app=10607 daemon=
++22:07:37 prop=0 eng=10552 app=10607 daemon=
++22:07:37 prop=0 eng=10552 app=10607 daemon=
++22:07:38 prop=0 eng=10552 app=10607 daemon=
++22:07:38 prop=1 eng=10552 app=10607 daemon=
++22:07:39 prop=1 eng=10552 app=10607 daemon=
++22:07:40 prop=1 eng=10552 app=10607 daemon=
++22:07:40 prop=1 eng=10552 app=10607 daemon=
++22:07:41 prop=1 eng=10552 app=10607 daemon=
++22:07:42 prop=1 eng=10552 app=10607 daemon=
++22:07:42 prop=1 eng=10552 app=10607 daemon=
++22:07:43 prop=1 eng=10552 app=10607 daemon=
++22:07:44 prop=1 eng=10552 app=10607 daemon=
++22:07:44 prop=1 eng=10552 app=10607 daemon=
++22:07:45 prop=0 eng=10552 app=10607 daemon=
++22:07:46 prop=0 eng=10552 app=10607 daemon=
++22:07:46 prop=0 eng=10552 app=10607 daemon=
++22:07:47 prop=0 eng=10552 app=10607 daemon=
++22:07:47 prop=0 eng=10552 app=10607 daemon=
++22:07:48 prop=0 eng=10552 app=10607 daemon=
++22:07:49 prop=0 eng=10552 app=10607 daemon=
++22:07:49 prop=0 eng=10552 app=10607 daemon=
++22:07:50 prop=0 eng=10552 app=10607 daemon=
++22:07:51 prop=0 eng=10552 app=10607 daemon=
++22:07:51 prop=0 eng=10552 app=10607 daemon=
++22:07:52 prop=1 eng=10552 app=10607 daemon=
++22:07:52 prop=1 eng=10552 app=10607 daemon=
++22:07:53 prop=1 eng=10552 app=10607 daemon=
++22:07:54 prop=1 eng=10552 app=10607 daemon=
++22:07:54 prop=1 eng=10552 app=10607 daemon=
++22:07:55 prop=1 eng=10552 app=10607 daemon=
++22:07:56 prop=1 eng=10552 app=10607 daemon=
++22:07:56 prop=1 eng=10552 app=10607 daemon=
++22:07:57 prop=1 eng=10552 app=10607 daemon=
++22:07:57 prop=1 eng=10552 app=10607 daemon=
++22:07:58 prop=0 eng=10552 app=10607 daemon=
++22:07:59 prop=0 eng=10552 app=10607 daemon=
++22:07:59 prop=0 eng=10552 app=10607 daemon=
++22:08:00 prop=0 eng=10552 app=10607 daemon=
++22:08:01 prop=0 eng=10552 app=10607 daemon=
++22:08:01 prop=0 eng=10552 app=10607 daemon=
++22:08:02 prop=0 eng=10552 app=10607 daemon=
++22:08:02 prop=0 eng=10552 app=10607 daemon=
++22:08:03 prop=0 eng=10552 app=10607 daemon=
++22:08:04 prop=0 eng=10552 app=10607 daemon=
++22:08:04 prop=0 eng=10552 app=10607 daemon=
++22:08:05 prop=1 eng=10552 app=10607 daemon=
++22:08:05 prop=1 eng=10552 app=10607 daemon=
++22:08:06 prop=1 eng=10552 app=10607 daemon=
++22:08:07 prop=1 eng=10552 app=10607 daemon=
++22:08:07 prop=1 eng=10552 app=10607 daemon=
++22:08:08 prop=1 eng=10552 app=10607 daemon=
++22:08:09 prop=1 eng=10552 app=10607 daemon=
++22:08:09 prop=1 eng=10552 app=10607 daemon=
++22:08:10 prop=1 eng=10552 app=10607 daemon=
++22:08:10 prop=1 eng=10552 app=10607 daemon=
++22:08:11 prop=0 eng=10552 app=10607 daemon=
++22:08:12 prop=0 eng=10552 app=10607 daemon=
++22:08:12 prop=0 eng=10552 app=10607 daemon=
++22:08:13 prop=0 eng=10552 app=10607 daemon=
++22:08:14 prop=0 eng=10552 app=10607 daemon=
++22:08:14 prop=0 eng=10552 app=10607 daemon=
++22:08:15 prop=0 eng=10552 app=10607 daemon=
++22:08:15 prop=0 eng=10552 app=10607 daemon=
+diff --git a/docs/evidence/20261211_v165_360/car/cycle20b-summary.txt b/docs/evidence/20261211_v165_360/car/cycle20b-summary.txt
+new file mode 100644
+index 0000000..32567eb
+--- /dev/null
++++ b/docs/evidence/20261211_v165_360/car/cycle20b-summary.txt
+@@ -0,0 +1,64 @@
++start 2026-12-11 22:03:50
++done 2026-12-11 22:08:16
++===MARKS
++cycle 1 enter 22:03:50
++cycle 1 exit 22:04:03 eng=10552 app=10607 daemon= tmp=4 bytes=37359454
++cycle 2 enter 22:04:03
++cycle 2 exit 22:04:16 eng=10552 app=10607 daemon= tmp=4 bytes=45977315
++cycle 3 enter 22:04:16
++cycle 3 exit 22:04:30 eng=10552 app=10607 daemon= tmp=4 bytes=54762239
++cycle 4 enter 22:04:30
++cycle 4 exit 22:04:43 eng=10552 app=10607 daemon= tmp=4 bytes=63400930
++cycle 5 enter 22:04:43
++cycle 5 exit 22:04:56 eng=10552 app=10607 daemon= tmp=4 bytes=72269300
++cycle 6 enter 22:04:56
++cycle 6 exit 22:05:10 eng=10552 app=10607 daemon= tmp=4 bytes=80937169
++cycle 7 enter 22:05:10
++cycle 7 exit 22:05:23 eng=10552 app=10607 daemon= tmp=4 bytes=89558641
++cycle 8 enter 22:05:23
++cycle 8 exit 22:05:36 eng=10552 app=10607 daemon= tmp=4 bytes=98161079
++cycle 9 enter 22:05:36
++cycle 9 exit 22:05:49 eng=10552 app=10607 daemon= tmp=4 bytes=106790060
++cycle 10 enter 22:05:50
++cycle 10 exit 22:06:03 eng=10552 app=10607 daemon= tmp=4 bytes=115493747
++cycle 11 enter 22:06:03
++cycle 11 exit 22:06:16 eng=10552 app=10607 daemon= tmp=4 bytes=6308305
++cycle 12 enter 22:06:16
++cycle 12 exit 22:06:30 eng=10552 app=10607 daemon= tmp=4 bytes=14877086
++cycle 13 enter 22:06:30
++cycle 13 exit 22:06:43 eng=10552 app=10607 daemon= tmp=4 bytes=23645962
++cycle 14 enter 22:06:43
++cycle 14 exit 22:06:56 eng=10552 app=10607 daemon= tmp=4 bytes=32054029
++cycle 15 enter 22:06:56
++cycle 15 exit 22:07:09 eng=10552 app=10607 daemon= tmp=4 bytes=40765912
++cycle 16 enter 22:07:10
++cycle 16 exit 22:07:23 eng=10552 app=10607 daemon= tmp=4 bytes=49426726
++cycle 17 enter 22:07:23
++cycle 17 exit 22:07:36 eng=10552 app=10607 daemon= tmp=4 bytes=58073804
++cycle 18 enter 22:07:36
++cycle 18 exit 22:07:49 eng=10552 app=10607 daemon= tmp=4 bytes=66753201
++cycle 19 enter 22:07:49
++cycle 19 exit 22:08:03 eng=10552 app=10607 daemon= tmp=4 bytes=75329790
++cycle 20 enter 22:08:03
++cycle 20 exit 22:08:16 eng=10552 app=10607 daemon= tmp=4 bytes=83868717
++===FILES
++cycle=1 tmp=4 bytes=37359454
++cycle=2 tmp=4 bytes=45977315
++cycle=3 tmp=4 bytes=54762239
++cycle=4 tmp=4 bytes=63400930
++cycle=5 tmp=4 bytes=72269300
++cycle=6 tmp=4 bytes=80937169
++cycle=7 tmp=4 bytes=89558641
++cycle=8 tmp=4 bytes=98161079
++cycle=9 tmp=4 bytes=106790060
++cycle=10 tmp=4 bytes=115493747
++cycle=11 tmp=4 bytes=6308305
++cycle=12 tmp=4 bytes=14877086
++cycle=13 tmp=4 bytes=23645962
++cycle=14 tmp=4 bytes=32054029
++cycle=15 tmp=4 bytes=40765912
++cycle=16 tmp=4 bytes=49426726
++cycle=17 tmp=4 bytes=58073804
++cycle=18 tmp=4 bytes=66753201
++cycle=19 tmp=4 bytes=75329790
++cycle=20 tmp=4 bytes=83868717
+diff --git a/docs/evidence/20261211_v165_360/car/device.txt b/docs/evidence/20261211_v165_360/car/device.txt
+new file mode 100644
+index 0000000..423cd33
+--- /dev/null
++++ b/docs/evidence/20261211_v165_360/car/device.txt
+@@ -0,0 +1,5 @@
++VX11_A3
++11
++userdebug
++    versionCode=164 minSdk=28 targetSdk=36
++    versionName=1.7.3-test-12112144-plat
+diff --git a/docs/evidence/20261211_v165_360/car/screen-2159.png b/docs/evidence/20261211_v165_360/car/screen-2159.png
+new file mode 100644
+index 0000000..cfedab6
+Binary files /dev/null and b/docs/evidence/20261211_v165_360/car/screen-2159.png differ

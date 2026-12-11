@@ -200,7 +200,7 @@ public final class EvsHookShareController {
                 markTakeover();
                 String out = runPriv(
                         "sh " + writeStartScript(so));
-                if (!out.contains("HOOK_STARTED") || !isHealthyLocked()) {
+                if (!out.contains("HOOK_STARTED") || !awaitHealthyLocked(3000)) {
                     AppLog.w(TAG, "hook start failed: " + out.trim());
                     restoreStockLocked();
                     failed = true;
@@ -270,11 +270,40 @@ public final class EvsHookShareController {
                     "grep -c '@" + SOCKET + "' /proc/net/unix 2>/dev/null || true").trim();
             int engineCount = engine.isEmpty() ? 0 : engine.split("\\s+").length;
             int appCount = app.isEmpty() ? 0 : app.split("\\s+").length;
-            return engineCount == 1 && appCount == 1 && "1".equals(socket);
+            int socketCount = 0;
+            try {
+                socketCount = Integer.parseInt(socket);
+            } catch (Throwable ignored) {
+            }
+            // /proc/net/unix 里的抽象 socket 会同时列出监听端和每个已连接客户端，
+            // 因此有客户端时计数是 2、3……而不是 1（2026-12-11 实车：
+            // 严格的 "1".equals 让接管成功后仍判 unhealthy，随后 deferred restore
+            // 把刚接管的引擎杀掉）。这里只要求监听/连接存在。
+            boolean healthy = EvsHookHealth.isHealthy(engineCount, appCount, socketCount);
+            if (!healthy) {
+                AppLog.w(TAG, "health check: engine=" + engineCount
+                        + " app=" + appCount + " sockets=" + socketCount);
+            }
+            return healthy;
         } catch (Throwable t) {
             AppLog.w(TAG, "health check failed: " + t.getMessage());
             return false;
         }
+    }
+
+    /** 接管脚本刚结束时进程/socket 可能还在收尾，给一个有界等待，避免假失败。 */
+    private boolean awaitHealthyLocked(long timeoutMs) {
+        long deadline = android.os.SystemClock.uptimeMillis() + timeoutMs;
+        do {
+            if (isHealthyLocked()) return true;
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        } while (android.os.SystemClock.uptimeMillis() < deadline);
+        return false;
     }
 
     private int enginePidCount() {

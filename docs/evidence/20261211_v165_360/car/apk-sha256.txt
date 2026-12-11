@@ -1,0 +1,2 @@
+89c6e4a1ecb1c73cf7ea0ddc4f14275ad9050a5b305ed5f7eba5969ebae667a0  app/build/outputs/apk/platform/release/app-platform-release.apk
+package: name='com.kooo.evcam' versionCode='164' versionName='1.7.3-test-12112144-plat' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'

@@ -1,0 +1,5 @@
+VX11_A3
+11
+userdebug
+    versionCode=164 minSdk=28 targetSdk=36
+    versionName=1.7.3-test-12112144-plat

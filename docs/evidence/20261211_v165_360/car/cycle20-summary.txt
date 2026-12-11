@@ -1,0 +1,64 @@
+start 2026-12-11 21:52:19
+done 2026-12-11 21:56:45
+===MARKS
+cycle 1 enter 21:52:19
+cycle 1 exit 21:52:32 eng=10552 app=10607 daemon=12156
+cycle 2 enter 21:52:32
+cycle 2 exit 21:52:45 eng=10552 app=10607 daemon=12434
+cycle 3 enter 21:52:46
+cycle 3 exit 21:52:59 eng=10552 app=10607 daemon=12672
+cycle 4 enter 21:52:59
+cycle 4 exit 21:53:12 eng=10552 app=10607 daemon=13002
+cycle 5 enter 21:53:12
+cycle 5 exit 21:53:25 eng=10552 app=10607 daemon=13306
+cycle 6 enter 21:53:25
+cycle 6 exit 21:53:38 eng=10552 app=10607 daemon=13563
+cycle 7 enter 21:53:38
+cycle 7 exit 21:53:52 eng=10552 app=10607 daemon=13807
+cycle 8 enter 21:53:52
+cycle 8 exit 21:54:05 eng=10552 app=10607 daemon=14109
+cycle 9 enter 21:54:05
+cycle 9 exit 21:54:18 eng=10552 app=10607 daemon=14391
+cycle 10 enter 21:54:18
+cycle 10 exit 21:54:31 eng=10552 app=10607 daemon=
+cycle 11 enter 21:54:32
+cycle 11 exit 21:54:45 eng=10552 app=10607 daemon=
+cycle 12 enter 21:54:45
+cycle 12 exit 21:54:58 eng=10552 app=10607 daemon=
+cycle 13 enter 21:54:58
+cycle 13 exit 21:55:11 eng=10552 app=10607 daemon=
+cycle 14 enter 21:55:11
+cycle 14 exit 21:55:25 eng=10552 app=10607 daemon=
+cycle 15 enter 21:55:25
+cycle 15 exit 21:55:38 eng=10552 app=10607 daemon=
+cycle 16 enter 21:55:38
+cycle 16 exit 21:55:51 eng=10552 app=10607 daemon=
+cycle 17 enter 21:55:51
+cycle 17 exit 21:56:04 eng=10552 app=10607 daemon=
+cycle 18 enter 21:56:05
+cycle 18 exit 21:56:18 eng=10552 app=10607 daemon=
+cycle 19 enter 21:56:18
+cycle 19 exit 21:56:31 eng=10552 app=10607 daemon=
+cycle 20 enter 21:56:31
+cycle 20 exit 21:56:44 eng=10552 app=10607 daemon=
+===FILES
+cycle=1 tmp=4 bytes=40786561
+cycle=2 tmp=4 bytes=41328455
+cycle=3 tmp=4 bytes=42021977
+cycle=4 tmp=4 bytes=42535780
+cycle=5 tmp=4 bytes=42869388
+cycle=6 tmp=4 bytes=43397517
+cycle=7 tmp=4 bytes=43684862
+cycle=8 tmp=4 bytes=44176734
+cycle=9 tmp=4 bytes=397671
+cycle=10 tmp=4 bytes=7769780
+cycle=11 tmp=4 bytes=16023532
+cycle=12 tmp=4 bytes=24774026
+cycle=13 tmp=4 bytes=33491510
+cycle=14 tmp=4 bytes=42030191
+cycle=15 tmp=4 bytes=50703370
+cycle=16 tmp=4 bytes=59336729
+cycle=17 tmp=4 bytes=67993782
+cycle=18 tmp=4 bytes=76728703
+cycle=19 tmp=4 bytes=85310549
+cycle=20 tmp=4 bytes=93859591

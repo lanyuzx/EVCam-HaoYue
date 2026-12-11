@@ -618,7 +618,10 @@ public class EvsRecordingService extends Service {
                     && (EvsCaptureStarter.isHookSocketAvailable()
                     || (hookShare != null && hookShare.isRunning()));
             if (hookPossible) {
-                newHook = newHookClient(initialPreviewMask);
+                // 懒创建（onAvmActive）和这里可能并发：必须复用同一个客户端。
+                // 否则两个 EvsRawClient 会互相顶掉 hook 的唯一 socket，
+                // 表现为每 2s 重连一次、帧源 hook/none 反复抖动。
+                newHook = obtainHookClient(initialPreviewMask);
                 newHook.start();
                 newSource.attachHook(newHook);
                 hookFresh = waitForFirstFrame(newHook, HOOK_PROBE_MS);
@@ -690,7 +693,17 @@ public class EvsRecordingService extends Service {
             synchronized (lifecycleLock) {
                 if (destroyed) return;
                 client = newClient;
+                // 启动探测时为 null 但 onAvmActive 已经懒创建的客户端要接住，
+                // 不能用一个 null 覆盖掉它（会泄漏一个抢 socket 的客户端）。
+                if (newHook == null) newHook = hookClient;
                 hookClient = newHook;
+                if (newHook != null && newSource.getHookClient() != newHook) {
+                    newSource.attachHook(newHook);
+                    if (!hookFresh) {
+                        hookFresh = newHook.isConnected()
+                                && newHook.getLastFrameUptime() > 0;
+                    }
+                }
                 frameSource = newSource;
                 manager = newManager;
                 newSource.setGateIdle(AvmGate.isIdleNow());
@@ -1151,15 +1164,8 @@ public class EvsRecordingService extends Service {
         if (previewMask == 0) previewMask = 0x6;
         sHookPreviewMask = previewMask;
         AppLog.i(TAG, "hook preview mask=0x" + Integer.toHexString(previewMask));
-        EvsRawClient hc = new EvsRawClient(new EvsRawClient.Listener() {
-            @Override public void onFrame(int cameraId, Bitmap bitmap) {
-                // hook 客户端同时用于预览和录制。
-            }
-
-            @Override public void onConnectionChanged(boolean connected) {
-                AppLog.i(TAG, "hook evs connected=" + connected);
-            }
-        }, true, EvsRawClient.HOOK_SOCKET_NAME, previewMask);
+        EvsRawClient hc = obtainHookClient(previewMask);
+        hc.setPreviewMask(previewMask);
         hc.setPreviewListener(sPreviewDispatcher);
         hc.start();
         hookClient = hc;
@@ -1176,13 +1182,26 @@ public class EvsRecordingService extends Service {
         if (hookClient != null) return hookClient;
         int previewMask = (sConfiguredPreviewMask | sExtraPreviewMask) & 0xF;
         if (previewMask == 0) previewMask = 0x6;
-        EvsRawClient hc = newHookClient(previewMask);
-        hc.start();
+        EvsRawClient hc = obtainHookClient(previewMask);
         EvsFrameSource src = frameSource;
         if (src != null) src.attachHook(hc);
-        hookClient = hc;
         AppLog.i(TAG, "hook client created lazily, mask=0x"
                 + Integer.toHexString(previewMask));
+        return hc;
+    }
+
+    /**
+     * 进程内唯一的 hook 客户端。
+     *
+     * <p>hook 引擎的 {@code @evcam_evs_hook} 只接受一个客户端：新连接会顶掉旧连接。
+     * 服务启动探测和 onAvmActive 的懒创建必须共用同一个实例，否则两个客户端
+     * 每 2 秒互相踢一次，表现为帧源 hook/none 抖动、倒车期间录像断续。
+     */
+    private synchronized EvsRawClient obtainHookClient(int previewMask) {
+        if (hookClient != null) return hookClient;
+        EvsRawClient hc = newHookClient(previewMask);
+        hc.start();
+        hookClient = hc;
         return hc;
     }
 
