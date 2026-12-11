@@ -1681,6 +1681,22 @@ public class MainActivity extends AppCompatActivity {
         }
         boolean avmPaused = EvsRecordingService.isAvmPaused();
         boolean avmResuming = avmPaused && !avmConfirmed;
+        boolean hookRecording = EvsRecordingService.isHookRecording();
+        // 360/倒车期间不显示任何 EVS 状态、错误页或角标，避免和原厂画面抢屏，
+        // 也避免把正常的链路重连显示成“EVS 已连接/未出流”之类的报错提示。
+        if (avmConfirmed || hookRecording || avmPaused) {
+            evsStatusView.setVisibility(View.GONE);
+            if (evsErrorView != null) evsErrorView.setVisibility(View.GONE);
+            if (evsPausedBadge != null) evsPausedBadge.setVisibility(View.GONE);
+            return;
+        }
+        if (!EvsRecordingService.isEvsConnected() || last == 0 || since > 3000) {
+            // 连接/重连阶段不显示“EVS 已连接/未出流/自动重试”等文字，
+            // 出流后只保留正常帧计数；真正需要排障时仍可在诊断页查看。
+            evsStatusView.setVisibility(View.GONE);
+            if (evsErrorView != null) evsErrorView.setVisibility(View.GONE);
+            return;
+        }
         long now = android.os.SystemClock.uptimeMillis();
         if (avmResuming) {
             if (evsResumeStartedAt == 0) evsResumeStartedAt = now;

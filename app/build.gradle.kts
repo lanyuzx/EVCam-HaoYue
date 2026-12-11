@@ -49,8 +49,8 @@ android {
         applicationId = "com.kooo.evcam"
         minSdk = 28
         targetSdk = 36
-        versionCode = 164
-        versionName = "1.7.3-test-12112144"
+        versionCode = 165
+        versionName = "1.7.3-test-12112217"
         buildConfigField("String", "LEGACY_LICENSE_SECRET", "\"$legacySecret\"")
 
 

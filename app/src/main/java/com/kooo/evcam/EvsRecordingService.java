@@ -41,9 +41,9 @@ public class EvsRecordingService extends Service {
     private static final String NOTIF_PREVIEW = "EVS 预览中（未录像）";
     private static final String NOTIF_STALL = "EVS 断流，正在重启采集…";
     private static final String NOTIF_RESTART = "EVS 采集进程已退出，正在重启…";
-    private static final String NOTIF_AVM = "360 占用摄像头，EVS 录制已暂停";
+    private static final String NOTIF_AVM = "360 全景影像使用中（四眼卫士运行中）";
     private static final String NOTIF_HOOK = "360 全景录制中（原厂画面）";
-    private static final String NOTIF_RESUME = "360 已退出，正在恢复 EVS 录制…";
+    private static final String NOTIF_RESUME = "正在恢复四路录制";
     private long sourceMissingSince;
     private static final String NOTIF_FORCE = "EVS 已强制启动，原生 360 暂停（重启车机恢复）";
 
@@ -1464,6 +1464,8 @@ public class EvsRecordingService extends Service {
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setContentIntent(pi)
                 .addAction(0, "停止录制", stopPi)
                 .build();
@@ -1485,10 +1487,24 @@ public class EvsRecordingService extends Service {
         }
     }
 
+    private volatile String lastNotifiedStatus;
+
     private void updateNotification(String status) {
         try {
             if (destroyed || notificationManager == null) return;
-            notificationManager.notify(NOTIFICATION_ID, buildNotification(status));
+            // 通知栏只保留稳定状态：断流/重启/360 暂停/恢复这类提示不再上通知，
+            // 避免原厂 360 触发时被误认为报错；真正排障看日志/诊断页。
+            String effective = status;
+            if (NOTIF_STALL.equals(status) || NOTIF_RESTART.equals(status)
+                    || NOTIF_AVM.equals(status) || NOTIF_RESUME.equals(status)
+                    || NOTIF_FORCE.equals(status)) {
+                effective = EvsRecordingService.isHookRecording()
+                        ? NOTIF_HOOK
+                        : (recordingEnabled ? NOTIF_OK : NOTIF_PREVIEW);
+            }
+            if (effective.equals(lastNotifiedStatus)) return;
+            lastNotifiedStatus = effective;
+            notificationManager.notify(NOTIFICATION_ID, buildNotification(effective));
         } catch (Throwable t) {
             AppLog.w(TAG, "updateNotification failed: " + t.getMessage());
         }

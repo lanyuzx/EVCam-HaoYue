@@ -141,3 +141,16 @@ hook evs client connected -> socket closed by hook -> source hook -> none
 > 原始 logcat 体积较大（128MB），仅保留在本地 worktree，不随提交入库；
 > 入库证据为 README、summary、pidtrack、截图、APK 哈希和构建日志。
 
+
+## 6. UI 提示收敛（2026-12-11 22:20）
+
+实车反馈：触发原厂 360 时会看到 "EVS 已连接 / 未出流 / 自动重试" 之类的提示，像报错。
+
+已修改：
+
+- 360/倒车/hook/恢复窗口内隐藏 EVS 状态文字、错误页、暂停角标；
+- 连接/重连阶段不再显示 "EVS 已连接 / 相机未出流 / 自动重试"，出流后只保留正常帧计数；
+- 通知栏不再显示断流/重启/暂停/恢复；统一稳定状态，`setSilent(true)` + `PRIORITY_LOW`，避免弹窗；
+- 证据：`screen-live-avm.png`（原厂 360 全屏，无 EVS 提示覆盖）。
+
+版本：`1.7.3-test-12112217-plat`。
