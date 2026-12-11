@@ -723,7 +723,15 @@ public final class CameraDiagnostics {
         } catch (Throwable t) {
             sb.append("socketAvailable error = ").append(t).append("\n");
         }
-        sb.append("directSu = ").append(EvsCaptureStarter.diagnoseSu()).append("\n");
+        sb.append("directSu(appProcess) = ").append(EvsCaptureStarter.diagnoseSu())
+                .append("  (zygote 进程通常为 false，属正常；hook 走本地 ADB)\n");
+        // 本机 root 通道：app 自己的 adbkey + 127.0.0.1:5555 + su 0。
+        // 这一行才是 hook/原厂控制实际使用的通道，directSu=false 不代表没有 root。
+        String rootBridge = EvsCaptureStarter.runRootCommandAdb(context, "id -u").trim();
+        sb.append("rootBridge(localAdb) = ")
+                .append("0".equals(rootBridge) ? "ok uid=0 (app adbkey authorized)"
+                        : rootBridge)
+                .append("\n");
         sb.append("forceUsed = ").append(EvsCaptureStarter.wasForceUsed()).append("\n");
         sb.append("lastStatus = ").append(EvsCaptureStarter.getLastStatus()).append("\n");
         sb.append("daemonPid = ").append(EvsCaptureStarter.findDaemonPid()).append("\n");
@@ -741,10 +749,10 @@ public final class CameraDiagnostics {
         sb.append("evs_app.camera_check = ")
                 .append(getSystemProp("evs_app.camera_check")).append("\n");
         sb.append("\n---------- lshal EVS ----------\n");
-        sb.append(EvsCaptureStarter.runRootCommand(context,
+        sb.append(EvsCaptureStarter.runRootCommandAdb(context,
                 "lshal 2>/dev/null | grep -i evs")).append("\n");
         sb.append("\n---------- ps EVS ----------\n");
-        sb.append(EvsCaptureStarter.runRootCommand(context,
+        sb.append(EvsCaptureStarter.runRootCommandAdb(context,
                 "ps -A 2>/dev/null | grep -iE 'evs|avm'")).append("\n");
         sb.append("\n---------- evs_camera_daemon.log (tail) ----------\n");
         sb.append(EvsCaptureStarter.readDaemonLog(context)).append("\n\n");

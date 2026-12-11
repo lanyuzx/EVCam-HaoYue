@@ -1,0 +1,27 @@
+# 实车 root 通道核验（2026-12-11 22:23，VX11_A3）
+
+包：1.7.3-test-12112222-plat / versionCode 165
+方式：CameraDiagnostics 实车报告（camera_diag_20261211_222306.txt）
+
+## 结论
+
+- directSu(appProcess) = false
+  原因：App 运行在 zygote domain（uid=2000 shell），CapBnd=0，
+  su 的 setgid 被拒绝：Operation not permitted。属该 ROM 正常现象。
+- rootBridge(localAdb) = ok uid=0 (app adbkey authorized)
+  App 用自己的 /data/data/com.kooo.evcam/files/adb/adbkey.pub，
+  通过 127.0.0.1:5555 连接本机 adbd，再执行 su 0 sh -c。
+  该 key 已加入 /data/misc/adb/adb_keys。
+- lshal EVS 正常返回：
+  android.hardware.automotive.evs@1.0::IEvsEnumerator/default 0/3
+  client PID 10552 (evsrenderengine)
+- ps EVS：
+  root 10552 evsrenderengine
+  root 10607 evsapp
+
+## 说明
+
+17:19 的旧日志里 directSu=false + lshal ECONNREFUSED，是
+“App adbkey 未授权 / 5555 未监听”时的历史记录，不是当前状态；
+21:40 授权并重启 adbd 后，rootBridge 一直可用，hook 接管和 20 次
+360 共存循环均通过。
