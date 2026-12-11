@@ -44,6 +44,7 @@ public class EvsRecordingService extends Service {
     private static final String NOTIF_AVM = "360 占用摄像头，EVS 录制已暂停";
     private static final String NOTIF_HOOK = "360 全景录制中（原厂画面）";
     private static final String NOTIF_RESUME = "360 已退出，正在恢复 EVS 录制…";
+    private long sourceMissingSince;
     private static final String NOTIF_FORCE = "EVS 已强制启动，原生 360 暂停（重启车机恢复）";
 
     /** 服务是否存活（预览也算）。 */
@@ -904,9 +905,8 @@ public class EvsRecordingService extends Service {
             }
             if (destroyed) return;
             if (AvmGate.poll(this) != AvmGate.IDLE) return;
-            if (EvsCaptureStarter.isSocketAvailable()) return;
             EvsFrameSource src = frameSource;
-            if (src != null && src.isHookFreshNow()) return;
+            if (src != null && (src.isHookFreshNow() || src.isDaemonFreshNow())) return;
             try {
                 EvsCaptureStarter.Result r = EvsCaptureStarter.restartDaemon(this);
                 AppLog.i(TAG, "daemon restore after AVM (" + reason + ") ok="
@@ -1308,12 +1308,27 @@ public class EvsRecordingService extends Service {
                 boolean idle = AvmGate.isIdleNow();
                 src.setGateIdle(idle);
                 if (src.isHookFreshNow()) {
+                    sourceMissingSince = 0;
                     lastHealthy = true;
                     staleChecks = 0;
                     return;
                 }
                 if (!idle) {
+                    sourceMissingSince = 0;
                     // 360 期间 daemon 已被主动让出，不能在这里重启。
+                    return;
+                }
+                boolean fresh = src.isDaemonFreshNow();
+                if (fresh) sourceMissingSince = 0;
+                else if (sourceMissingSince == 0) sourceMissingSince = uptime;
+                if (EvsFrameRecoveryPolicy.shouldRecover(idle, fresh, sourceMissingSince,
+                        uptime, STALL_MS) && uptime - lastRestartAt >= RESTART_COOLDOWN_MS) {
+                    lastRestartAt = uptime;
+                    sourceMissingSince = uptime;
+                    AppLog.w(TAG, "coexist: no progressing frames, recover daemon socket="
+                            + EvsCaptureStarter.isSocketAvailable());
+                    updateNotification(NOTIF_STALL);
+                    ensureDaemonAfterAvm("no-frame-progress");
                     return;
                 }
                 if (!EvsCaptureStarter.isSocketAvailable()) {

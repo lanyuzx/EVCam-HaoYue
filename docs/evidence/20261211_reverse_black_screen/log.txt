@@ -1,0 +1,463 @@
+2026-12-11 17:19:41.330 D/KeepAliveProvider: KeepAliveProvider onCreate - 应用启动最早阶段
+2026-12-11 17:19:42.755 D/KeepAliveReceiver: 【蓝牙】蓝牙设备已连接
+2026-12-11 17:19:42.835 D/CameraForegroundService: Starting foreground service: EVCam 后台运行中
+2026-12-11 17:19:42.835 D/KeepAliveReceiver: 已请求启动前台服务 (触发: 蓝牙设备连接)
+2026-12-11 17:19:42.838 D/CameraForegroundService: Service created
+2026-12-11 17:19:42.843 D/CameraForegroundService: 无障碍服务未运行，在前台服务中注册 TIME_TICK
+2026-12-11 17:19:42.918 D/KeepAliveReceiver: TIME_TICK 接收器已动态注册（每分钟触发）
+2026-12-11 17:19:42.978 D/WakeUpHelper: Acquiring persistent wake lock (prevent sleep)...
+2026-12-11 17:19:42.984 D/WakeUpHelper: Persistent WakeLock acquired (no timeout) - system will not sleep
+2026-12-11 17:19:42.985 D/CameraForegroundService: WakeLock acquired (开机自启动已开启)
+2026-12-11 17:19:42.985 D/CameraForegroundService: 远程查看已停用，跳过远程服务启动
+2026-12-11 17:19:42.986 D/CameraForegroundService: Service started
+2026-12-11 17:19:42.990 D/WakeUpHelper: Acquiring persistent wake lock (prevent sleep)...
+2026-12-11 17:19:42.990 D/WakeUpHelper: Persistent WakeLock already held
+2026-12-11 17:19:42.990 D/CameraForegroundService: WakeLock acquired (开机自启动已开启)
+2026-12-11 17:19:43.465 D/KeepAliveWorker: 定时保活任务执行 - 确保应用进程活跃
+2026-12-11 17:19:43.467 D/KeepAliveWorker: 应用进程保持活跃
+2026-12-11 17:19:43.468 D/KeepAliveWorker: 无障碍服务状态: 未运行
+2026-12-11 17:19:43.619 D/CameraForegroundService: Starting foreground service: EVCam
+2026-12-11 17:19:43.619 D/KeepAliveProvider: 前台服务已从 Provider 启动
+2026-12-11 17:19:43.620 D/CameraForegroundService: Service started
+2026-12-11 17:19:43.620 D/WakeUpHelper: Acquiring persistent wake lock (prevent sleep)...
+2026-12-11 17:19:43.621 D/WakeUpHelper: Persistent WakeLock already held
+2026-12-11 17:19:43.621 D/CameraForegroundService: WakeLock acquired (开机自启动已开启)
+2026-12-11 17:19:44.553 D/KeepAliveReceiver: TIME_TICK 接收器已注册，跳过
+2026-12-11 17:19:44.554 D/KeepAliveProvider: TIME_TICK 已从 Provider 注册
+2026-12-11 17:19:54.298 I/CameraDiag: ---------- 设备信息 ----------
+2026-12-11 17:19:54.298 I/CameraDiag: MANUFACTURER=ECARX, BRAND=ECARX, MODEL=VX11_A3, DEVICE=vx11_3c3923_module, PRODUCT=vx11_3c3923_module, BOARD=se1000, HARDWARE=se1000
+2026-12-11 17:19:54.298 I/CameraDiag: Android=11 (API 30), abis=[arm64-v8a, armeabi-v7a, armeabi]
+2026-12-11 17:19:54.298 I/CameraDiag: package=com.kooo.evcam, version=1.7.3-plat
+2026-12-11 17:19:54.298 I/CameraDiag: carModel=haoyue_l_evs, cameraCount=4, custom=false, recordingMode=auto, useCodec=true, targetResolution=default
+2026-12-11 17:19:54.299 I/CameraDiag: configured IDs: front=2, back=1, left=3, right=0
+2026-12-11 17:19:54.307 I/CameraDiag: CAMERA=GRANTED, RECORD_AUDIO=GRANTED, READ_MEDIA_VIDEO=DENIED, READ_MEDIA_IMAGES=DENIED, POST_NOTIFICATIONS=GRANTED
+2026-12-11 17:19:54.310 I/CameraDiag: MANAGE_EXTERNAL_STORAGE=GRANTED
+2026-12-11 17:19:54.311 I/CameraDiag: SYSTEM_ALERT_WINDOW=GRANTED
+2026-12-11 17:19:54.316 I/CameraDiag: Camera2 暴露的摄像头数量=0, IDs=[]
+2026-12-11 17:19:54.316 I/CameraDiag: 警告: 普通应用看不到任何 Camera2 摄像头，环视可能走 EVS/VHAL 私有 HAL
+2026-12-11 17:19:54.660 D/MainActivity: 使用豪越 L EVS 四路布局：activity_main
+2026-12-11 17:19:54.670 D/RemoteCommandDispatcher: RemoteCommandDispatcher 初始化完成
+2026-12-11 17:19:54.671 D/RemoteCommandDispatcher: CameraController 已设置
+2026-12-11 17:19:54.671 D/RemoteCommandDispatcher: RecordingStateListener 已设置
+2026-12-11 17:19:54.671 D/MainActivity: RemoteCommandDispatcher 初始化完成
+2026-12-11 17:19:54.671 D/RemoteServiceManager: RemoteServiceManager instance created
+2026-12-11 17:19:54.675 D/RemoteServiceManager: StatusInfoProvider registered (WeakReference)
+2026-12-11 17:19:54.675 D/MainActivity: StatusInfoProvider 已注册
+2026-12-11 17:19:54.675 D/KeepAliveManager: 启动定时保活任务（每15分钟）
+2026-12-11 17:19:54.684 D/KeepAliveManager: 定时保活任务已启动
+2026-12-11 17:19:54.684 D/MainActivity: 定时保活任务已启动
+2026-12-11 17:19:54.684 D/WakeUpHelper: Acquiring persistent wake lock (prevent sleep)...
+2026-12-11 17:19:54.688 D/WakeUpHelper: Persistent WakeLock already held
+2026-12-11 17:19:54.688 D/MainActivity: WakeLock 已获取（开机自启动已开启）
+2026-12-11 17:19:54.690 D/StorageCleanupManager: 存储清理任务已启动：30秒后首次检测，之后每1小时检测一次
+2026-12-11 17:19:54.691 D/StorageCleanupManager: 视频限制: 10 GB, 图片限制: 10 GB
+2026-12-11 17:19:54.702 D/FileTransferManager: File transfer service started
+2026-12-11 17:19:54.743 D/MainActivity: 录制悬浮按钮服务已启动
+2026-12-11 17:19:54.744 I/BlindSpotDiag: S2 自检 MainActivity.startBlindSpotService=FAIL | 未拉起 BlindSpotService：global=false secondary=false mainFloating=false turnLink=false mockButton=false avmAvoid=false customKey=false
+2026-12-11 17:19:54.746 D/MainActivity: 息屏状态广播接收器已注册
+2026-12-11 17:19:54.748 D/MainActivity: 后台切换广播接收器已注册
+2026-12-11 17:19:54.751 D/MainActivity: 录制切换广播接收器已注册
+2026-12-11 17:19:54.777 I/MainActivity: EVS status view created
+2026-12-11 17:19:54.778 I/MainActivity: EVS raw preview subscribed to service client
+2026-12-11 17:19:54.802 D/MainActivity: onResume called, wasInBackground=false, isRecording=true, firstResume=true
+2026-12-11 17:19:54.833 D/RecordingFloatingService: 录制悬浮服务创建
+2026-12-11 17:19:54.897 D/RecordingFloatingService: 录制悬浮窗创建成功
+2026-12-11 17:19:54.937 I/EvsRecordingService: wake lock acquired
+2026-12-11 17:19:54.938 I/EvsRecordingService: watchdog started
+2026-12-11 17:19:55.005 D/AvmForegroundMonitor: VIDEO_REQUEST_AVM=0
+2026-12-11 17:19:55.136 I/EvsRecordingService: startup gate=state=IDLE idleMs=-1 samples=2 hookShareEnabled=true
+2026-12-11 17:19:55.533 D/MainActivity: TextureView front ready: 1/4
+2026-12-11 17:19:55.537 D/MainActivity: TextureView back ready: 2/4
+2026-12-11 17:19:55.541 D/MainActivity: TextureView left ready: 3/4
+2026-12-11 17:19:55.542 D/MainActivity: TextureView right ready: 4/4
+2026-12-11 17:19:55.544 I/MainActivity: EVS mode enabled, skip Camera2 init
+2026-12-11 17:19:55.682 D/CameraRecordingService: 录制服务创建
+2026-12-11 17:19:55.710 D/CameraRecordingService: 全景引擎延迟初始化完成
+2026-12-11 17:19:56.515 I/EvsCaptureStarter: direct su available=false path=null error=su: su: setgid failed: Operation not permitted; /system/xbin/su: su: setgid failed: Operation not permitted; /system/bin/su: sh: /system/bin/su: inaccessible or not found; /sbin/su: sh: /sbin/su: inaccessible or not found; /su/bin/su: sh: /su/bin/su: inaccessible or not found; /debug_ramdisk/su: sh: /debug_ramdisk/su: inaccessible or not found; 
+2026-12-11 17:19:57.305 I/EvsCaptureStarter: asset copied: /storage/emulated/0/Android/data/com.kooo.evcam/files/evs_hook/evs_camera_daemon size=85024
+2026-12-11 17:19:57.306 I/EvsCaptureStarter: direct su unavailable, try direct exec as shell uid
+2026-12-11 17:19:57.554 I/EvsCaptureStarter: asset copied: /data/local/tmp/evs_camera_daemon size=85024
+2026-12-11 17:19:57.661 I/EvsCaptureStarter: direct exec output: 
+2026-12-11 17:20:00.004 D/KeepAliveReceiver: 【定时】无障碍服务未运行，尝试拉起前台服务
+2026-12-11 17:20:00.020 D/CameraForegroundService: Starting foreground service: EVCam 后台运行中
+2026-12-11 17:20:00.020 D/KeepAliveReceiver: 已请求启动前台服务 (触发: 定时检查)
+2026-12-11 17:20:00.021 D/CameraForegroundService: Service started
+2026-12-11 17:20:00.022 D/WakeUpHelper: Acquiring persistent wake lock (prevent sleep)...
+2026-12-11 17:20:00.022 D/WakeUpHelper: Persistent WakeLock already held
+2026-12-11 17:20:00.022 D/CameraForegroundService: WakeLock acquired (开机自启动已开启)
+2026-12-11 17:20:01.086 I/EvsCaptureStarter: asset copied: /storage/emulated/0/Android/data/com.kooo.evcam/files/libevs_hook.so size=69544
+2026-12-11 17:20:02.622 W/EvsHookShare: hook start failed: (failed: java.net.ConnectException: failed to connect to /127.0.0.1 (port 5555) from /:: (port 33322): connect failed: ECONNREFUSED (Connection refused))
+2026-12-11 17:20:04.148 I/EvsHookShare: stock restore: (failed: java.net.ConnectException: failed to connect to /127.0.0.1 (port 5555) from /:: (port 33346): connect failed: ECONNREFUSED (Connection refused))
+2026-12-11 17:20:04.149 W/EvsRecordingService: hook share unavailable, retry in 30s
+2026-12-11 17:20:04.149 I/EvsRecordingService: hook link not available yet (no socket), daemon only
+2026-12-11 17:20:05.370 I/MainActivity: EVS raw stream connected=false
+2026-12-11 17:20:05.390 I/EvsFrameSource: link daemon attached, socket=evcam_evs
+2026-12-11 17:20:05.394 I/EvsFrameSource: arbiter started
+2026-12-11 17:20:05.396 I/EvsRecordingManager: EVS recording armed (source), reason=service-start
+2026-12-11 17:20:05.402 I/EvsRecordingService: recording evs connected=true
+2026-12-11 17:20:06.146 I/MainActivity: EVS raw stream connected=true
+2026-12-11 17:20:06.147 I/EvsRawClient: connected to @evcam_evs
+2026-12-11 17:20:06.147 W/EvsRawClient: socket closed by hook
+2026-12-11 17:20:06.147 I/EvsRecordingService: recording evs connected=false
+2026-12-11 17:20:06.148 I/EvsRecordingService: EVS recording service started, force=false coexist=on source=active=none switch=0 last=none->none()
+2026-12-11 17:20:06.157 I/MainActivity: EVS raw stream connected=false
+2026-12-11 17:20:07.238 D/BootReceiver: 收到广播: android.intent.action.BOOT_COMPLETED
+2026-12-11 17:20:07.238 D/BootReceiver: 系统开机完成！
+2026-12-11 17:20:07.239 D/BootReceiver: 立即启动前台服务...
+2026-12-11 17:20:07.261 D/CameraForegroundService: Starting foreground service: 豪越L四眼卫士 开机启动
+2026-12-11 17:20:07.261 D/BootReceiver: 前台服务启动请求已发送
+2026-12-11 17:20:07.266 D/BootReceiver: EVS 录制服务启动请求已发送
+2026-12-11 17:20:07.267 D/CameraForegroundService: Service started
+2026-12-11 17:20:07.267 D/WakeUpHelper: Acquiring persistent wake lock (prevent sleep)...
+2026-12-11 17:20:07.267 D/WakeUpHelper: Persistent WakeLock already held
+2026-12-11 17:20:07.268 D/CameraForegroundService: WakeLock acquired (开机自启动已开启)
+2026-12-11 17:20:07.355 I/EvsRecordingService: recording re-armed (user-start)
+2026-12-11 17:20:08.160 I/EvsRecordingService: recording evs connected=true
+2026-12-11 17:20:08.278 I/MainActivity: EVS raw stream connected=true
+2026-12-11 17:20:08.278 I/EvsRawClient: connected to @evcam_evs
+2026-12-11 17:20:08.301 W/MainActivity: EVS no frame for 46117ms
+2026-12-11 17:20:08.512 I/EvsRawClient: frames cam0/1/2/3=1/0/0/0
+2026-12-11 17:20:08.908 I/EvsFrameSource: source none -> daemon (daemon-fresh) hookFresh=false daemonFresh=true gate=IDLE
+2026-12-11 17:20:09.077 I/EvsVideoRecorder: codec=AVC position=back
+2026-12-11 17:20:09.121 I/EvsVideoRecorder: codec=AVC position=right
+2026-12-11 17:20:09.129 I/EvsVideoRecorder: codec=AVC position=left
+2026-12-11 17:20:09.148 I/EvsVideoRecorder: codec=AVC position=front
+2026-12-11 17:20:09.156 I/EvsRecordingManager: EVS recorders started, segment=20261211_172009 reason=service-start durationMs=180000 recordMask=0xf previousSegmentMs=0
+2026-12-11 17:20:09.513 I/EvsVideoRecorder: encoder profile=High level41=true
+2026-12-11 17:20:09.522 I/EvsVideoRecorder: encoder profile=High level41=true
+2026-12-11 17:20:09.418 I/EvsRawClient: preview frames=1 avgConvert=904ms
+2026-12-11 17:20:09.657 I/EvsVideoRecorder: encoder profile=High level41=true
+2026-12-11 17:20:09.666 I/EvsVideoRecorder: encoder profile=High level41=true
+2026-12-11 17:20:09.668 I/EvsVideoRecorder: GPU encoder ready position=back
+2026-12-11 17:20:09.669 I/EvsVideoRecorder: GPU encoder ready position=right
+2026-12-11 17:20:09.702 I/EvsVideoRecorder: GPU encoder ready position=front
+2026-12-11 17:20:09.706 I/EvsVideoRecorder: GPU encoder ready position=left
+2026-12-11 17:20:09.930 I/EvsVideoRecorder: segment open /storage/emulated/0/DCIM/EVCam_Video/UsbPending/20261211_172009_back.mp4.tmp codec=AVC fmt=2130708361 bitrate=6000000 fps=10 gop=1s
+2026-12-11 17:20:09.957 I/GpuYuyvEncoder: gpu upload err=0x0
+2026-12-11 17:20:10.044 I/GpuYuyvEncoder: gpu frame=0 pts=0 drawErr=0x0 swap=true eglErr=0x3000 glErr=0x0
+2026-12-11 17:20:10.100 I/EvsVideoRecorder: segment open /storage/emulated/0/DCIM/EVCam_Video/UsbPending/20261211_172009_right.mp4.tmp codec=AVC fmt=2130708361 bitrate=6000000 fps=10 gop=1s
+2026-12-11 17:20:10.110 I/GpuYuyvEncoder: gpu upload err=0x0
+2026-12-11 17:20:10.151 I/GpuYuyvEncoder: gpu frame=0 pts=0 drawErr=0x0 swap=true eglErr=0x3000 glErr=0x0
+2026-12-11 17:20:10.317 I/EvsVideoRecorder: segment open /storage/emulated/0/DCIM/EVCam_Video/UsbPending/20261211_172009_front.mp4.tmp codec=AVC fmt=2130708361 bitrate=6000000 fps=10 gop=1s
+2026-12-11 17:20:10.323 I/GpuYuyvEncoder: gpu upload err=0x0
+2026-12-11 17:20:10.347 I/GpuYuyvEncoder: gpu frame=0 pts=0 drawErr=0x0 swap=true eglErr=0x3000 glErr=0x0
+2026-12-11 17:20:10.427 D/KeepAliveManager: 启动定时保活任务（每15分钟）
+2026-12-11 17:20:10.428 D/KeepAliveManager: 定时保活任务已启动
+2026-12-11 17:20:10.592 I/EvsVideoRecorder: segment open /storage/emulated/0/DCIM/EVCam_Video/UsbPending/20261211_172009_left.mp4.tmp codec=AVC fmt=2130708361 bitrate=6000000 fps=10 gop=1s
+2026-12-11 17:20:10.613 I/GpuYuyvEncoder: gpu upload err=0x0
+2026-12-11 17:20:10.674 I/GpuYuyvEncoder: gpu frame=0 pts=0 drawErr=0x0 swap=true eglErr=0x3000 glErr=0x0
+2026-12-11 17:20:10.829 I/GpuYuyvEncoder: gpu upload err=0x0
+2026-12-11 17:20:10.847 I/GpuYuyvEncoder: gpu frame=1 pts=500000 drawErr=0x0 swap=true eglErr=0x3000 glErr=0x0
+2026-12-11 17:20:10.950 I/GpuYuyvEncoder: gpu upload err=0x0
+2026-12-11 17:20:10.957 I/GpuYuyvEncoder: gpu frame=1 pts=500000 drawErr=0x0 swap=true eglErr=0x3000 glErr=0x0
+2026-12-11 17:20:11.037 I/GpuYuyvEncoder: gpu upload err=0x0
+2026-12-11 17:20:11.057 I/GpuYuyvEncoder: gpu frame=1 pts=100000 drawErr=0x0 swap=true eglErr=0x3000 glErr=0x0
+2026-12-11 17:20:11.108 I/GpuYuyvEncoder: gpu upload err=0x0
+2026-12-11 17:20:11.109 I/GpuYuyvEncoder: gpu upload err=0x0
+2026-12-11 17:20:11.129 I/GpuYuyvEncoder: gpu frame=1 pts=400000 drawErr=0x0 swap=true eglErr=0x3000 glErr=0x0
+2026-12-11 17:20:11.135 I/GpuYuyvEncoder: gpu frame=2 pts=800000 drawErr=0x0 swap=true eglErr=0x3000 glErr=0x0
+2026-12-11 17:20:11.203 I/GpuYuyvEncoder: gpu upload err=0x0
+2026-12-11 17:20:11.210 I/GpuYuyvEncoder: gpu frame=2 pts=900000 drawErr=0x0 swap=true eglErr=0x3000 glErr=0x0
+2026-12-11 17:20:11.221 I/GpuYuyvEncoder: gpu upload err=0x0
+2026-12-11 17:20:11.247 I/GpuYuyvEncoder: gpu upload err=0x0
+2026-12-11 17:20:11.273 I/GpuYuyvEncoder: gpu frame=2 pts=500000 drawErr=0x0 swap=true eglErr=0x3000 glErr=0x0
+2026-12-11 17:20:11.331 I/GpuYuyvEncoder: gpu frame=2 pts=800000 drawErr=0x0 swap=true eglErr=0x3000 glErr=0x0
+2026-12-11 17:20:11.782 I/CameraDiag: 诊断报告已保存: /storage/emulated/0/Android/data/com.kooo.evcam/files/diagnostics/camera_diag_20261211_172011.txt
+2026-12-11 17:20:12.113 I/CameraDiag: 诊断报告副本: /storage/emulated/0/Download/EVCam_Log/camera_diag_20261211_172011.txt
+2026-12-11 17:20:12.284 D/BootReceiver: 执行延迟初始化...
+2026-12-11 17:20:12.284 D/KeepAliveReceiver: TIME_TICK 接收器已注册，跳过
+2026-12-11 17:20:12.284 D/BootReceiver: TIME_TICK 广播已注册
+2026-12-11 17:20:12.284 D/KeepAliveManager: 启动定时保活任务（每15分钟）
+2026-12-11 17:20:12.285 D/KeepAliveManager: 定时保活任务已启动
+2026-12-11 17:20:12.285 D/BootReceiver: WorkManager 保活任务已启动
+2026-12-11 17:20:12.285 D/BootReceiver: 尝试启动完整应用...
+2026-12-11 17:20:12.360 D/BootReceiver: 透明 Activity 已启动
+2026-12-11 17:20:12.360 D/BootReceiver: 开机自启动初始化完成
+2026-12-11 17:20:12.378 D/MainActivity: onPause called, isRecording=true
+2026-12-11 17:20:12.453 D/TransparentBootActivity: 透明启动 Activity 已创建
+2026-12-11 17:20:12.453 D/TransparentBootActivity: 开始初始化后台服务...
+2026-12-11 17:20:12.491 D/CameraForegroundService: Starting foreground service: 开机自启动
+2026-12-11 17:20:12.492 D/TransparentBootActivity: 前台服务已启动（远程服务将在其中启动）
+2026-12-11 17:20:12.492 D/KeepAliveManager: 启动定时保活任务（每15分钟）
+2026-12-11 17:20:12.498 D/KeepAliveManager: 定时保活任务已启动
+2026-12-11 17:20:12.499 D/TransparentBootActivity: WorkManager 保活任务已启动
+2026-12-11 17:20:12.499 D/TransparentBootActivity: 无需启动 MainActivity（自动录制未启用），仅保持后台运行
+2026-12-11 17:20:12.523 D/TransparentBootActivity: 透明启动 Activity 已结束
+2026-12-11 17:20:12.551 D/CameraForegroundService: Service started
+2026-12-11 17:20:12.551 D/WakeUpHelper: Acquiring persistent wake lock (prevent sleep)...
+2026-12-11 17:20:12.551 D/WakeUpHelper: Persistent WakeLock already held
+2026-12-11 17:20:12.551 D/CameraForegroundService: WakeLock acquired (开机自启动已开启)
+2026-12-11 17:20:12.954 I/MainActivity: EVS raw stream connected=true
+2026-12-11 17:20:12.958 I/MainActivity: EVS status view created
+2026-12-11 17:20:12.958 I/MainActivity: EVS raw preview subscribed to service client
+2026-12-11 17:20:12.964 D/MainActivity: onResume called, wasInBackground=true, isRecording=true, firstResume=false
+2026-12-11 17:20:18.671 I/EvsRawClient: frames cam0/1/2/3=36/35/35/35
+2026-12-11 17:20:19.519 I/EvsRawClient: preview frames=59 avgConvert=146ms
+2026-12-11 17:20:20.720 D/MainActivity: onPause called, isRecording=true
+2026-12-11 17:20:21.502 D/MainActivity: onStop called, isRecording=true
+2026-12-11 17:20:21.510 D/MainActivity: onSaveInstanceState: 保存录制状态 - startTime=0, segment=1
+2026-12-11 17:20:23.259 I/AdbLocalShell: kick adbd on 5555 for local root bridge
+2026-12-11 17:20:23.441 I/FileTransferServer: 找到热点 IP: 192.168.158.104 (接口: wlan1)
+2026-12-11 17:20:23.441 I/FileTransferServer: 文件传输服务器启动成功: 192.168.158.104:37049/logs
+2026-12-11 17:20:24.690 D/StorageCleanupManager: 开始执行存储清理检测...
+2026-12-11 17:20:24.738 D/StorageCleanupManager: 视频当前占用: 51.1 MB / 限制: 10.0 GB
+2026-12-11 17:20:24.738 D/StorageCleanupManager: 视频未超过限制，无需清理
+2026-12-11 17:20:24.740 D/StorageCleanupManager: 图片目录为空
+2026-12-11 17:20:24.740 D/StorageCleanupManager: 存储清理检测完成
+2026-12-11 17:20:24.897 I/AdbLocalShell: adb command done: /system/bin/sh: avm: inaccessible or not found
+2026-12-11 17:20:24.980 I/AdbLocalShell: adb command done: 
+2026-12-11 17:20:24.982 I/CameraDiag: ================ EVCam 摄像头诊断报告 ================
+2026-12-11 17:20:24.982 I/CameraDiag: 生成时间: 2026-12-11 17:20:20.841
+2026-12-11 17:20:24.982 I/CameraDiag: 说明: 本报告只读取 Camera2 公开元数据；probe 结果会单独标注。
+2026-12-11 17:20:24.982 I/CameraDiag: 
+2026-12-11 17:20:24.982 I/CameraDiag: ---------- 设备信息 ----------
+2026-12-11 17:20:24.982 I/CameraDiag: MANUFACTURER = ECARX
+2026-12-11 17:20:24.982 I/CameraDiag: BRAND        = ECARX
+2026-12-11 17:20:24.982 I/CameraDiag: MODEL        = VX11_A3
+2026-12-11 17:20:24.982 I/CameraDiag: DEVICE       = vx11_3c3923_module
+2026-12-11 17:20:24.983 I/CameraDiag: PRODUCT      = vx11_3c3923_module
+2026-12-11 17:20:24.983 I/CameraDiag: BOARD        = se1000
+2026-12-11 17:20:24.983 I/CameraDiag: HARDWARE     = se1000
+2026-12-11 17:20:24.983 I/CameraDiag: DISPLAY      = vx11_3c3923_module-userdebug 11 RQ3A.210905.001 1-userdebug test-keys
+2026-12-11 17:20:24.983 I/CameraDiag: FINGERPRINT  = ECARX/vx11_3c3923_module/vx11_3c3923_module:11/RQ3A.210905.001/1-userdebug:userdebug/test-keys
+2026-12-11 17:20:24.983 I/CameraDiag: Android      = 11 (API 30)
+2026-12-11 17:20:24.983 I/CameraDiag: ABIS         = [arm64-v8a, armeabi-v7a, armeabi]
+2026-12-11 17:20:24.983 I/CameraDiag: 
+2026-12-11 17:20:24.983 I/CameraDiag: ---------- 应用信息 ----------
+2026-12-11 17:20:24.983 I/CameraDiag: package = com.kooo.evcam
+2026-12-11 17:20:24.983 I/CameraDiag: versionName = 1.7.3-plat
+2026-12-11 17:20:24.984 I/CameraDiag: versionCode = 165
+2026-12-11 17:20:24.984 I/CameraDiag: process = com.kooo.evcam
+2026-12-11 17:20:24.984 I/CameraDiag: dataDir = /data/user/0/com.kooo.evcam
+2026-12-11 17:20:24.984 I/CameraDiag: 
+2026-12-11 17:20:24.984 I/CameraDiag: ---------- 当前车型/录制配置 ----------
+2026-12-11 17:20:24.984 I/CameraDiag: carModel = haoyue_l_evs
+2026-12-11 17:20:24.984 I/CameraDiag: cameraCount = 4
+2026-12-11 17:20:24.984 I/CameraDiag: isCustomCarModel = false
+2026-12-11 17:20:24.984 I/CameraDiag: configured front = 2
+2026-12-11 17:20:24.984 I/CameraDiag: configured back  = 1
+2026-12-11 17:20:24.984 I/CameraDiag: configured left  = 3
+2026-12-11 17:20:24.984 I/CameraDiag: configured right = 0
+2026-12-11 17:20:24.984 I/CameraDiag: recordingMode = auto (useCodec=true)
+2026-12-11 17:20:24.984 I/CameraDiag: targetResolution = default
+2026-12-11 17:20:24.985 I/CameraDiag: segmentMinutes = 3
+2026-12-11 17:20:24.985 I/CameraDiag: storageLocation = external_sd
+2026-12-11 17:20:24.985 I/CameraDiag: floatingWindow = false
+2026-12-11 17:20:24.985 I/CameraDiag: 
+2026-12-11 17:20:24.985 I/CameraDiag: ---------- 权限状态 ----------
+2026-12-11 17:20:24.985 I/CameraDiag: android.permission.CAMERA = GRANTED
+2026-12-11 17:20:24.985 I/CameraDiag: android.permission.RECORD_AUDIO = GRANTED
+2026-12-11 17:20:24.985 I/CameraDiag: android.permission.WRITE_EXTERNAL_STORAGE = GRANTED
+2026-12-11 17:20:24.985 I/CameraDiag: android.permission.READ_EXTERNAL_STORAGE = GRANTED
+2026-12-11 17:20:24.985 I/CameraDiag: android.permission.READ_MEDIA_VIDEO = DENIED
+2026-12-11 17:20:24.985 I/CameraDiag: android.permission.READ_MEDIA_IMAGES = DENIED
+2026-12-11 17:20:24.985 I/CameraDiag: android.permission.POST_NOTIFICATIONS = GRANTED
+2026-12-11 17:20:24.985 I/CameraDiag: MANAGE_EXTERNAL_STORAGE = GRANTED
+2026-12-11 17:20:24.985 I/CameraDiag: SYSTEM_ALERT_WINDOW = GRANTED
+2026-12-11 17:20:24.985 I/CameraDiag: 
+2026-12-11 17:20:24.985 I/CameraDiag: ---------- CameraService ----------
+2026-12-11 17:20:24.985 I/CameraDiag: cameraIdList.length = 0
+2026-12-11 17:20:24.985 I/CameraDiag: cameraIdList = []
+2026-12-11 17:20:24.986 I/CameraDiag: 
+2026-12-11 17:20:24.986 I/CameraDiag: ---------- 摄像头能力清单 ----------
+2026-12-11 17:20:24.986 I/CameraDiag: 设备未向普通应用暴露任何 Camera2 摄像头。
+2026-12-11 17:20:24.986 I/CameraDiag: 可能原因：车机把环视摄像头放在 EVS/VHAL/私有 HAL，只有系统签名应用可访问。
+2026-12-11 17:20:24.986 I/CameraDiag: 
+2026-12-11 17:20:24.986 I/CameraDiag: ---------- 厂商/系统 Camera 接口探测 ----------
+2026-12-11 17:20:24.986 I/CameraDiag: 目的：确认车机是否把 360 摄像头放在私有服务/EVS/AVM，而不是 Camera2。
+2026-12-11 17:20:24.986 I/CameraDiag: 
+2026-12-11 17:20:24.986 I/CameraDiag: [ServiceManager]
+2026-12-11 17:20:24.986 I/CameraDiag: service count = 188
+2026-12-11 17:20:24.986 I/CameraDiag:   service: EcarxInputDispatcherService
+2026-12-11 17:20:24.986 I/CameraDiag:   service: color_display
+2026-12-11 17:20:24.986 I/CameraDiag:   service: display
+2026-12-11 17:20:24.987 I/CameraDiag:   service: ecarx.os.ota.EecarxUpdateEngineService
+2026-12-11 17:20:24.987 I/CameraDiag:   service: ecarx_iperception_service
+2026-12-11 17:20:24.987 I/CameraDiag:   service: ecarx_ota
+2026-12-11 17:20:24.987 I/CameraDiag:   service: evs.render.engine
+2026-12-11 17:20:24.987 I/CameraDiag:   service: media.camera
+2026-12-11 17:20:24.987 I/CameraDiag:   service: media.camera.proxy
+2026-12-11 17:20:24.987 I/CameraDiag:   service: ts.videocat
+2026-12-11 17:20:24.987 I/CameraDiag:   getService(media.camera) = android.os.BinderProxy
+2026-12-11 17:20:24.987 I/CameraDiag:   getService(car_service) = android.os.BinderProxy
+2026-12-11 17:20:24.987 I/CameraDiag: 
+2026-12-11 17:20:24.987 I/CameraDiag: [ECARX Car Managers]
+2026-12-11 17:20:24.987 I/CameraDiag: ecarxcar_service binder = false
+2026-12-11 17:20:24.987 I/CameraDiag: 
+2026-12-11 17:20:24.987 I/CameraDiag: [厂商 Camera 类候选]
+2026-12-11 17:20:24.987 I/CameraDiag:   com.ecarx.xui.adaptapi.car.camera.CarCamera = not found
+2026-12-11 17:20:24.987 I/CameraDiag:   com.ecarx.xui.adaptapi.car.camera.CarCameraManager = not found
+2026-12-11 17:20:24.987 I/CameraDiag:   com.ecarx.xui.adaptapi.car.camera.CarCameraService = not found
+2026-12-11 17:20:24.987 I/CameraDiag:   com.ecarx.xui.adaptapi.car.avm.CarAVM = not found
+2026-12-11 17:20:24.988 I/CameraDiag:   com.ecarx.xui.adaptapi.car.avm.CarAvmManager = not found
+2026-12-11 17:20:24.988 I/CameraDiag:   com.ecarx.xui.adaptapi.car.surround.CarSurroundView = not found
+2026-12-11 17:20:24.988 I/CameraDiag:   ecarx.car.camera.ECarXCameraManager = not found
+2026-12-11 17:20:24.988 I/CameraDiag:   ecarx.car.camera.IECarXCamera = not found
+2026-12-11 17:20:24.988 I/CameraDiag:   ecarx.car.ECarXCameraManager = not found
+2026-12-11 17:20:24.988 I/CameraDiag:   android.hardware.automotive.evs.EvsEnumerator = not found
+2026-12-11 17:20:24.988 I/CameraDiag:   android.hardware.automotive.evs.EvsCamera = not found
+2026-12-11 17:20:24.988 I/CameraDiag:   vendor.ecarx.camera.EcarxCameraManager = not found
+2026-12-11 17:20:24.988 I/CameraDiag: 
+2026-12-11 17:20:24.988 I/CameraDiag: [/dev 设备节点]
+2026-12-11 17:20:24.988 I/CameraDiag: /dev entries = 166
+2026-12-11 17:20:24.988 I/CameraDiag:   /dev/video0vicam exists=true, canRead=false, canWrite=false
+2026-12-11 17:20:24.989 I/CameraDiag:   /dev/v4l-subdev2 exists=true, canRead=false, canWrite=false
+2026-12-11 17:20:24.989 I/CameraDiag:   /dev/media0 exists=true, canRead=false, canWrite=false
+2026-12-11 17:20:24.989 I/CameraDiag:   /dev/v4l-subdev4 exists=true, canRead=false, canWrite=false
+2026-12-11 17:20:24.989 I/CameraDiag:   /dev/v4l-subdev3 exists=true, canRead=false, canWrite=false
+2026-12-11 17:20:24.989 I/CameraDiag:   /dev/v4l-subdev1 exists=true, canRead=false, canWrite=false
+2026-12-11 17:20:24.989 I/CameraDiag:   /dev/video6cif exists=true, canRead=true, canWrite=true
+2026-12-11 17:20:24.989 I/CameraDiag:   /dev/v4l-subdev0 exists=true, canRead=false, canWrite=false
+2026-12-11 17:20:24.989 I/CameraDiag: 
+2026-12-11 17:20:24.989 I/CameraDiag: [getprop 相关属性]
+2026-12-11 17:20:24.990 I/CameraDiag:   [EVS_RENDERENGINE]: [345]
+2026-12-11 17:20:24.990 I/CameraDiag:   [VIDEO_REQUEST_AVM]: [0]
+2026-12-11 17:20:24.990 I/CameraDiag:   [VIDEO_REQUEST_AVM_PROCESS]: [0]
+2026-12-11 17:20:24.990 I/CameraDiag:   [VIDEO_REQUEST_CAMERA]: [0]
+2026-12-11 17:20:24.990 I/CameraDiag:   [VIDEO_REQUEST_ENGINE_PID]: [345]
+2026-12-11 17:20:24.990 I/CameraDiag:   [avm_calib_auto_result]: [99]
+2026-12-11 17:20:24.990 I/CameraDiag:   [config.disable_cameraservice]: [false]
+2026-12-11 17:20:24.990 I/CameraDiag:   [evs_app.camera_status]: [15]
+2026-12-11 17:20:24.990 I/CameraDiag:   [evs_disable_touch]: [1]
+2026-12-11 17:20:24.990 I/CameraDiag:   [evsapp.shield_touch]: [0]
+2026-12-11 17:20:24.990 I/CameraDiag:   [init.svc.cameraserver]: [running]
+2026-12-11 17:20:24.990 I/CameraDiag:   [init.svc.ecarx_log_processor]: [running]
+2026-12-11 17:20:24.990 I/CameraDiag:   [init.svc.ecarx_log_zip]: [running]
+2026-12-11 17:20:24.990 I/CameraDiag:   [init.svc.ecarx_update_engine]: [running]
+2026-12-11 17:20:24.990 I/CameraDiag:   [init.svc.ecarx_verifier]: [stopped]
+2026-12-11 17:20:24.990 I/CameraDiag:   [init.svc.evsapp]: [running]
+2026-12-11 17:20:24.991 I/CameraDiag:   [init.svc.evsrenderengine]: [running]
+2026-12-11 17:20:24.991 I/CameraDiag:   [init.svc.vendor.evs-hal-mock]: [running]
+2026-12-11 17:20:24.991 I/CameraDiag:   [init.svc_debug_pid.cameraserver]: [493]
+2026-12-11 17:20:24.991 I/CameraDiag:   [init.svc_debug_pid.ecarx_log_processor]: [495]
+2026-12-11 17:20:24.991 I/CameraDiag:   [init.svc_debug_pid.ecarx_log_zip]: [1961]
+2026-12-11 17:20:24.991 I/CameraDiag:   [init.svc_debug_pid.ecarx_update_engine]: [563]
+2026-12-11 17:20:24.991 I/CameraDiag:   [init.svc_debug_pid.ecarx_verifier]: []
+2026-12-11 17:20:24.991 I/CameraDiag:   [init.svc_debug_pid.evsapp]: [398]
+2026-12-11 17:20:24.991 I/CameraDiag:   [init.svc_debug_pid.evsrenderengine]: [345]
+2026-12-11 17:20:24.991 I/CameraDiag:   [init.svc_debug_pid.vendor.evs-hal-mock]: [351]
+2026-12-11 17:20:24.991 I/CameraDiag:   [persist.avm.4S_calibration]: [0]
+2026-12-11 17:20:24.991 I/CameraDiag:   [persist.avm.calibration]: [90]
+2026-12-11 17:20:24.991 I/CameraDiag:   [persist.avm.factory_calibration]: [0]
+2026-12-11 17:20:24.991 I/CameraDiag:   [persist.camera.type]: [1]
+2026-12-11 17:20:24.991 I/CameraDiag:   [persist.dtc.avm.camera_state]: [1]
+2026-12-11 17:20:24.991 I/CameraDiag:   [persist.sys.avm.3d_surround]: [0]
+2026-12-11 17:20:24.991 I/CameraDiag:   [persist.sys.avm.car_alpha]: [0]
+2026-12-11 17:20:24.991 I/CameraDiag:   [persist.sys.avm.current_status]: [3]
+2026-12-11 17:20:24.992 I/CameraDiag:   [persist.sys.avm.over_speed]: [30]
+2026-12-11 17:20:24.992 I/CameraDiag:   [persist.sys.avm.screen]: [1]
+2026-12-11 17:20:24.992 I/CameraDiag:   [persist.sys.avm.turn_enable]: [0]
+2026-12-11 17:20:24.992 I/CameraDiag:   [persist.sys.device_provisioned]: [1]
+2026-12-11 17:20:24.992 I/CameraDiag:   [persist.sys.ecarx_str]: [true]
+2026-12-11 17:20:24.992 I/CameraDiag:   [persist.sys.enable.ecarx.verifier]: [true]
+2026-12-11 17:20:24.992 I/CameraDiag:   [ro.base.hardware]: [vx11_3c3923_module]
+2026-12-11 17:20:24.992 I/CameraDiag:   [ro.board.platform]: [se1000]
+2026-12-11 17:20:24.992 I/CameraDiag:   [ro.boot.hardware]: [se1000]
+2026-12-11 17:20:24.992 I/CameraDiag:   [ro.boot.hardware.platform]: [se1000]
+2026-12-11 17:20:24.992 I/CameraDiag:   [ro.bootimage.build.fingerprint]: [ECARX/vx11_3c3923_module/vx11_3c3923_module:11/RQ3A.210905.001/1-userdebug:userdebug/test-keys]
+2026-12-11 17:20:24.992 I/CameraDiag:   [ro.boottime.cameraserver]: [3168733695]
+2026-12-11 17:20:24.992 I/CameraDiag:   [ro.boottime.ecarx_log_processor]: [3178111828]
+2026-12-11 17:20:24.992 I/CameraDiag:   [ro.boottime.ecarx_log_zip]: [17664308304]
+2026-12-11 17:20:24.992 I/CameraDiag:   [ro.boottime.ecarx_update_engine]: [3386536959]
+2026-12-11 17:20:24.992 I/CameraDiag:   [ro.boottime.ecarx_verifier]: [3390757545]
+2026-12-11 17:20:24.992 I/CameraDiag:   [ro.boottime.evsapp]: [2896596906]
+2026-12-11 17:20:24.993 I/CameraDiag:   [ro.boottime.evsrenderengine]: [2730609834]
+2026-12-11 17:20:24.993 I/CameraDiag:   [ro.boottime.vendor.evs-hal-mock]: [2738455466]
+2026-12-11 17:20:24.993 I/CameraDiag:   [ro.build.description]: [vx11_3c3923_module-userdebug 11 RQ3A.210905.001 1-userdebug test-keys]
+2026-12-11 17:20:24.993 I/CameraDiag:   [ro.build.display.id]: [vx11_3c3923_module-userdebug 11 RQ3A.210905.001 1-userdebug test-keys]
+2026-12-11 17:20:24.993 I/CameraDiag:   [ro.build.fingerprint]: [ECARX/vx11_3c3923_module/vx11_3c3923_module:11/RQ3A.210905.001/1-userdebug:userdebug/test-keys]
+2026-12-11 17:20:24.993 I/CameraDiag:   [ro.build.flavor]: [vx11_3c3923_module-userdebug]
+2026-12-11 17:20:24.993 I/CameraDiag:   [ro.build.product]: [vx11_3c3923_module]
+2026-12-11 17:20:24.993 I/CameraDiag:   [ro.build.version.versionname]: [SW0VX111120H072200000]
+2026-12-11 17:20:24.993 I/CameraDiag:   [ro.ecarx.dhu_version]: [SW0VX111120H072200000]
+2026-12-11 17:20:24.993 I/CameraDiag:   [ro.ecarx.module.type]: [dual.e04a]
+2026-12-11 17:20:24.993 I/CameraDiag:   [ro.ecarx.rom.name]: [single]
+2026-12-11 17:20:24.993 I/CameraDiag:   [ro.ecarx.siengine_sdk_version]: [2.7.4]
+2026-12-11 17:20:24.993 I/CameraDiag:   [ro.ecarx.update.mode]: [ab]
+2026-12-11 17:20:24.993 I/CameraDiag:   [ro.hardware]: [se1000]
+2026-12-11 17:20:24.993 I/CameraDiag:   [ro.hardware.camera]: [v4l2_se1000]
+2026-12-11 17:20:24.993 I/CameraDiag:   [ro.odm.build.fingerprint]: [ECARX/vx11_3c3923_module/vx11_3c3923_module:11/RQ3A.210905.001/1-userdebug:userdebug/test-keys]
+2026-12-11 17:20:24.993 I/CameraDiag:   [ro.persist.cluster.software.version]: [IPKVX111120H2109]
+2026-12-11 17:20:24.994 I/CameraDiag:   [ro.persist.rtos.software.version]: [R52VX111120H2239]
+2026-12-11 17:20:24.994 I/CameraDiag:   [ro.persist.soc.software.version]: [SW0VX111120H072200000]
+2026-12-11 17:20:24.994 I/CameraDiag:   [ro.product.board]: [se1000]
+2026-12-11 17:20:24.994 I/CameraDiag:   [ro.product.brand]: [ECARX]
+2026-12-11 17:20:24.994 I/CameraDiag:   [ro.product.build.fingerprint]: [ECARX/vx11_3c3923_module/vx11_3c3923_module:11/RQ3A.210905.001/1-userdebug:userdebug/test-keys]
+2026-12-11 17:20:24.994 I/CameraDiag:   [ro.product.device]: [vx11_3c3923_module]
+2026-12-11 17:20:24.994 I/CameraDiag:   [ro.product.manufacturer]: [ECARX]
+2026-12-11 17:20:24.994 I/CameraDiag:   [ro.product.model]: [VX11_A3]
+2026-12-11 17:20:24.994 I/CameraDiag:   [ro.product.name]: [vx11_3c3923_module]
+2026-12-11 17:20:24.995 I/CameraDiag:   [ro.product.odm.brand]: [ECARX]
+2026-12-11 17:20:24.995 I/CameraDiag:   [ro.product.odm.device]: [vx11_3c3923_module]
+2026-12-11 17:20:24.995 I/CameraDiag:   [ro.product.odm.manufacturer]: [ECARX]
+2026-12-11 17:20:24.995 I/CameraDiag:   ... (truncated)
+2026-12-11 17:20:24.995 I/CameraDiag: 
+2026-12-11 17:20:24.995 I/CameraDiag: [dumpsys media.camera]
+2026-12-11 17:20:24.995 I/CameraDiag: 
+2026-12-11 17:20:24.995 I/CameraDiag: == Service global info: ==
+2026-12-11 17:20:24.995 I/CameraDiag: 
+2026-12-11 17:20:24.995 I/CameraDiag: Number of camera devices: 0
+2026-12-11 17:20:24.995 I/CameraDiag: Number of normal camera devices: 0
+2026-12-11 17:20:24.995 I/CameraDiag: Number of public camera devices visible to API1: 0
+2026-12-11 17:20:24.995 I/CameraDiag: Active Camera Clients:
+2026-12-11 17:20:24.995 I/CameraDiag: []
+2026-12-11 17:20:24.996 I/CameraDiag: Allowed user IDs: 0
+2026-12-11 17:20:24.996 I/CameraDiag: 
+2026-12-11 17:20:24.996 I/CameraDiag: == Camera service events log (most recent at top): ==
+2026-12-11 17:20:24.996 I/CameraDiag:   11-20 21:35:07 : USER_SWITCH previous allowed user IDs: <None>, current allowed user IDs: 0
+2026-12-11 17:20:24.996 I/CameraDiag: 
+2026-12-11 17:20:24.996 I/CameraDiag: 
+2026-12-11 17:20:24.996 I/CameraDiag: == Vendor tags: ==
+2026-12-11 17:20:24.996 I/CameraDiag: 
+2026-12-11 17:20:24.996 I/CameraDiag: 
+2026-12-11 17:20:24.996 I/CameraDiag: == Camera error traces (0): ==
+2026-12-11 17:20:24.996 I/CameraDiag:   No camera traces collected.
+2026-12-11 17:20:24.996 I/CameraDiag: 
+2026-12-11 17:20:24.996 I/CameraDiag: ---------- 当前 CameraManager 运行状态 ----------
+2026-12-11 17:20:24.996 I/CameraDiag: MultiCameraManager = NULL (尚未初始化)
+2026-12-11 17:20:24.996 I/CameraDiag: 
+2026-12-11 17:20:24.997 I/CameraDiag: ---------- EVS / daemon 状态 ----------
+2026-12-11 17:20:24.997 I/CameraDiag: uid = 2000 (platform/shell)
+2026-12-11 17:20:24.997 I/CameraDiag: evsModeEnabled = true
+2026-12-11 17:20:24.997 I/CameraDiag: evsAutoRecordOnBoot = true
+2026-12-11 17:20:24.997 I/CameraDiag: evsServiceRunning = true
+2026-12-11 17:20:24.997 I/CameraDiag: evsAvmPaused = false
+2026-12-11 17:20:24.997 I/CameraDiag: socketAvailable = true
+2026-12-11 17:20:25.002 I/CameraDiag: directSu = available=false path=null uid=2000 error=su: su: setgid failed: Operation not permitted; /system/xbin/su: su: setgid failed: Operation not permitted; /system/bin/su: sh: /system/bin/su: inaccessible or not found; /sbin/su: sh: /sbin/su: inaccessible or not found; /su/bin/su: sh: /su/bin/su: inaccessible or not found; /debug_ramdisk/su: sh:…
+2026-12-11 17:20:25.002 I/CameraDiag: forceUsed = false
+2026-12-11 17:20:25.002 I/CameraDiag: lastStatus = daemon up to date v113-10fps
+2026-12-11 17:20:25.002 I/CameraDiag: daemonPid = 5314
+2026-12-11 17:20:25.002 I/CameraDiag: avmDetect = prop=false latch=false acc=false top=false usage=false settle=-1ms
+2026-12-11 17:20:25.002 I/CameraDiag: ro.boot.selinux = permissive
+2026-12-11 17:20:25.002 I/CameraDiag: VIDEO_REQUEST_AVM = 0
+2026-12-11 17:20:25.003 I/CameraDiag: VIDEO_REQUEST_AVM_PROCESS = 0
+2026-12-11 17:20:25.003 I/CameraDiag: evs_app.camera_status = 15
+2026-12-11 17:20:25.003 I/CameraDiag: evs_app.camera_check = 
+2026-12-11 17:20:25.003 I/CameraDiag: 
+2026-12-11 17:20:25.003 I/CameraDiag: ---------- lshal EVS ----------
+2026-12-11 17:20:25.003 I/CameraDiag: (failed: java.net.ConnectException: failed to connect to /127.0.0.1 (port 5555) from /:: (port 33564): connect failed: ECONNREFUSED (Connection refused))
+2026-12-11 17:20:25.003 I/CameraDiag: 
+2026-12-11 17:20:25.003 I/CameraDiag: ---------- ps EVS ----------
+2026-12-11 17:20:25.003 I/CameraDiag: /system/bin/sh: avm: inaccessible or not found
+2026-12-11 17:20:25.003 I/CameraDiag: 
+2026-12-11 17:20:25.003 I/CameraDiag: 
+2026-12-11 17:20:25.003 I/CameraDiag: ---------- evs_camera_daemon.log (tail) ----------
+2026-12-11 17:20:25.003 I/CameraDiag: (empty or not readable)
+2026-12-11 17:20:25.003 I/CameraDiag: 
+2026-12-11 17:20:25.003 I/CameraDiag: 
+2026-12-11 17:20:25.003 I/CameraDiag: ================ END ================
+2026-12-11 17:20:25.003 I/CameraDiag: 
+2026-12-11 17:20:25.014 I/CameraDiag: 诊断报告已保存: /storage/emulated/0/Android/data/com.kooo.evcam/files/diagnostics/camera_diag_20261211_172025.txt
+2026-12-11 17:20:25.187 I/CameraDiag: 诊断报告副本: /storage/emulated/0/Download/EVCam_Log/camera_diag_20261211_172025.txt
+2026-12-11 17:20:25.705 D/KeepAliveReceiver: 【时间】时间设置变化
+2026-12-11 17:20:25.717 D/CameraForegroundService: Starting foreground service: EVCam 后台运行中
+2026-12-11 17:20:25.718 D/KeepAliveReceiver: 已请求启动前台服务 (触发: 时间变化)
+2026-12-11 17:20:25.718 D/CameraForegroundService: Service started
+2026-12-11 17:20:25.718 D/WakeUpHelper: Acquiring persistent wake lock (prevent sleep)...
+2026-12-11 17:20:25.718 D/WakeUpHelper: Persistent WakeLock already held
+2026-12-11 17:20:25.718 D/CameraForegroundService: WakeLock acquired (开机自启动已开启)
+2026-12-11 17:20:25.897 D/KeepAliveReceiver: 【存储】存储已挂载（U盘/SD卡插入）
+2026-12-11 17:20:26.394 D/KeepAliveReceiver: 【存储】存储已挂载（U盘/SD卡插入）
+2026-12-11 17:20:26.523 I/FileTransferServer: 收到请求: GET /logs 来自 192.168.158.242
+2026-12-11 17:20:26.583 D/KeepAliveReceiver: 【存储】存储已挂载（U盘/SD卡插入）
+2026-12-11 17:20:26.674 I/FileTransferServer: 收到请求: GET /api/logs 来自 192.168.158.242

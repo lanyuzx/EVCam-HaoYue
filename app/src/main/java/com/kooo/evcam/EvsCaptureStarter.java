@@ -525,7 +525,7 @@ public class EvsCaptureStarter {
             }
             // 平台 shell uid 的 zygote 进程 CapBnd=0，su 会报 setgid failed；
             // 因此 hook/stock 控制仍走本地 ADB（或者后续的特权 helper）。
-            return AdbLocalShell.runRoot(context, "su 0 sh -c '" + command + "'");
+            return AdbLocalShell.runRoot(context, "su 0 sh -c " + EvsCommandResult.shellQuote(command));
         } catch (Throwable t) {
             return "(failed: " + t + ")";
         }
@@ -534,9 +534,35 @@ public class EvsCaptureStarter {
     /** 强制走本地 ADB 的 root shell；system uid 下 hook 引擎仍需要 root。 */
     public static String runRootCommandAdb(Context context, String command) {
         try {
-            return AdbLocalShell.runRoot(context, "su 0 sh -c '" + command + "'");
+            return AdbLocalShell.runRoot(context, "su 0 sh -c " + EvsCommandResult.shellQuote(command));
         } catch (Throwable t) {
             return "(failed: " + t + ")";
+        }
+    }
+
+    /** 控制路径不能用 runRootCommand 的诊断字符串判断成功。 */
+    public static EvsCommandResult runControlCommand(Context context, String command,
+                                                      boolean forceAdb) {
+        String token = "EVCAM_RC_" + java.util.UUID.randomUUID().toString().replace("-", "");
+        String wrapped = EvsCommandResult.wrap(command, token);
+        String channel = forceAdb ? "adb-root" : "direct-root";
+        try {
+            // debug 台架复现实车的断桥返回，不执行任何控制命令；release 恒关闭。
+            if (AppConfig.debugFlag("debug.evcam.control_fail")) {
+                return EvsCommandResult.failure(channel,
+                        new java.net.ConnectException("bench: ECONNREFUSED"));
+            }
+            String out;
+            if (!forceAdb && canExecuteSu()) {
+                out = runDirectSu(wrapped, 15000);
+            } else {
+                channel = "adb-root";
+                out = AdbLocalShell.runRoot(context,
+                        "su 0 sh -c " + EvsCommandResult.shellQuote(wrapped));
+            }
+            return EvsCommandResult.parse(channel, out, token);
+        } catch (Throwable t) {
+            return EvsCommandResult.failure(channel, t);
         }
     }
 

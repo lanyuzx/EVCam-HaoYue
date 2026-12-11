@@ -50,7 +50,7 @@ android {
         minSdk = 28
         targetSdk = 36
         versionCode = 164
-        versionName = "1.7.3-diag-12091815"
+        versionName = "1.7.3-test-1211-root-recovery"
         buildConfigField("String", "LEGACY_LICENSE_SECRET", "\"$legacySecret\"")
 
 

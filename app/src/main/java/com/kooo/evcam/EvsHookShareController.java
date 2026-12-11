@@ -28,7 +28,8 @@ public final class EvsHookShareController {
 
     private final Context context;
     private final AppConfig config;
-    private final Object lock = new Object();
+    // 所有实例的接管/恢复共用一把锁，防止旧恢复清掉新接管的状态。
+    private static final Object lock = new Object();
 
     private volatile boolean running;
     /** 非 360 期间降频/跳过 ADB 健康检查，避免每 5 秒拉一次 su/adb。 */
@@ -81,9 +82,12 @@ public final class EvsHookShareController {
     private void markTakeover() {
         try {
             File marker = takeoverMarker();
-            if (marker != null) marker.createNewFile();
+            if (marker == null || (!marker.isFile() && !marker.createNewFile())) {
+                throw new IllegalStateException("cannot persist hook takeover marker");
+            }
         } catch (Throwable t) {
             AppLog.w(TAG, "write hook marker failed: " + t.getMessage());
+            throw new IllegalStateException("hook takeover requires durable marker", t);
         }
     }
 
@@ -142,7 +146,7 @@ public final class EvsHookShareController {
             AppLog.w(TAG, "hook takeover marker found, restoring stock");
             needsRestore = true;
             restoreStockLocked();
-            return true;
+            return !needsRestore;
         }
     }
 
@@ -173,22 +177,29 @@ public final class EvsHookShareController {
                 return true;
             }
             try {
+                if (needsRestore || hasTakeoverMarker(context)) {
+                    needsRestore = true;
+                    restoreStockLocked();
+                    if (needsRestore) return false;
+                }
+                EvsCommandResult preflight = runControl(
+                        "test \"$(id -u)\" = 0 && echo ROOT_READY");
+                if (!preflight.confirms("ROOT_READY")) {
+                    failed = true;
+                    AppLog.w(TAG, "hook root preflight failed channel=" + preflight.channel
+                            + " code=" + preflight.exitCode + " output=" + preflight.output);
+                    return false;
+                }
+                if (!AvmGate.mayTouchEngine(context)) return false;
                 File dir = context.getExternalFilesDir(null);
                 if (dir == null) dir = context.getCacheDir();
                 File so = new File(dir, "libevs_hook.so");
                 EvsCaptureStarter.copyAssetTo(context, ASSET, so);
                 needsRestore = true;
+                // 首次停原厂进程之前落盘；部分执行或进程被杀后仍能恢复。
+                markTakeover();
                 String out = runPriv(
                         "sh " + writeStartScript(so));
-                if ((!out.contains("HOOK_STARTED") || !isHealthyLocked())
-                        && !preferAdb && EvsCaptureStarter.canRunAsSystem()) {
-                    // system uid 能写 /data/system、能起 daemon，但 evsrenderengine
-                    // 的 EGL 仍需要 root；失败后改用本地 ADB 的 su 0。
-                    AppLog.w(TAG, "system uid hook failed, retry via local adb");
-                    preferAdb = true;
-                    restoreStockLocked();
-                    out = runPriv("sh " + writeStartScript(so));
-                }
                 if (!out.contains("HOOK_STARTED") || !isHealthyLocked()) {
                     AppLog.w(TAG, "hook start failed: " + out.trim());
                     restoreStockLocked();
@@ -239,10 +250,14 @@ public final class EvsHookShareController {
     }
 
     private String runPriv(String command) {
-        if (preferAdb) {
-            return EvsCaptureStarter.runRootCommandAdb(context, command);
-        }
-        return EvsCaptureStarter.runRootCommand(context, command);
+        EvsCommandResult result = runControl(command);
+        if (!result.ok) throw new IllegalStateException("channel=" + result.channel
+                + " code=" + result.exitCode + " output=" + result.output);
+        return result.output;
+    }
+
+    private EvsCommandResult runControl(String command) {
+        return EvsCaptureStarter.runControlCommand(context, command, preferAdb);
     }
 
     private boolean isHealthyLocked() {
@@ -255,7 +270,7 @@ public final class EvsHookShareController {
                     "grep -c '@" + SOCKET + "' /proc/net/unix 2>/dev/null || true").trim();
             int engineCount = engine.isEmpty() ? 0 : engine.split("\\s+").length;
             int appCount = app.isEmpty() ? 0 : app.split("\\s+").length;
-            return engineCount == 1 && appCount == 1 && !"0".equals(socket);
+            return engineCount == 1 && appCount == 1 && "1".equals(socket);
         } catch (Throwable t) {
             AppLog.w(TAG, "health check failed: " + t.getMessage());
             return false;
@@ -348,6 +363,9 @@ public final class EvsHookShareController {
                 }
                 String out = runPriv(
                         "sh " + writeStopScript());
+                if (!out.trim().equals("HOOK_STOPPED")) {
+                    throw new IllegalStateException("restore not confirmed: " + out.trim());
+                }
                 AppLog.i(TAG, "stock restore: " + out.trim());
                 needsRestore = false;
                 clearTakeover();
@@ -391,7 +409,9 @@ public final class EvsHookShareController {
                         }
                         AppLog.i(TAG, "deferred stock restore executing: state=" + state
                                 + " idle=" + idleMs + "ms");
-                        restoreStockLocked();
+                        synchronized (lock) {
+                            if (needsRestore) restoreStockLocked();
+                        }
                         if (!needsRestore) return;
                     }
                     AppLog.w(TAG, "deferred stock restore timeout after " + maxAttempts
@@ -411,17 +431,33 @@ public final class EvsHookShareController {
 
     /** 引擎崩溃后的救场：拉起 stock 引擎与 evsapp，不注入 hook。 */
     private void rescueStockLocked() {
+        synchronized (lock) {
+        if (!AvmGate.mayTouchEngine(context)) {
+            needsRestore = true;
+            running = false;
+            failed = true;
+            scheduleDeferredRestoreLocked();
+            return;
+        }
         try {
             String out = runPriv("start evsrenderengine 2>/dev/null || true; "
                     + "start evsapp 2>/dev/null || true; "
-                    + "pidof evsrenderengine 2>/dev/null || true");
+                    + "pidof evsrenderengine >/dev/null && pidof evsapp >/dev/null"
+                    + " && echo STOCK_READY");
+            if (!out.trim().equals("STOCK_READY")) {
+                throw new IllegalStateException("rescue not confirmed: " + out);
+            }
             AppLog.i(TAG, "rescue stock: " + out.trim());
+            needsRestore = false;
+            clearTakeover();
         } catch (Throwable t) {
+            needsRestore = true;
+            scheduleDeferredRestoreLocked();
             AppLog.w(TAG, "rescue stock failed: " + t.getMessage());
         }
         running = false;
         failed = true;
-        clearTakeover();
+        }
     }
 
     private File writeStartScript(File localSo) throws Exception {
@@ -430,14 +466,14 @@ public final class EvsHookShareController {
         String text =
                 "#!/system/bin/sh\n" +
                 "T=" + t + "\n" +
-                "mkdir -p $T\n" +
+                "mkdir -p $T || exit 1\n" +
+                "cp " + localSo.getAbsolutePath() + " $T/libevs_hook.so || exit 1\n" +
+                "chmod 755 $T/libevs_hook.so || exit 1\n" +
                 "stop evsapp 2>/dev/null || true\n" +
                 "stop evsrenderengine 2>/dev/null || true\n" +
                 "sleep 1\n" +
                 "killall evsapp evsrenderengine 2>/dev/null || true\n" +
                 "sleep 1\n" +
-                "cp " + localSo.getAbsolutePath() + " $T/libevs_hook.so\n" +
-                "chmod 755 $T/libevs_hook.so\n" +
                 "cd $T\n" +
                 "setsid env LD_PRELOAD=$T/libevs_hook.so"
                 + " EVCAM_HOOK_SOCKET=" + SOCKET
@@ -448,6 +484,7 @@ public final class EvsHookShareController {
                 "setsid /system/bin/evsapp"
                 + " >$T/evsapp_hook.log 2>&1 </dev/null &\n" +
                 "sleep 2\n" +
+                "pidof evsrenderengine >/dev/null && pidof evsapp >/dev/null || exit 1\n" +
                 "echo HOOK_STARTED\n";
         writeFile(script, text);
         return script;
@@ -462,6 +499,9 @@ public final class EvsHookShareController {
                 "start evsrenderengine 2>/dev/null || true\n" +
                 "start evsapp 2>/dev/null || true\n" +
                 "sleep 2\n" +
+                "test \"$(getprop init.svc.evsrenderengine)\" = running || exit 1\n" +
+                "test \"$(getprop init.svc.evsapp)\" = running || exit 1\n" +
+                "pidof evsrenderengine >/dev/null && pidof evsapp >/dev/null || exit 1\n" +
                 "echo HOOK_STOPPED\n";
         writeFile(script, text);
         return script;

@@ -120,6 +120,28 @@ public class StockServiceInvariantTest {
                 src.contains("stock restore failed, will retry"));
     }
 
+    @Test
+    public void controlFailuresCannotClearRestoreState() throws IOException {
+        String src = readSource("EvsHookShareController.java");
+        assertTrue(src.contains("if (!result.ok) throw"));
+        assertTrue(src.contains("restore not confirmed:"));
+        assertTrue(src.indexOf("restore not confirmed:") < src.indexOf("needsRestore = false;"));
+        assertTrue(src.contains("private static final Object lock"));
+        assertTrue(src.contains("if (needsRestore) return false;"));
+        assertTrue(src.contains("return !needsRestore;"));
+    }
+
+    @Test
+    public void takeoverRequiresRootAndDurableMarker() throws IOException {
+        String src = readSource("EvsHookShareController.java");
+        int probe = src.indexOf("EvsCommandResult preflight");
+        int marker = src.indexOf("markTakeover();", probe);
+        int script = src.indexOf("writeStartScript(so)", probe);
+        assertTrue(probe >= 0 && marker > probe && script > marker);
+        assertTrue(src.contains("getprop init.svc.evsrenderengine"));
+        assertTrue(src.contains("getprop init.svc.evsapp"));
+    }
+
     // ==================== helpers ====================
 
     private static String readSource(String simpleName) throws IOException {

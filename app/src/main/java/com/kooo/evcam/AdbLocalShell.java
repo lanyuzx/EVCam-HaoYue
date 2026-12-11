@@ -12,6 +12,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.net.Socket;
+import java.net.InetSocketAddress;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.util.concurrent.TimeUnit;
@@ -82,18 +83,39 @@ public class AdbLocalShell {
         int uid = android.os.Process.myUid();
         if (uid != 2000 && uid != 1000) return;
         long now = android.os.SystemClock.uptimeMillis();
-        if (now - sLastAdbdKickAt < 60_000) return;
+        if (sLastAdbdKickAt > 0 && now - sLastAdbdKickAt < 60_000) return;
         sLastAdbdKickAt = now;
         try {
             Process p = new ProcessBuilder("sh", "-c",
-                    "setprop service.adb.tcp.port 5555; "
-                            + "setprop ctl.start adbd 2>/dev/null; "
-                            + "setprop ctl.restart adbd 2>/dev/null")
+                    "setprop service.adb.tcp.port 5555 && "
+                            + "setprop ctl.restart adbd")
                     .redirectErrorStream(true).start();
-            p.waitFor(3, TimeUnit.SECONDS);
-            AppLog.i(TAG, "kick adbd on 5555 for local root bridge");
+            if (!p.waitFor(3, TimeUnit.SECONDS)) {
+                p.destroy();
+                AppLog.w(TAG, "kick adbd timed out; root bridge not confirmed");
+            } else {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[512];
+                int count;
+                while ((count = p.getInputStream().read(buffer)) != -1) {
+                    output.write(buffer, 0, count);
+                }
+                AppLog.i(TAG, "kick adbd exit=" + p.exitValue()
+                        + " output=" + output.toString("UTF-8").trim());
+            }
         } catch (Throwable t) {
             AppLog.w(TAG, "kick adbd failed: " + t.getMessage());
+        }
+    }
+
+    private static Socket connectLocal() throws Exception {
+        Socket socket = new Socket();
+        try {
+            socket.connect(new InetSocketAddress("127.0.0.1", ADB_PORT), 750);
+            return socket;
+        } catch (Exception e) {
+            socket.close();
+            throw e;
         }
     }
 
@@ -106,13 +128,26 @@ public class AdbLocalShell {
             AdbCrypto crypto = ensureCrypto(context);
             Socket socket;
             try {
-                socket = new Socket("127.0.0.1", ADB_PORT);
+                socket = connectLocal();
             } catch (Exception first) {
                 // 车机重启后 5555 可能被关掉。平台版 uid=2000 可以自己
                 // 打开端口并重启 adbd，不需要用户再去找银河小助手。
                 kickAdbd();
-                Thread.sleep(1500);
-                socket = new Socket("127.0.0.1", ADB_PORT);
+                socket = null;
+                Exception last = first;
+                // adbd 重启速度并不固定，端口可连接才算本阶段完成。
+                for (int i = 0; i < 10; i++) {
+                    Thread.sleep(400);
+                    try {
+                        socket = connectLocal();
+                        break;
+                    } catch (Exception e) {
+                        last = e;
+                    }
+                }
+                if (socket == null) {
+                    throw new java.io.IOException("local adb port unavailable after retry", last);
+                }
             }
             socket.setSoTimeout(20000);
             AdbConnection connection = null;
