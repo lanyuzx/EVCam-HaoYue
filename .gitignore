@@ -18,3 +18,6 @@ release/
 *.p12
 *.key
 *.pem
+
+# 从车机拉回的厂商库，只用于构建期符号比对，不入库也不入包
+app/litecamdev/*.so

@@ -53,6 +53,7 @@
 
 #define LOG_TAG "AvmHook"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
+#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 namespace {
@@ -638,21 +639,52 @@ __attribute__((constructor)) void hook_init() {
     void* vtable = dlsym(handle, evcam_avm::kSymFrameVtable);
     LOGI("orig=%p vtable=%p", orig, vtable);
     if (!orig || !vtable) {
-        LOGE("getImgBuffer/vtable symbol missing");
+        // 明确区分是哪个符号缺失，便于现场判断是否换了采集接口
+        LOGE("hook symbol missing: getImgBuffer=%p vtable=%p (lib=%s)",
+             orig, vtable, evcam_avm::kLibLiteCamDev);
         return;
     }
     g_orig = reinterpret_cast<GetImgBufferFn>(orig);
 
     auto** entries = reinterpret_cast<void**>(vtable);
+    // 扫描范围放宽到 64 槽：不同批次的 vtable 长度不同，20 槽太窄，
+    // 扫不到时会误报“getImgBuffer not found in vtable”。
     int slot = -1;
-    for (int i = 2; i < 20; i++) {
+    for (int i = 2; i < 64; i++) {
         if (entries[i] == orig) {
             slot = i;
             break;
         }
     }
     if (slot < 0) {
-        LOGE("getImgBuffer not found in vtable");
+        // 精确地址没匹配上时，可能是 dlsym 拿到的是 PLT 存根、而 vtable 里存的是
+        // 真实函数地址（不同批次的链接方式不同）。退一步按「同一个库内、地址
+        // 相差很小」来认，避免整个批次直接报废。
+        uintptr_t target = reinterpret_cast<uintptr_t>(orig);
+        uintptr_t best_delta = static_cast<uintptr_t>(-1);
+        int best = -1;
+        for (int i = 2; i < 64; i++) {
+            uintptr_t cand = reinterpret_cast<uintptr_t>(entries[i]);
+            // 只接受同页附近的候选：函数本体和 PLT 存根通常相距不远，
+            // 而其它虚函数（析构、refcount 等）语义完全不同，不能误挂。
+            uintptr_t delta = cand > target ? cand - target : target - cand;
+            if (delta != 0 && delta < 0x2000 && delta < best_delta) {
+                best_delta = delta;
+                best = i;
+            }
+        }
+        if (best >= 0) {
+            LOGW("getImgBuffer exact match failed (orig=%p); using near slot %d (%p, delta=%#lx)",
+                 orig, best, entries[best], static_cast<unsigned long>(best_delta));
+            slot = best;
+        }
+    }
+    if (slot < 0) {
+        // 找不到就打印前若干槽，直接看出 vtable 布局是否变了
+        LOGE("getImgBuffer not found in vtable; slots[2..16]=%p %p %p %p %p %p %p %p %p %p %p %p %p %p %p",
+             entries[2], entries[3], entries[4], entries[5], entries[6], entries[7],
+             entries[8], entries[9], entries[10], entries[11], entries[12], entries[13],
+             entries[14], entries[15], entries[16]);
         return;
     }
 

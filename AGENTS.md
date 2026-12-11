@@ -42,6 +42,20 @@ APK output:
 `keystore/platform.jks` exists. It is the recommended variant for EVS vehicles because it
 can run `su` directly. Requires JDK 17+.
 
+### Signature resolution (adaptive)
+
+`app/build.gradle.kts` resolves keystores at configure time; no code edit is needed when
+moving to another machine:
+
+1. `EVCAM_PLATFORM_KEYSTORE` / `EVCAM_RELEASE_KEYSTORE` environment variable (explicit path)
+2. `<EVCAM_PRIVATE_DIR>/<flavor>.jks` (default `~/.evcam-private`)
+3. `keystore/<flavor>.jks` in the project or `app/`
+
+If a keystore is found the flavor is always created; if not, that flavor is skipped and the
+build logs `EVCam signing: ... MISSING`. Secrets are read from `build.properties`
+(`<flavor>.<key>`) first, then `EVCAM_<FLAVOR>_<KEY>`, then the `android` default
+(alias `platform`).
+
 ## Architecture
 
 Single-module Android project (`app/`). Package: `com.kooo.evcam`.

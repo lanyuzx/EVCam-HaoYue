@@ -1,6 +1,7 @@
 package com.kooo.evcam;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 
 import org.junit.Test;
 
@@ -24,8 +25,18 @@ public class SymbolSupportStateTest {
         String t = shellOutput.trim();
         if (t.contains("NO_PROCESS")) {
             return new AvmColdStartRecovery.SymbolSupport(
-                    AvmColdStartRecovery.SymbolSupport.SymbolState.UNKNOWN,
-                    "原厂 AVM 没在跑，无法检测");
+                    AvmColdStartRecovery.SymbolSupport.SymbolState.NO_PROCESS,
+                    "原厂 AVM 进程没在运行（本批次按需启动，不是常驻）");
+        }
+        if (t.contains("LIB_UNREADABLE")) {
+            return new AvmColdStartRecovery.SymbolSupport(
+                    AvmColdStartRecovery.SymbolSupport.SymbolState.UNREADABLE,
+                    "找得到目标库但读不了文件内容");
+        }
+        if (t.contains("UNREADABLE")) {
+            return new AvmColdStartRecovery.SymbolSupport(
+                    AvmColdStartRecovery.SymbolSupport.SymbolState.UNREADABLE,
+                    "读不到原厂 AVM 的 /proc 映射表");
         }
         if (t.contains("NO_TARGET_LIB")) {
             return new AvmColdStartRecovery.SymbolSupport(
@@ -72,10 +83,12 @@ public class SymbolSupportStateTest {
     }
 
     @Test
-    public void noProcessIsUnknownNotMissing() {
-        // 进程没起是"暂时不知道"，不能当成不兼容拦下来
-        assertEquals(AvmColdStartRecovery.SymbolSupport.SymbolState.UNKNOWN,
-                classify("NO_PROCESS").state);
+    public void noProcessIsNotMissing() {
+        // 进程没起不能当成不兼容拦下来：这台车 AVM 是按需启动的，
+        // 之前判成 UNKNOWN/MISSING 会让 App 误报「本批次不兼容」并停止恢复。
+        AvmColdStartRecovery.SymbolSupport.SymbolState s = classify("NO_PROCESS").state;
+        assertEquals(AvmColdStartRecovery.SymbolSupport.SymbolState.NO_PROCESS, s);
+        assertNotEquals(AvmColdStartRecovery.SymbolSupport.SymbolState.MISSING, s);
     }
 
     @Test
