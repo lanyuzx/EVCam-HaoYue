@@ -47,31 +47,49 @@ public class SuDetectionConsistencyTest {
     @Test
     public void rootShellMustInvokeSuThroughShell() throws Exception {
         String src = source("RootShell.java");
-        assertFalse("RootShell 不能用直接 exec 的方式调 su",
+        assertFalse("RootShell 不允许用直接 exec 的方式调 su",
                 src.contains("new ProcessBuilder(su, \"0\", \"id\")"));
         assertTrue("RootShell 必须经 sh 调用 su",
-                src.contains("new ProcessBuilder(\"sh\", \"-c\", su + \" 0 id\")"));
+                src.contains("new ProcessBuilder(\"sh\", \"-c\", form)"));
     }
 
     @Test
     public void captureStarterMustInvokeSuThroughShell() throws Exception {
-        // 这条是实车日志第 132 行的来源。之前只改了 RootShell，
-        // 这一套仍然是直接 exec，所以日志里依旧报 su 不可用。
         String src = source("EvsCaptureStarter.java");
-        assertFalse("EvsCaptureStarter 不能用直接 exec 的方式调 su",
+        assertFalse("EvsCaptureStarter 不允许用直接 exec 的方式调 su",
                 src.contains("new ProcessBuilder(su, \"0\", \"id\")"));
         assertTrue("EvsCaptureStarter 必须经 sh 调用 su",
-                src.contains("new ProcessBuilder(\"sh\", \"-c\", su + \" 0 id\")"));
+                src.contains("new ProcessBuilder(\"sh\", \"-c\", form)"));
+    }
+
+    /**
+     * 实车（VF11-A2 / 226）验证：这台车的 Magisk su 只认 {@code su -c id}。
+     *
+     * <p>用 BSD 风格的 {@code su 0 id} 时进程能启动、退出码 0，却没有任何输出，
+     * 于是明明有 root 却被判成 su unavailable，画面永远出不来。
+     *
+     * <p>探测必须先试 -c 形式，再退回 0 形式兼容其它机型。
+     */
+    @Test
+    public void suDashCMustBeTriedFirst() throws Exception {
+        for (String name : new String[]{"RootShell.java", "EvsCaptureStarter.java"}) {
+            String src = source(name);
+            int dashC = src.indexOf("\" -c id\"");
+            int bsd = src.indexOf("\" 0 id\"");
+            assertTrue(name + " 必须包含 su -c id 形式", dashC > 0);
+            assertTrue(name + " 必须保留 su 0 id 作兼容回退", bsd > 0);
+            assertTrue(name + " 必须先尝试 -c 形式", dashC < bsd);
+        }
     }
 
     @Test
     public void bothDetectionPathsAgree() throws Exception {
-        // 两套检测的调用方式必须一致，否则会出现“一个说有 root、一个说没有”
-        String rootShell = source("RootShell.java");
-        String starter = source("EvsCaptureStarter.java");
-        String pattern = "new ProcessBuilder(\"sh\", \"-c\", su + \" 0 id\")";
-        assertTrue("RootShell 缺少统一的 su 调用方式", rootShell.contains(pattern));
-        assertTrue("EvsCaptureStarter 缺少统一的 su 调用方式", starter.contains(pattern));
+        // 两条探测路径必须用同一套写法，避免出现「一边说 root、一边说没 root」。
+        for (String name : new String[]{"RootShell.java", "EvsCaptureStarter.java"}) {
+            String src = source(name);
+            assertTrue(name + " 缺失统一 su 调用方式",
+                    src.contains("new ProcessBuilder(\"sh\", \"-c\", form)"));
+        }
     }
 
     @Test
@@ -80,7 +98,7 @@ public class SuDetectionConsistencyTest {
         String starter = source("EvsCaptureStarter.java");
         assertTrue("RootShell 需要 magisk su 兜底", rootShell.contains("runViaMagisk"));
         assertTrue("EvsCaptureStarter 需要 magisk su 兜底",
-                starter.contains("su 0 id") && starter.contains("magisk"));
+                (starter.contains("su -c id") || starter.contains("su 0 id")) && starter.contains("magisk"));
     }
 
     /** 复刻“su 结果 -> 是否可用”的判定。 */

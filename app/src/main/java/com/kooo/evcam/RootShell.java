@@ -66,22 +66,24 @@ public final class RootShell {
                 "/su/bin/su", "/debug_ramdisk/su", "/product/bin/su"
         };
         for (String su : candidates) {
-            try {
-                // 必须经 sh 调用：Magisk 的 su 在直接 exec（ProcessBuilder(su, "0", "id")）
-                // 和经 shell 调用（su 0 sh -c ...）下的行为不一致，直接 exec 常拿不到 uid=0，
-                // 实车日志里 “five su paths missing / direct su available=false” 就是这样来的。
-                Process p = new ProcessBuilder("sh", "-c", su + " 0 id")
-                        .redirectErrorStream(true).start();
-                // 首次授权时 Magisk 会弹窗，给用户留足时间；其他候选路径快速失败。
-                long timeout = "su".equals(su) ? 30000 : 5000;
-                String out = read(p, timeout);
-                if (out != null && out.contains("uid=0")) {
-                    sSuPath = su;
-                    sChecked = 1;
-                    AppLog.i(TAG, "root available via " + su);
-                    return su;
+            // 必须先试 "-c" 形式。这台车的 Magisk su 只认 `su -c <cmd>`，
+            // 用 BSD 风格的 `su 0 <cmd>` 会静默返回空（不报错、无输出），
+            // 导致明明有 root 却被判成没有。
+            for (String form : new String[]{su + " -c id", su + " 0 id"}) {
+                try {
+                    Process p = new ProcessBuilder("sh", "-c", form)
+                            .redirectErrorStream(true).start();
+                    // 首次授权时 Magisk 会弹窗，给用户留足时间；其他候选路径快速失败。
+                    long timeout = "su".equals(su) ? 30000 : 5000;
+                    String out = read(p, timeout);
+                    if (out != null && out.contains("uid=0")) {
+                        sSuPath = su;
+                        sChecked = 1;
+                        AppLog.i(TAG, "root available via " + su + " (" + form + ")");
+                        return su;
+                    }
+                } catch (Throwable ignored) {
                 }
-            } catch (Throwable ignored) {
             }
         }
         // 不缓存失败：用户可能刚在 Magisk 弹窗里允许，重试应重新请求。

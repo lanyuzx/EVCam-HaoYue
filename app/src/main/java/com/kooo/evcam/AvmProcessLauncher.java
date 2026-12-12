@@ -194,6 +194,51 @@ final class AvmProcessLauncher {
     }
 
     /** 发原厂 AVM 的启动意图。返回发出的条数。 */
+    /**
+     * 请求原厂 360 开始采集。
+     *
+     * <p>hook 已经在监听、但 ecarx_avm 只是空转（read_bytes 为 0）时调用：
+     * 原厂 360 不被唤起就不会去拿摄像头，我们也就永远收不到帧。
+     *
+     * <p>注意包名不是通用的 com.ecarx.parking —— 这台车（23 款 VF11-A2 / 226）
+     * 的实际服务是 com.ecarx.cameraservice，action 为
+     * com.ecarx.camera.intent.action.EAS_SUPPORT_SERVICE。两个都试一遍，
+     * 失败的静默忽略，不影响主流程。
+     *
+     * @return 是否至少成功发出一次请求
+     */
+    static boolean requestStockAvm(Context context) {
+        boolean sent = false;
+        // 1) 这台车的真实入口
+        for (String action : new String[]{
+                "com.ecarx.camera.intent.action.EAS_SUPPORT_SERVICE",
+                "com.ecarx.eas.core.intent.action.SUPPORT_SERVICE"}) {
+            try {
+                Intent b = new Intent(action);
+                b.setPackage("com.ecarx.cameraservice");
+                b.putExtra("START_SOURCE", 1);
+                context.sendBroadcast(b);
+                sent = true;
+                AppLog.i(TAG, "requested stock 360 via " + action);
+            } catch (Throwable t) {
+                AppLog.w(TAG, "send " + action + " failed: " + t.getMessage());
+            }
+        }
+        // 2) 其它批次可能用 com.ecarx.parking，保留兜底
+        try {
+            String pkg = CarProfileStore.factoryPackage(context);
+            if (pkg == null || pkg.isEmpty()) pkg = "com.ecarx.parking";
+            Intent b = new Intent("com.jsbd.avm.OPEN");
+            b.setComponent(new ComponentName(pkg, pkg + ".AvmEnterService"));
+            b.putExtra("START_SOURCE", 1);
+            context.sendBroadcast(b);
+            sent = true;
+        } catch (Throwable t) {
+            AppLog.w(TAG, "fallback avm broadcast failed: " + t.getMessage());
+        }
+        return sent;
+    }
+
     private static int sendLaunchIntents(Context context) {
         String pkg = CarProfileStore.factoryPackage(context);
         if (pkg == null || pkg.isEmpty()) pkg = "com.ecarx.parking";

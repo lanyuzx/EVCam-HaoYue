@@ -3,8 +3,10 @@ package com.kooo.evcam;
 import android.content.Context;
 
 import java.io.ByteArrayOutputStream;
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FileReader;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.concurrent.TimeUnit;
@@ -142,23 +144,25 @@ public class EvsCaptureStarter {
         boolean ok = false;
         StringBuilder errors = new StringBuilder();
         for (String su : candidates) {
-            try {
-                // 必须经 sh 调用，不能直接 exec。
-                // 实车日志里 "/sbin/su: ;"（存在但无输出）就是这样来的：
-                // Magisk 的 su 采用非标准入口，ProcessBuilder(su, "0", "id")
-                // 直接 exec 能启动进程却拿不到 uid=0，而 sh -c "su 0 id" 正常。
-                Process p = new ProcessBuilder("sh", "-c", su + " 0 id")
-                        .redirectErrorStream(true).start();
-                String out = readProcess(p, 3000);
-                if (out.contains("uid=0")) {
-                    sSuPath = su;
-                    ok = true;
-                    break;
+            // 必须先试 "-c" 形式：这台车的 Magisk su 只认 `su -c <cmd>`，
+            // 用 BSD 风格的 `su 0 <cmd>` 会静默返回空（不报错、无输出）。
+            // 实车日志里 "/sbin/su: ;"（存在但无输出）就是这个原因。
+            for (String form : new String[]{su + " -c id", su + " 0 id"}) {
+                try {
+                    Process p = new ProcessBuilder("sh", "-c", form)
+                            .redirectErrorStream(true).start();
+                    String out = readProcess(p, 3000);
+                    if (out.contains("uid=0")) {
+                        sSuPath = su;
+                        ok = true;
+                        break;
+                    }
+                    errors.append(form).append(": ").append(out.trim()).append("; ");
+                } catch (Throwable t) {
+                    errors.append(form).append(": ").append(t.getMessage()).append("; ");
                 }
-                errors.append(su).append(": ").append(out.trim()).append("; ");
-            } catch (Throwable t) {
-                errors.append(su).append(": ").append(t.getMessage()).append("; ");
             }
+            if (ok) break;
         }
         // 兜底：Magisk 装在非标准位置时，常规路径都拿不到 uid=0，
         // 但 magisk 自带的 su 一定可用。日志里五次 "root unavailable"
@@ -166,20 +170,23 @@ public class EvsCaptureStarter {
         if (!ok) {
             for (String m : new String[]{"magisk", "/sbin/magisk",
                     "/debug_ramdisk/magisk", "/system/bin/magisk", "/sbin/.magisk/magisk"}) {
-                try {
-                    Process p = new ProcessBuilder("sh", "-c", m + " su 0 id")
-                            .redirectErrorStream(true).start();
-                    String out = readProcess(p, 3000);
-                    if (out.contains("uid=0")) {
-                        sSuPath = m + " su";
-                        ok = true;
-                        errors.append("magisk-su: ok; ");
-                        break;
+                for (String form : new String[]{m + " su -c id", m + " su 0 id"}) {
+                    try {
+                        Process p = new ProcessBuilder("sh", "-c", form)
+                                .redirectErrorStream(true).start();
+                        String out = readProcess(p, 3000);
+                        if (out.contains("uid=0")) {
+                            sSuPath = m;
+                            ok = true;
+                            errors.append("magisk-su: ok; ");
+                            break;
+                        }
+                        errors.append(form).append(": ").append(out.trim()).append("; ");
+                    } catch (Throwable t) {
+                        errors.append(form).append(": ").append(t.getMessage()).append("; ");
                     }
-                    errors.append(m).append(" su: ").append(out.trim()).append("; ");
-                } catch (Throwable t) {
-                    errors.append(m).append(" su: ").append(t.getMessage()).append("; ");
                 }
+                if (ok) break;
             }
         }
         sSuError = errors.toString();
@@ -425,17 +432,44 @@ public class EvsCaptureStarter {
         }
         return false;
     }
+    /**
+     * 判断 abstract socket 是否存在。
+     *
+     * <p><b>不再真连接一次</b>。原来用 connect 探测有三个副作用：
+     * <ol>
+     *   <li>每探测一次就在 hook 侧占用一个客户端槽位，槽位满了会踢掉真正的数据连接</li>
+     *   <li>探测本身要建/拆 fd，频繁调用会拖慢主线程</li>
+     *   <li>连接瞬间失败时会被误判成「通道不存在」，从而弹出错误的安装提示</li>
+     * </ol>
+     * 改读 /proc/net/unix，只看名字在不在。
+     */
     public static boolean canConnectAbstract(String name) {
-        android.net.LocalSocket socket = new android.net.LocalSocket();
+        if (name == null || name.isEmpty()) return false;
+        BufferedReader r = null;
         try {
-            socket.connect(new android.net.LocalSocketAddress(
-                    name, android.net.LocalSocketAddress.Namespace.ABSTRACT));
-            return true;
-        } catch (Throwable t) {
-            return false;
+            r = new BufferedReader(new FileReader("/proc/net/unix"));
+            String needle = "@" + name;
+            String line;
+            while ((line = r.readLine()) != null) {
+                int at = line.indexOf(needle);
+                if (at < 0) continue;
+                int end = at + needle.length();
+                // 防止 @evcam_avm 误匹配 @evcam_avm_state
+                if (end == line.length() || line.charAt(end) == ' '
+                        || line.charAt(end) == '\t') {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
         } finally {
-            try { socket.close(); } catch (Throwable ignored) {}
+            if (r != null) {
+                try {
+                    r.close();
+                } catch (Throwable ignored) {
+                }
+            }
         }
+        return false;
     }
 
     private static volatile boolean sForceUsed = false;
