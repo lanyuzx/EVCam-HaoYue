@@ -50,7 +50,7 @@ android {
         minSdk = 28
         targetSdk = 36
         versionCode = 165
-        versionName = "1.7.3-test-12112222"
+        versionName = "1.7.3-test-12121247"
         buildConfigField("String", "LEGACY_LICENSE_SECRET", "\"$legacySecret\"")
 
 

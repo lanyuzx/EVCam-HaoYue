@@ -1,0 +1,34 @@
+start 2026-12-12 12:54:48
+done 2026-12-12 12:57:02
+===MARKS
+cycle 1 enter 12:54:48
+cycle 1 exit 12:55:01 eng=14658 app=14713 daemon= tmp=8 bytes=100170042
+cycle 2 enter 12:55:02
+cycle 2 exit 12:55:15 eng=14658 app=14713 daemon= tmp=8 bytes=10168560
+cycle 3 enter 12:55:15
+cycle 3 exit 12:55:28 eng=14658 app=14713 daemon= tmp=8 bytes=18778757
+cycle 4 enter 12:55:28
+cycle 4 exit 12:55:41 eng=14658 app=14713 daemon= tmp=8 bytes=27616570
+cycle 5 enter 12:55:42
+cycle 5 exit 12:55:55 eng=14658 app=14713 daemon= tmp=8 bytes=36384477
+cycle 6 enter 12:55:55
+cycle 6 exit 12:56:08 eng=14658 app=14713 daemon= tmp=8 bytes=45263195
+cycle 7 enter 12:56:08
+cycle 7 exit 12:56:21 eng=14658 app=14713 daemon= tmp=8 bytes=54011329
+cycle 8 enter 12:56:22
+cycle 8 exit 12:56:35 eng=14658 app=14713 daemon= tmp=8 bytes=62733037
+cycle 9 enter 12:56:35
+cycle 9 exit 12:56:48 eng=14658 app=14713 daemon= tmp=8 bytes=71528259
+cycle 10 enter 12:56:48
+cycle 10 exit 12:57:01 eng=14658 app=14713 daemon= tmp=8 bytes=80245493
+===FILES
+cycle=1 tmp=8 bytes=100170042
+cycle=2 tmp=8 bytes=10168560
+cycle=3 tmp=8 bytes=18778757
+cycle=4 tmp=8 bytes=27616570
+cycle=5 tmp=8 bytes=36384477
+cycle=6 tmp=8 bytes=45263195
+cycle=7 tmp=8 bytes=54011329
+cycle=8 tmp=8 bytes=62733037
+cycle=9 tmp=8 bytes=71528259
+cycle=10 tmp=8 bytes=80245493

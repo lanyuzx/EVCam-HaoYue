@@ -33,6 +33,7 @@
 #include <cstdarg>
 #include <cerrno>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
@@ -149,6 +150,18 @@ static uint8_t* g_shm_base = nullptr;
 static bool g_shm_ok = false;
 static std::atomic<bool> g_client_shm{false};
 static uint64_t g_shm_seq = 0;
+
+// 原厂渲染停止后继续重发最后一帧横幅：
+// 转向灯/360 关闭时引擎不再调用 assign，App 的 hook 链路会在 1.5s 后判 stale，
+// 而 daemon 重启 + openCamera 还要 ~2.5s，中间会出现约 2–3s 预览/录像空窗。
+// 这里在最后一次真实 assign 后，按 send_interval 重发同一 shm slot，
+// 最多 RESEND_GRACE_MS；daemon 接管后自然切回。
+static int64_t g_last_banner_ms = 0;
+static int64_t g_last_resend_ms = 0;
+static uint32_t g_last_shm_slot = 0;
+static bool g_resend_logged = false;
+static const int64_t RESEND_GRACE_MS = 4000;
+static const int64_t RESEND_IDLE_MS = 150;
 
 static int64_t now_ms() {
     struct timespec ts;
@@ -326,6 +339,10 @@ static bool init_shm() {
     g_shm_fd = fd;
     g_shm_base = c;
     g_shm_ok = true;
+    g_last_banner_ms = 0;
+    g_last_resend_ms = 0;
+    g_last_shm_slot = 0;
+    g_resend_logged = false;
     LOGI("shm ready path=%s size=%zu", SHM_PATH, total);
     flog("shm ready size=%zu", total);
     return true;
@@ -356,7 +373,44 @@ static bool send_banner_shm(const uint8_t* p, size_t fdsize) {
     h.timestamp_ns = (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
     bool ok = send_all(g_client_fd, &h, sizeof(h));
     if (!ok) close_client_locked();
-    else g_shm_seq++;
+    else {
+        g_shm_seq++;
+        g_last_shm_slot = slot;
+        g_last_banner_ms = now_ms();
+        g_resend_logged = false;
+    }
+    return ok;
+}
+
+// 最后一次真实横幅之后，按 10fps 重发同一个 slot；只重发 header，不重复拷贝。
+static bool send_last_banner_shm() {
+    if (!g_shm_ok) return false;
+    std::lock_guard<std::mutex> lock(g_client_mutex);
+    if (g_client_fd < 0 || !g_client_shm.load()) return false;
+    int64_t now = now_ms();
+    if (g_last_banner_ms <= 0) return false;
+    int64_t age = now - g_last_banner_ms;
+    if (age < RESEND_IDLE_MS || age > RESEND_GRACE_MS) return false;
+    if (now - g_last_resend_ms < g_send_interval_ms) return false;
+    if (!g_resend_logged) {
+        g_resend_logged = true;
+        LOGI("assign stopped %lldms ago, resend last banner (slot=%u, grace=%lldms)",
+             (long long)age, g_last_shm_slot, (long long)RESEND_GRACE_MS);
+    }
+    WireHeader h;
+    memset(&h, 0, sizeof(h));
+    h.magic = FRAME_MAGIC_SHM;
+    h.camera_id = 0xFFFFFFFFu;
+    h.width = BANNER_W;
+    h.height = BANNER_H;
+    h.format = YUYV_FOURCC;
+    h.stride = BANNER_W * 2;
+    h.size = (uint32_t)((size_t)BANNER_W * BANNER_H * 2);
+    h.flags = g_last_shm_slot;
+    h.timestamp_ns = now_ns();
+    bool ok = send_all(g_client_fd, &h, sizeof(h));
+    if (!ok) close_client_locked();
+    else g_last_resend_ms = now;
     return ok;
 }
 
@@ -365,8 +419,13 @@ static void* queue_sender_thread(void*) {
         PendingFrame frame;
         {
             std::unique_lock<std::mutex> lock(g_queue_mutex);
-            g_queue_cv.wait(lock,
-                            [] { return g_pending_valid || g_stop_sender; });
+            if (!g_queue_cv.wait_for(lock, std::chrono::milliseconds(100),
+                                     [] { return g_pending_valid || g_stop_sender; })) {
+                // 没有真实 assign 时，按 100ms 节奏重发最后一帧 shm 横幅。
+                lock.unlock();
+                send_last_banner_shm();
+                continue;
+            }
             if (g_stop_sender) break;
             frame = std::move(g_pending);
             g_pending_valid = false;
