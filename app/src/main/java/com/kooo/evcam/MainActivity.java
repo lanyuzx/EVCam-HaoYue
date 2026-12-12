@@ -1116,7 +1116,7 @@ public class MainActivity extends AppCompatActivity {
                 overlay.setLayoutParams(new android.view.ViewGroup.LayoutParams(
                         android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                         android.view.ViewGroup.LayoutParams.MATCH_PARENT));
-                overlay.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                overlay.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 overlay.setVisibility(View.GONE);
                 evsOverlays[cam] = overlay;
             }
