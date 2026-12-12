@@ -69,7 +69,7 @@ constexpr uint32_t kYuyv = evcam_avm::kYuyv;
 constexpr int kFrameBytes = kCamW * kCamH * 2;
 constexpr int kSendIntervalMs = evcam_avm::kSendIntervalMs;
 constexpr int kQueueCapacity = 8;
-constexpr int kMaxClients = 4;
+constexpr int kMaxClients = 12;
 
 // State wire record (little endian, 24 bytes):
 //   magic, version, sequence, gear, indicators, reserved, uptime_ms, source
