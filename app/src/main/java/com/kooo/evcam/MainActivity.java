@@ -1118,6 +1118,7 @@ public class MainActivity extends AppCompatActivity {
                         android.view.ViewGroup.LayoutParams.MATCH_PARENT));
                 overlay.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 overlay.setVisibility(View.GONE);
+                applyPreviewRoundedCorners(overlay);
                 evsOverlays[cam] = overlay;
             }
             if (overlay.getParent() != group) {
@@ -1476,8 +1477,26 @@ public class MainActivity extends AppCompatActivity {
         for (int cam = 0; cam < 4; cam++) {
             evsPreviewPanes[cam] = panes[cam];
             evsPreviewLabels[cam] = findViewById(labelIds[cam]);
+            applyPreviewRoundedCorners(panes[cam]);
         }
         evsPreviewLayoutInit = true;
+    }
+
+    /** 四路预览面板统一 12dp 圆角（EVS 的 ImageView 和 Camera2 的 TextureView 都适用）。 */
+    private void applyPreviewRoundedCorners(View view) {
+        if (view == null) return;
+        final float radius = android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_DIP, 12,
+                getResources().getDisplayMetrics());
+        view.setClipToOutline(true);
+        view.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, android.graphics.Outline outline) {
+                if (v.getWidth() <= 0 || v.getHeight() <= 0) return;
+                outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius);
+            }
+        });
+        view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.invalidateOutline());
     }
 
     private void saveEvsPreviewOriginal(int cam, View pane) {
@@ -1845,6 +1864,10 @@ public class MainActivity extends AppCompatActivity {
         textureBack = findViewById(R.id.texture_back);  // 1摄布局中为null
         textureLeft = findViewById(R.id.texture_left);  // 1摄和2摄布局中为null
         textureRight = findViewById(R.id.texture_right);  // 1摄和2摄布局中为null
+        applyPreviewRoundedCorners(textureFront != null ? (View) textureFront.getParent() : null);
+        applyPreviewRoundedCorners(textureBack != null ? (View) textureBack.getParent() : null);
+        applyPreviewRoundedCorners(textureLeft != null ? (View) textureLeft.getParent() : null);
+        applyPreviewRoundedCorners(textureRight != null ? (View) textureRight.getParent() : null);
         
         btnStartRecord = findViewById(R.id.btn_start_record);
         btnExit = findViewById(R.id.btn_exit);
