@@ -194,6 +194,10 @@ public class EvsRawClient {
             LocalSocket local = null;
             try {
                 local = new LocalSocket();
+                // 必须让成员变量指向同一个对象：closeSocket() 关的是 this.socket，
+                // 而原来这里只在局部变量里保存，导致每轮重连都泄漏一个 fd，
+                // hook 侧看到客户端数一路涨到上限，再把正常连接踢掉。
+                socket = local;
                 connectAttempts++;
                 local.connect(new LocalSocketAddress(socketName,
                         LocalSocketAddress.Namespace.ABSTRACT));
@@ -268,6 +272,13 @@ public class EvsRawClient {
                 }
             } finally {
                 closeSocket();
+                // 兜底：即使成员变量被别处置空，也要关掉本轮创建的 socket。
+                if (local != null) {
+                    try {
+                        local.close();
+                    } catch (IOException ignored) {
+                    }
+                }
                 setConnected(false);
             }
             if (running) {

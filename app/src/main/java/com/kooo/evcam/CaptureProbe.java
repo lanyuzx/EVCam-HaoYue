@@ -593,7 +593,13 @@ public final class CaptureProbe {
             } catch (Throwable ignored) {
             }
         }
-        return "mark=" + marked + " dir=" + dir;
+        // mark 只是 App 自己记的「装过了」标记，重装/清理数据后会丢，
+        // 但模块其实还在、hook 也照常加载。所以「模块在盘上」或「hook 已在运行」
+        // 都算装好了，否则界面会一直显示 mark=false 让用户以为没装。
+        boolean installed = marked
+                || "✓".equals(dir) || "✓(shell)".equals(dir)
+                || socketExists(EvsRawClient.SOCKET_AVM);
+        return "mark=" + installed + " dir=" + dir;
     }
 
     private static String dirExists(String path) {
@@ -616,12 +622,17 @@ public final class CaptureProbe {
         // “读不到”报成“没在运行”。仅在允许执行 root 命令时尝试，
         // 普通版启动时不弹 Magisk 授权框。
         if (!withRoot) return "?（读不到，未确认）";
-        String out = rootExec("pidof ecarx_avm 2>/dev/null", 8000);
+        // 车机上的真实进程名是 ecarx_avm.real（厂商二进制被 wrapper 改名后 exec），
+        // 只查 ecarx_avm 会一直返回空，界面就会显示「not running」，
+        // 进而让上层以为采集没起来。两个名字都要查。
+        String out = rootExec("pidof ecarx_avm ecarx_avm.real 2>/dev/null", 8000);
         if (out != null && !out.trim().isEmpty() && !out.startsWith("(failed")) {
             return "pid=" + oneLine(out);
         }
-        // 启动宽限期内还没探测完，不能断言“没在运行”
-        return inStartupGrace() ? "检测中…" : "not running";
+        // root 通道也没查到：pidof 在部分固件上返回空可能是权限或 SELinux 问题，
+        // 不能据此断言没在运行，明确说「未确认」而不是「not running」。
+        // 启动宽限期内还没探测完，同样不能断言。
+        return inStartupGrace() ? "检测中…" : "未确认";
     }
 
     /** 遍历 /proc 找进程名（无 root 时不一定成功）。 */
@@ -637,22 +648,78 @@ public final class CaptureProbe {
                 if (cmd != null && cmd.contains(needle)) {
                     return "pid=" + p.getName();
                 }
+                // cmdline 在进程 exec 后可能变化（wrapper 改名后 exec 厂商二进制），
+                // 再看一眼 comm（内核记录的进程名），否则会把「在跑」误报成 not running。
+                String comm = readSmall(new File(p, "comm"));
+                if (comm != null && !comm.isEmpty()) {
+                    anyReadable = true;
+                    if (comm.contains(needle)) {
+                        return "pid=" + p.getName();
+                    }
+                }
             }
-            // 一个 cmdline 都读不到 → SELinux 挡住了，而不是进程不存在。
-            // 以前直接返回 "not running"，会给出误导性结论（日志里就出现过
-            // 「not running」和「进程里没有某个库」同时成立的自相矛盾）。
-            if (!anyReadable) return "?";
+            // 读不到任何进程信息，或该进程的 /proc 目录被 SELinux 隐藏。
+            // App 读别的域的 /proc/<pid>/comm 会返回 "No such file or directory"，
+            // 和「进程真的不存在」长得一模一样，所以不能据此断言没在运行，
+            // 返回 ? 交给 root 通道再确认。
+            if (!anyReadable || isHiddenBySelinux()) return "?";
             return "not running";
         } catch (Throwable t) {
             return "?";
         }
     }
 
+    /**
+     * /proc 下是否所有进程信息都读不到（App 域被 SELinux 限制）。
+     *
+     * <p>正常情况下至少能看到自己的进程；连自己都读不到，说明整个 /proc 对
+     * 这个域是隐藏的，此时任何「找不到某进程」的结论都不可信。
+     */
+    private static boolean isHiddenBySelinux() {
+        try {
+            String selfCmd = readSmall(new File("/proc/self/cmdline"));
+            return selfCmd == null || selfCmd.isEmpty();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
     private static String socketMarker() {
-        boolean avm = "✓".equals(canConnect(EvsRawClient.SOCKET_AVM));
-        boolean evs = "✓".equals(canConnect(EvsRawClient.SOCKET_EVS));
+        boolean avm = socketExists(EvsRawClient.SOCKET_AVM);
+        boolean evs = socketExists(EvsRawClient.SOCKET_EVS);
         if (AppConfig.isAvmHookDevice()) return avm ? "avm✓" : (evs ? "evs✓" : "✗");
         return evs ? "evs✓" : (avm ? "avm✓" : "✗");
+    }
+
+    /**
+     * 只用 /proc/net/unix 判断 abstract socket 是否存在，<b>不建立连接</b>。
+     *
+     * <p>原来用 LocalSocket.connect() 探测：虽然 finally 里会 close，但每探测一次
+     * 就会在 AVM 进程那边占用一个新客户端槽位，而周期探测每秒都跑，很快把
+     * kMaxClients 顶满，真正的帧订阅连接反而被踢掉——表现为画面一直“正在连接”。
+     */
+    private static boolean socketExists(String name) {
+        try {
+            // /proc/net/unix 中 abstract socket 以 '@name' 形式列出
+            java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.FileReader("/proc/net/unix"));
+            String line;
+            String needle = "@" + name;
+            while ((line = r.readLine()) != null) {
+                int at = line.indexOf(needle);
+                if (at < 0) continue;
+                int end = at + needle.length();
+                // 避免 @evcam_avm 误匹配 @evcam_avm_state
+                if (end == line.length() || line.charAt(end) == ' '
+                        || line.charAt(end) == '\t') {
+                    r.close();
+                    return true;
+                }
+            }
+            r.close();
+        } catch (Throwable ignored) {
+        }
+        return false;
     }
 
     private static String canConnect(String name) {
