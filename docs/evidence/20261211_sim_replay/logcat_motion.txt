@@ -1,0 +1,36 @@
+--------- beginning of main
+12-11 22:04:16.913  1703  1854 I AvmGate : gate IDLE -> PENDING confirmed=true active=true state=PENDING idleMs=0 samples=382
+12-11 22:04:16.915  1703  1854 I EvsRecordingService: AVM gate IDLE -> PENDING prop=true latch=true acc=false top=false usage=false settle=-1ms
+12-11 22:04:16.917  1703  1854 W EvsRecordingService: AVM foreground, pause EVS recording: prop=true latch=true acc=false top=false usage=false settle=-1ms
+12-11 22:04:16.971  1703  1922 W EvsRawClient: socket closed by hook
+12-11 22:04:16.972  1703  1922 I EvsRecordingService: recording evs connected=false
+12-11 22:04:16.978  1898  1898 I MockEvSource: mock source exit
+12-11 22:04:17.175  1703  1923 I EvsFrameSource: source daemon -> none (avm-active) hookFresh=false daemonFresh=false gate=BUSY
+12-11 22:04:17.231  1703  1854 I EvsRecordingManager: EVS recording stopped
+12-11 22:04:17.335  1703  1854 I AvmGate : gate PENDING -> ACTIVE confirmed=true active=true state=ACTIVE idleMs=0 samples=383
+12-11 22:04:17.337  1703  1854 I EvsRecordingService: AVM gate PENDING -> ACTIVE prop=true latch=true acc=false top=false usage=false settle=-1ms
+12-11 22:04:18.977  1703  1922 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:04:20.979  1703  1922 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:04:22.955  1703  1854 I AvmGate : gate ACTIVE -> SETTLING confirmed=false active=false state=SETTLING idleMs=102 samples=438
+12-11 22:04:22.956  1703  1854 I EvsRecordingService: AVM gate ACTIVE -> SETTLING prop=false latch=false acc=false top=false usage=false settle=-1ms
+12-11 22:04:22.980  1703  1922 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:04:24.983  1703  1922 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:04:26.869  1703  1854 I AvmGate : gate SETTLING -> IDLE confirmed=false active=false state=IDLE idleMs=4017 samples=476
+12-11 22:04:26.872  1703  1854 I EvsRecordingService: AVM gate SETTLING -> IDLE prop=false latch=false acc=false top=false usage=false settle=-1ms
+12-11 22:04:26.873  1703  1854 I EvsRecordingService: AVM left, wait stable then resume EVS: prop=false latch=false acc=false top=false usage=false settle=-1ms
+12-11 22:04:26.986  1703  1922 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:04:28.988  1703  1922 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:04:29.546  6523  6523 I MockEvSource: replay loaded dir=/data/local/tmp/capture frames=21
+12-11 22:04:29.546  6523  6523 I MockEvSource: mock source listening @evcam_evs fps=10 shm=(off) delayMs=0 maxFrames=0 replay=/data/local/tmp/capture frames=21
+12-11 22:04:30.990  1703  1922 I EvsRecordingService: recording evs connected=true
+12-11 22:04:30.991  1703  1922 I EvsRawClient: connected to @evcam_evs
+12-11 22:04:31.196  6523  6525 I MockEvSource: client connected fd=5 shm=0
+12-11 22:04:31.253  1703  1922 I EvsRawClient: frames cam0/1/2/3=322/321/321/321
+12-11 22:04:31.255  1703  1921 I EvsRawClient: preview frames=1268 avgConvert=1ms
+12-11 22:04:31.719  1703  1923 I EvsFrameSource: source none -> daemon (daemon-fresh) hookFresh=false daemonFresh=true gate=IDLE
+12-11 22:04:32.295  1703  6510 I EvsRecordingService: AVM resume daemon attempt=1 ok=true msg=DAEMON_OK
+12-11 22:04:32.896  1703  6510 I EvsRecordingManager: EVS recording armed (source), reason=avm-resume
+12-11 22:04:32.961  1703  6529 I EvsRecordingManager: EVS recorders started, segment=20261211_220432 reason=avm-resume durationMs=180000 recordMask=0xf previousSegmentMs=0
+12-11 22:04:39.455  6523  6526 I MockEvSource: sent=100 frame=100 clients=1
+12-11 22:04:41.259  1703  1922 I EvsRawClient: frames cam0/1/2/3=422/422/421/421
+12-11 22:04:41.262  1703  1921 I EvsRawClient: preview frames=1669 avgConvert=1ms

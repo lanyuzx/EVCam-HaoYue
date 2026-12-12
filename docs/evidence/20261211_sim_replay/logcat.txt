@@ -1,0 +1,39 @@
+--------- beginning of main
+12-11 21:47:34.764  7008  7104 I AvmGate : gate IDLE -> PENDING confirmed=true active=true state=PENDING idleMs=0 samples=144
+12-11 21:47:34.776  7008  7104 I EvsRecordingService: AVM gate IDLE -> PENDING prop=true latch=true acc=false top=false usage=false settle=-1ms
+12-11 21:47:34.781  7008  7104 W EvsRecordingService: AVM foreground, pause EVS recording: prop=true latch=true acc=false top=false usage=false settle=-1ms
+12-11 21:47:34.860  7008  7141 W EvsRawClient: socket closed by hook
+12-11 21:47:34.861  7008  7141 I EvsRecordingService: recording evs connected=false
+12-11 21:47:34.864  7133  7133 I MockEvSource: mock source exit
+12-11 21:47:34.989  7008  7104 I EvsRecordingManager: EVS recording stopped
+12-11 21:47:35.064  7008  7142 I EvsFrameSource: source daemon -> none (avm-active) hookFresh=false daemonFresh=false gate=BUSY
+12-11 21:47:35.092  7008  7104 I AvmGate : gate PENDING -> ACTIVE confirmed=true active=true state=ACTIVE idleMs=0 samples=145
+12-11 21:47:35.094  7008  7104 I EvsRecordingService: AVM gate PENDING -> ACTIVE prop=true latch=true acc=false top=false usage=false settle=-1ms
+12-11 21:47:36.867  7008  7141 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 21:47:38.868  7008  7141 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 21:47:40.861  7008  7104 I AvmGate : gate ACTIVE -> SETTLING confirmed=false active=false state=SETTLING idleMs=103 samples=202
+12-11 21:47:40.863  7008  7104 I EvsRecordingService: AVM gate ACTIVE -> SETTLING prop=false latch=false acc=false top=false usage=false settle=-1ms
+12-11 21:47:40.871  7008  7141 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 21:47:42.872  7008  7141 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 21:47:44.846  7008  7104 I AvmGate : gate SETTLING -> IDLE confirmed=false active=false state=IDLE idleMs=4088 samples=241
+12-11 21:47:44.849  7008  7104 I EvsRecordingService: AVM gate SETTLING -> IDLE prop=false latch=false acc=false top=false usage=false settle=-1ms
+12-11 21:47:44.851  7008  7104 I EvsRecordingService: AVM left, wait stable then resume EVS: prop=false latch=false acc=false top=false usage=false settle=-1ms
+12-11 21:47:44.876  7008  7141 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 21:47:46.879  7008  7141 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 21:47:47.483  8300  8300 I MockEvSource: replay loaded dir=/data/local/tmp/capture frames=10
+12-11 21:47:47.483  8300  8300 I MockEvSource: mock source listening @evcam_evs fps=10 shm=(off) delayMs=0 maxFrames=0 replay=/data/local/tmp/capture frames=10
+12-11 21:47:48.884  7008  7141 I EvsRecordingService: recording evs connected=true
+12-11 21:47:48.886  7008  7141 I EvsRawClient: connected to @evcam_evs
+12-11 21:47:49.087  8300  8302 I MockEvSource: client connected fd=5 shm=0
+12-11 21:47:49.091  7008  7141 I EvsRawClient: frames cam0/1/2/3=82/81/81/81
+12-11 21:47:49.093  7008  7140 I EvsRawClient: preview frames=318 avgConvert=1ms
+12-11 21:47:49.107  7008  7142 I EvsFrameSource: source none -> daemon (daemon-fresh) hookFresh=false daemonFresh=true gate=IDLE
+12-11 21:47:50.269  7008  8289 I EvsRecordingService: AVM resume daemon attempt=1 ok=true msg=DAEMON_OK
+12-11 21:47:50.871  7008  8289 I EvsRecordingManager: EVS recording armed (source), reason=avm-resume
+12-11 21:47:50.896  7008  8306 I EvsRecordingManager: EVS recorders started, segment=20261211_214750 reason=avm-resume durationMs=180000 recordMask=0xf previousSegmentMs=0
+12-11 21:47:57.400  8300  8303 I MockEvSource: sent=100 frame=100 clients=1
+12-11 21:47:59.098  7008  7141 I EvsRawClient: frames cam0/1/2/3=182/182/182/181
+12-11 21:47:59.098  7008  7140 I EvsRawClient: preview frames=718 avgConvert=1ms
+12-11 21:48:07.396  8300  8303 I MockEvSource: sent=200 frame=200 clients=1
+12-11 21:48:09.100  7008  7141 I EvsRawClient: frames cam0/1/2/3=282/282/282/282
+12-11 21:48:09.103  7008  7140 I EvsRawClient: preview frames=1115 avgConvert=1ms

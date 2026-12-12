@@ -26,8 +26,10 @@
 
 #include <android/log.h>
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -87,6 +89,11 @@ static const char* gShmPath = NULL;
 static long gDelayFirstMs = 0;
 static long gMaxFrames = 0;    // 0 = 不限
 static long gSkipBanner = -1;  // 跳过这一帧（一次）
+static const char* gReplayDir = NULL; // 真实帧目录（*.raw / *.bin）
+static uint8_t** gReplayFrames = NULL;
+static int gReplayCount = 0;
+static long gJitterMs = 0;
+static long gDropEvery = 0;
 
 static int gShmFd = -1;
 static int gListenFd = -1;
@@ -169,6 +176,86 @@ static void fill_banner(uint8_t* buf, uint32_t frame) {
         }
     }
 }
+
+static int cmp_name(const void* a, const void* b) {
+    return strcmp(*(const char* const*)a, *(const char* const*)b);
+}
+
+// 读取真实帧目录：按文件名排序，每个文件取前 BANNER_BYTES。
+// 目录里的帧由 evs_frame_capture/evs_client_probe 产生，允许 *.raw / *.bin。
+static bool load_replay_dir(const char* dir) {
+    DIR* d = opendir(dir);
+    if (d == NULL) {
+        LOGE("replay opendir failed dir=%s errno=%d", dir, errno);
+        return false;
+    }
+    char* names[256];
+    int n = 0;
+    struct dirent* e;
+    while ((e = readdir(d)) != NULL && n < 256) {
+        const char* name = e->d_name;
+        size_t len = strlen(name);
+        if (len < 5) continue;
+        if (strcmp(name + len - 4, ".raw") != 0 && strcmp(name + len - 4, ".bin") != 0) continue;
+        names[n] = strdup(name);
+        if (names[n] != NULL) n++;
+    }
+    closedir(d);
+    if (n == 0) {
+        LOGE("replay dir has no .raw/.bin frames: %s", dir);
+        return false;
+    }
+    qsort(names, n, sizeof(char*), cmp_name);
+    gReplayFrames = calloc((size_t)n, sizeof(uint8_t*));
+    if (gReplayFrames == NULL) {
+        LOGE("replay alloc frames failed");
+        return false;
+    }
+    int loaded = 0;
+    for (int i = 0; i < n; i++) {
+        char path[PATH_MAX];
+        snprintf(path, sizeof(path), "%s/%s", dir, names[i]);
+        int fd = open(path, O_RDONLY);
+        if (fd < 0) {
+            LOGE("replay open failed path=%s errno=%d", path, errno);
+            free(names[i]);
+            continue;
+        }
+        uint8_t* buf = malloc(BANNER_BYTES);
+        if (buf == NULL) {
+            close(fd);
+            free(names[i]);
+            continue;
+        }
+        size_t got = 0;
+        while (got < BANNER_BYTES) {
+            ssize_t r = read(fd, buf + got, BANNER_BYTES - got);
+            if (r <= 0) break;
+            got += (size_t)r;
+        }
+        close(fd);
+        if (got < BANNER_BYTES) {
+            LOGE("replay frame too short: %s got=%zu need=%zu", path, got, BANNER_BYTES);
+            free(buf);
+            free(names[i]);
+            continue;
+        }
+        gReplayFrames[loaded++] = buf;
+        free(names[i]);
+    }
+    gReplayCount = loaded;
+    LOGI("replay loaded dir=%s frames=%d", dir, gReplayCount);
+    return gReplayCount > 0;
+}
+
+static void free_replay_frames(void) {
+    if (gReplayFrames == NULL) return;
+    for (int i = 0; i < gReplayCount; i++) free(gReplayFrames[i]);
+    free(gReplayFrames);
+    gReplayFrames = NULL;
+    gReplayCount = 0;
+}
+
 
 // 与 daemon enqueue_slices 相同的切片寻址：假定行距 10240。
 // 注意：这也是审计 S-07 的复刻对象——三套实现都不读真实 stride。
@@ -276,8 +363,18 @@ static void* sender_thread(void* unused) {
         sleep_until(target);
         if (!gRunning) break;
 
+        if (gJitterMs > 0) {
+            long j = gJitterMs > 0 ? (long)(rand() % (int)gJitterMs) : 0;
+            if (j > 0) usleep((useconds_t)(j * 1000));
+        }
+
         if (gSkipBanner == frame) {
             LOGI("skip banner %ld (frame jump test)", frame);
+            frame++;
+            continue;
+        }
+        if (gDropEvery > 0 && frame > 0 && frame % gDropEvery == 0) {
+            LOGI("drop frame %ld (--drop-every %ld)", frame, gDropEvery);
             frame++;
             continue;
         }
@@ -290,7 +387,11 @@ static void* sender_thread(void* unused) {
             continue;
         }
 
-        fill_banner(gBanner, (uint32_t)frame);
+        if (gReplayCount > 0) {
+            memcpy(gBanner, gReplayFrames[frame % gReplayCount], BANNER_BYTES);
+        } else {
+            fill_banner(gBanner, (uint32_t)frame);
+        }
         slice_lanes();
         uint64_t ts = now_ns();
         int shm_slot = (int)(frame % SHM_SLOTS);
@@ -387,7 +488,10 @@ static void usage(void) {
         "  --shm PATH           enable shared-memory mode at PATH\n"
         "  --delay-first-ms N   delay before first frame (default 0)\n"
         "  --max-frames N       stop sending after N banners (default 0 = inf)\n"
-        "  --skip-banner N      skip banner N once (default off)\n");
+        "  --skip-banner N      skip banner N once (default off)\n"
+        "  --replay DIR         replay real frames (*.raw/*.bin) from DIR\n"
+        "  --jitter-ms N        random delay 0..N ms per frame\n"
+        "  --drop-every N       drop every Nth frame\n");
 }
 
 int main(int argc, char** argv) {
@@ -404,6 +508,12 @@ int main(int argc, char** argv) {
             gMaxFrames = atol(argv[++i]);
         } else if (strcmp(argv[i], "--skip-banner") == 0 && i + 1 < argc) {
             gSkipBanner = atol(argv[++i]);
+        } else if (strcmp(argv[i], "--replay") == 0 && i + 1 < argc) {
+            gReplayDir = argv[++i];
+        } else if (strcmp(argv[i], "--jitter-ms") == 0 && i + 1 < argc) {
+            gJitterMs = atol(argv[++i]);
+        } else if (strcmp(argv[i], "--drop-every") == 0 && i + 1 < argc) {
+            gDropEvery = atol(argv[++i]);
         } else if (strcmp(argv[i], "--help") == 0) {
             usage();
             return 0;
@@ -414,11 +524,33 @@ int main(int argc, char** argv) {
     }
     if (gFps < 0) gFps = 0;
 
+    // 台架便利：未显式 --replay 时，如果 /data/local/tmp/capture 存在就自动回放；
+    // 也支持 EVCAM_REPLAY_DIR 覆盖。车机日常环境没有该目录时仍用合成帧。
+    if (gReplayDir == NULL) {
+        const char* envDir = getenv("EVCAM_REPLAY_DIR");
+        if (envDir != NULL && envDir[0] != '\0') {
+            gReplayDir = envDir;
+        } else {
+            struct stat st;
+            if (stat("/data/local/tmp/capture", &st) == 0 && S_ISDIR(st.st_mode)) {
+                gReplayDir = "/data/local/tmp/capture";
+            }
+        }
+    }
+
     gBanner = malloc(BANNER_BYTES);
     for (int i = 0; i < 4; i++) gLanes[i] = malloc(CAM_BYTES);
     if (!gBanner || !gLanes[0] || !gLanes[1] || !gLanes[2] || !gLanes[3]) {
         LOGE("alloc failed");
         return 1;
+    }
+
+    srand((unsigned)time(NULL));
+    if (gReplayDir != NULL) {
+        if (!load_replay_dir(gReplayDir)) {
+            LOGE("replay load failed, fallback to synthetic frames");
+            gReplayDir = NULL;
+        }
     }
 
     if (gShmPath != NULL) {
@@ -446,8 +578,9 @@ int main(int argc, char** argv) {
         return 1;
     }
     listen(gListenFd, 8);
-    LOGI("mock source listening @%s fps=%d shm=%s delayMs=%ld maxFrames=%ld",
-         gSocketName, gFps, gShmPath ? gShmPath : "(off)", gDelayFirstMs, gMaxFrames);
+    LOGI("mock source listening @%s fps=%d shm=%s delayMs=%ld maxFrames=%ld replay=%s frames=%d",
+         gSocketName, gFps, gShmPath ? gShmPath : "(off)", gDelayFirstMs, gMaxFrames,
+         gReplayDir ? gReplayDir : "(off)", gReplayCount);
 
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
@@ -479,6 +612,7 @@ int main(int argc, char** argv) {
         close(gShmFd);
         if (gShmPath) unlink(gShmPath);
     }
+    free_replay_frames();
     LOGI("mock source exit");
     return 0;
 }

@@ -1,0 +1,1609 @@
+--------- beginning of system
+12-11 22:08:45.493   545  1497 I ActivityManager: Force stopping com.kooo.evcam appid=10192 user=0: from pid 6367
+12-11 22:08:45.494   545   563 D DisplayManagerService: Drop pending events for gone uid 10192
+--------- beginning of main
+12-11 22:08:45.495   459  2831 I ResourceManagerMetrics: pushConcurrentUsageReport: Concurrent Codec Usage Report for the Process[pid(1703): uid(10192)] is Peak { VideoEnc[ SW: 4 ] } Peak Pixels: 4096000
+12-11 22:08:45.495   545  1818 W BatteryExternalStatsWorker: error reading Bluetooth stats: 11
+12-11 22:08:45.495   545  1497 I ActivityManager: Killing 1703:com.kooo.evcam/u0a192 (adj 0): stop com.kooo.evcam due to from pid 6367
+12-11 22:08:45.496   545  1497 W ForegroundServiceTypeLoggerModule: Logger should be tracking FGS types correctly for UID 10192 in package com.kooo.evcam
+12-11 22:08:45.496   545  1825 D TelephonyManager: requestModemActivityInfo: Sending result to app: ModemActivityInfo{ mTimestamp=1423046 mSleepTimeMs=0 mIdleTimeMs=1423039 mActivityStatsTechSpecificInfo=[{mRat=UNKNOWN,mFrequencyRange=UNKNOWN,mTxTimeMs[]=[0, 0, 0, 0, 0],mRxTimeMs=0}]}
+12-11 22:08:45.497   545  1497 W ActivityTaskManager: Force removing ActivityRecord{b4e6d75 u0 com.kooo.evcam/.MainActivity t10 f}}: app died, no saved state
+12-11 22:08:45.498   901   966 V WindowManagerShell: Transition requested: android.os.BinderProxy@b811fd TransitionRequestInfo { type = CLOSE, triggerTask = TaskInfo{userId=0 taskId=10 displayId=0 isRunning=false baseIntent=Intent { flg=0x10000000 cmp=com.kooo.evcam/.MainActivity } baseActivity=null topActivity=null origActivity=null realActivity=ComponentInfo{com.kooo.evcam/com.kooo.evcam.MainActivity} numActivities=0 lastActiveTime=1115694 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{android.window.IWindowContainerToken$Stub$Proxy@a88eef2} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=null topActivityInfo=null launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=true isVisible=true isVisibleRequested=true isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-11 22:08:45.507  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(1), isTaskbarPresent: true
+12-11 22:08:45.508  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:45.511  1127  1127 D CarrierSvcBindHelper: onHandleForceStop: [com.kooo.evcam]
+12-11 22:08:45.511  1127  1127 D CarrierSvcBindHelper: No carrier app for: 0
+12-11 22:08:45.513  1731  2014 I AiAiEcho: Predicting[0]: 
+12-11 22:08:45.513  1731  2014 I AiAiEcho: EchoTargets: 
+12-11 22:08:45.513  1731  2014 I AiAiEcho: Filtered by AiAi flag check: 
+12-11 22:08:45.513   545  1825 W ProcessStats: Tracking association SourceState{8f41937 com.google.android.googlequicksearchbox:search/10132 BTop #12236} whose proc state 2 is better than process ProcessState{94bc13a com.google.android.gms.persistent/10128 pkg=com.google.android.gms} proc state 3 (2 skipped)
+12-11 22:08:45.514   545  1766 W AppSearchIcing: icing-search-engine.cc:283: Error: 5, Message: Document (com.google.android.googlequicksearchbox$OneSearchZeroStateGoogleSuggestions/default, zp) not found.
+12-11 22:08:45.514  1731  2014 I AiAiEcho: Ranked targets strategy: SORT, count: 0, ranking metadata: 
+12-11 22:08:45.514  1170  2563 D OneSearchSuggestProvider: Created the binder channel successfully for end point service =com.google.android.apps.search.googleapp.search.suggest.plugins.onesearch.server.OneSearchSuggestService , mChannel=z1{delegate=s1{logId=13, target=directaddress:///AndroidComponentAddress%5BIntent%20%7B%20act=grpc.io.action.BIND%20cmp=com.google.android.googlequicksearchbox/com.google.android.apps.search.googleapp.search.suggest.plugins.onesearch.server.OneSearchSuggestService%20%7D%5D}} , mOneSearchConnection=X1.T@cf5e7f1
+12-11 22:08:45.516   416   416 I BpBinder: onLastStrongRef automatically unlinking death recipients: 
+12-11 22:08:45.517  1098  1382 D BtGatt.ScanManager: uid 10128 isForeground true scanMode -1
+12-11 22:08:45.517  1098  1382 D BtGatt.ScanManager: uid 10128 isForeground true scanMode -1
+12-11 22:08:45.521  1918  1918 I A       : (REDACTED) onApplyWindowInsets: systemWindowInsets=%s
+12-11 22:08:45.521  1918  1918 I A       : (REDACTED) onApplyWindowInsets: systemWindowInsets=%s
+12-11 22:08:45.528   352   411 I netd    : tetherGetStats() -> {[]} <0.71ms>
+12-11 22:08:45.531  1170  1978 E OpenGLRenderer: Unable to match the desired swap behavior.
+12-11 22:08:45.531  1918  2845 E OpenGLRenderer: Unable to match the desired swap behavior.
+12-11 22:08:45.534   901   992 D EGL_emulation: app_time_stats: avg=14483.83ms min=14483.83ms max=14483.83ms count=1
+12-11 22:08:45.534   464   487 I Codec2-Component@1.2: Client died ! release the component !!
+12-11 22:08:45.534   464  7166 I Codec2-Component@1.2: Client died ! release the component !!
+12-11 22:08:45.534   545  1875 V ActivityManager: Got obituary of 1703:com.kooo.evcam
+12-11 22:08:45.535   353   353 I Zygote  : Process 1703 exited due to signal 9 (Killed)
+12-11 22:08:45.535   464  1979 D BufferPoolConnection: connection 1994661822109 closed on death
+12-11 22:08:45.535   464  1979 D BufferPoolConnection: connection 1994661822110 closed on death
+12-11 22:08:45.535   464   952 I hw-BpHwBinder: onLastStrongRef automatically unlinking death recipients
+12-11 22:08:45.535   459  2831 E mediaserver: unlinkToDeath: removed reference to death recipient but unlink failed: DEAD_OBJECT
+12-11 22:08:45.535   459  2831 E IPCThreadState: attemptIncStrongHandle(5): Not supported
+12-11 22:08:45.534   464   904 I Codec2-Component@1.2: Client died ! release the component !!
+12-11 22:08:45.535   459   491 E mediaserver: unlinkToDeath: removed reference to death recipient but unlink failed: DEAD_OBJECT
+12-11 22:08:45.535   459   491 E IPCThreadState: attemptIncStrongHandle(4): Not supported
+12-11 22:08:45.536   459   919 E mediaserver: unlinkToDeath: removed reference to death recipient but unlink failed: DEAD_OBJECT
+12-11 22:08:45.536   459   919 E IPCThreadState: attemptIncStrongHandle(3): Not supported
+12-11 22:08:45.536   459  3140 E mediaserver: unlinkToDeath: removed reference to death recipient but unlink failed: DEAD_OBJECT
+12-11 22:08:45.536   459  3140 E IPCThreadState: attemptIncStrongHandle(6): Not supported
+12-11 22:08:45.536   545   566 W WindowManager: Failed to deliver inset control state change to w=Window{f2049ea u0 com.kooo.evcam/com.kooo.evcam.MainActivity}
+12-11 22:08:45.536   545   566 W WindowManager: android.os.DeadObjectException
+12-11 22:08:45.536   545   566 W WindowManager: 	at android.os.BinderProxy.transactNative(Native Method)
+12-11 22:08:45.536   545   566 W WindowManager: 	at android.os.BinderProxy.transact(BinderProxy.java:584)
+12-11 22:08:45.536   545   566 W WindowManager: 	at android.view.IWindow$Stub$Proxy.insetsControlChanged(IWindow.java:479)
+12-11 22:08:45.536   545   566 W WindowManager: 	at com.android.server.wm.WindowState.notifyInsetsControlChanged(WindowState.java:3802)
+12-11 22:08:45.536   545   566 W WindowManager: 	at com.android.server.wm.InsetsStateController.lambda$notifyPendingInsetsControlChanged$3(InsetsStateController.java:343)
+12-11 22:08:45.536   545   566 W WindowManager: 	at com.android.server.wm.InsetsStateController.$r8$lambda$8yykPRG1GyNq_J17QvL9d5xANMc(InsetsStateController.java:0)
+12-11 22:08:45.536   545   566 W WindowManager: 	at com.android.server.wm.InsetsStateController$$ExternalSyntheticLambda2.run(R8$$SyntheticClass:0)
+12-11 22:08:45.536   545   566 W WindowManager: 	at com.android.server.wm.WindowAnimator.executeAfterPrepareSurfacesRunnables(WindowAnimator.java:294)
+12-11 22:08:45.536   545   566 W WindowManager: 	at com.android.server.wm.WindowAnimator.animate(WindowAnimator.java:202)
+12-11 22:08:45.536   545   566 W WindowManager: 	at com.android.server.wm.WindowAnimator.lambda$new$1(WindowAnimator.java:99)
+12-11 22:08:45.536   545   566 W WindowManager: 	at com.android.server.wm.WindowAnimator.$r8$lambda$aHNu1uhcqxihX5NZc4McDDQPAyw(WindowAnimator.java:0)
+12-11 22:08:45.536   545   566 W WindowManager: 	at com.android.server.wm.WindowAnimator$$ExternalSyntheticLambda1.doFrame(R8$$SyntheticClass:0)
+12-11 22:08:45.536   545   566 W WindowManager: 	at android.view.Choreographer$CallbackRecord.run(Choreographer.java:1337)
+12-11 22:08:45.536   545   566 W WindowManager: 	at android.view.Choreographer$CallbackRecord.run(Choreographer.java:1348)
+12-11 22:08:45.536   545   566 W WindowManager: 	at android.view.Choreographer.doCallbacks(Choreographer.java:952)
+12-11 22:08:45.536   545   566 W WindowManager: 	at android.view.Choreographer.doFrame(Choreographer.java:878)
+12-11 22:08:45.536   545   566 W WindowManager: 	at android.view.Choreographer$FrameDisplayEventReceiver.run(Choreographer.java:1322)
+12-11 22:08:45.536   545   566 W WindowManager: 	at android.os.Handler.handleCallback(Handler.java:958)
+12-11 22:08:45.536   545   566 W WindowManager: 	at android.os.Handler.dispatchMessage(Handler.java:99)
+12-11 22:08:45.536   545   566 W WindowManager: 	at android.os.Looper.loopOnce(Looper.java:205)
+12-11 22:08:45.536   545   566 W WindowManager: 	at android.os.Looper.loop(Looper.java:294)
+12-11 22:08:45.536   545   566 W WindowManager: 	at android.os.HandlerThread.run(HandlerThread.java:67)
+12-11 22:08:45.536   545   566 W WindowManager: 	at com.android.server.ServiceThread.run(ServiceThread.java:46)
+12-11 22:08:45.537   545  2830 I ImeTracker: com.kooo.evcam:2b074053: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_REMOVE_CLIENT
+12-11 22:08:45.544   464   895 D BufferPoolAccessor2.0: During invalidation found 1 dead clients
+12-11 22:08:45.544  1731  2014 I AiAiEcho: #postPredictionTargets: Sending updates to UISurface home with targets# 0 (types=[])
+12-11 22:08:45.545   464  1979 D BufferPoolConnection: connection 1994661822111 closed on death
+12-11 22:08:45.545   545  1821 I WindowManager: WIN DEATH: Window{f2049ea u0 com.kooo.evcam/com.kooo.evcam.MainActivity}
+12-11 22:08:45.545   545  2830 I ImeTracker: com.kooo.evcam:2b074053: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-11 22:08:45.545   545  1821 W InputManager-JNI: Input channel object 'f2049ea com.kooo.evcam/com.kooo.evcam.MainActivity (client)' was disposed without first being removed with the input manager!
+12-11 22:08:45.548  6523  6526 I MockEvSource: client gone fd=5
+--------- beginning of kernel
+12-11 22:08:45.547   895   895 I binder  : 895:464 cannot find target node
+12-11 22:08:45.550   464  1979 D BufferPoolConnection: connection 1994661822112 closed on death
+12-11 22:08:45.547   895   895 I binder  : 464:895 transaction async to 0:0 failed 1225921/29189/-22, size 64-0 line 3210
+12-11 22:08:45.550   464  7166 D BufferPoolAccessor2.0: Destruction - bufferpool2 0xb400007186e6d748 cached: 0/0M, 0/0% in use; allocs: 2525, 100% recycled; transfers: 2525, 100% unfetched
+12-11 22:08:45.551   464   487 D BufferPoolAccessor2.0: Destruction - bufferpool2 0xb400007186e64c88 cached: 0/0M, 0/0% in use; allocs: 2525, 100% recycled; transfers: 2525, 100% unfetched
+12-11 22:08:45.564   464   904 D BufferPoolAccessor2.0: Destruction - bufferpool2 0xb400007186e62098 cached: 0/0M, 0/0% in use; allocs: 2525, 100% recycled; transfers: 2525, 100% unfetched
+12-11 22:08:45.569   464   952 D BufferPoolAccessor2.0: Destruction - bufferpool2 0xb400007186e63a08 cached: 0/0M, 0/0% in use; allocs: 2525, 100% recycled; transfers: 2525, 100% unfetched
+12-11 22:08:45.579  1918  1918 I A       : (REDACTED) Created gRPC endpoint for service %s
+12-11 22:08:45.579  1918  2514 W A       : (REDACTED) Queue length for executor %s is now %d. Perhaps some tasks are too long, or the pool is too small.
+12-11 22:08:45.580   545  2830 D CompatibilityChangeReporter: Compat change id reported: 265464455; UID 10192; state: DISABLED
+12-11 22:08:45.580   545  2830 D CompatibilityChangeReporter: Compat change id reported: 265452344; UID 10192; state: DISABLED
+12-11 22:08:45.580   545  2830 D CompatibilityChangeReporter: Compat change id reported: 266124927; UID 10192; state: DISABLED
+12-11 22:08:45.580   545  2830 D CompatibilityChangeReporter: Compat change id reported: 265451093; UID 10192; state: DISABLED
+12-11 22:08:45.580   545  2830 D CompatibilityChangeReporter: Compat change id reported: 265456536; UID 10192; state: DISABLED
+12-11 22:08:45.580   545  2830 D CompatibilityChangeReporter: Compat change id reported: 255940284; UID 10192; state: DISABLED
+12-11 22:08:45.580   545  2830 D CompatibilityChangeReporter: Compat change id reported: 236283604; UID 10192; state: DISABLED
+12-11 22:08:45.580   545  2830 D CompatibilityChangeReporter: Compat change id reported: 263959004; UID 10192; state: DISABLED
+12-11 22:08:45.580   545  2830 D CompatibilityChangeReporter: Compat change id reported: 264304459; UID 10192; state: DISABLED
+12-11 22:08:45.580   545  2830 D CompatibilityChangeReporter: Compat change id reported: 264301586; UID 10192; state: DISABLED
+12-11 22:08:45.581   545  2830 D CompatibilityChangeReporter: Compat change id reported: 254631730; UID 10192; state: DISABLED
+12-11 22:08:45.581   545  2830 D CompatibilityChangeReporter: Compat change id reported: 273509367; UID 10192; state: DISABLED
+12-11 22:08:45.581   545  2830 D CompatibilityChangeReporter: Compat change id reported: 263259275; UID 10192; state: DISABLED
+12-11 22:08:45.581   545  2830 D CompatibilityChangeReporter: Compat change id reported: 174042980; UID 10192; state: DISABLED
+12-11 22:08:45.581   545  2830 D CompatibilityChangeReporter: Compat change id reported: 174042936; UID 10192; state: DISABLED
+12-11 22:08:45.581   545  2830 D CompatibilityChangeReporter: Compat change id reported: 181136395; UID 10192; state: DISABLED
+12-11 22:08:45.582   545  2830 D CompatibilityChangeReporter: Compat change id reported: 194480991; UID 10192; state: ENABLED
+12-11 22:08:45.584   545  2830 D CompatibilityChangeReporter: Compat change id reported: 184838306; UID 10192; state: DISABLED
+12-11 22:08:45.584   545  2830 D CompatibilityChangeReporter: Compat change id reported: 185004937; UID 10192; state: DISABLED
+12-11 22:08:45.585   545  2830 D CompatibilityChangeReporter: Compat change id reported: 205907456; UID 10192; state: ENABLED
+12-11 22:08:45.585  1918  2574 I A       : getLocaleToModelSpecsMap
+12-11 22:08:45.586   545  2830 I ActivityTaskManager: Add Task{33c710a #10 type=standard A=10192:com.kooo.evcam} to hidden list because adding Task{2547a3b #11 type=standard A=10192:com.kooo.evcam}
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: Invalid input from icing corpus JSON flag.
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: android.util.MalformedJsonException: Use JsonReader.setLenient(true) to accept malformed JSON at line 123 column 2
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at android.util.JsonReader.syntaxError(JsonReader.java:1162)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at android.util.JsonReader.checkLenient(JsonReader.java:840)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at android.util.JsonReader.nextInArray(JsonReader.java:615)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at android.util.JsonReader.peek(JsonReader.java:345)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at android.util.JsonReader.hasNext(JsonReader.java:321)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at com.google.android.apps.gsa.searchbox.c.b.b.k.c(PG:7)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at com.google.android.apps.gsa.searchbox.c.b.b.k.<init>(PG:5)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at com.google.android.apps.gsa.staticplugins.searchboxroot.features.n.a.c.<init>(PG:16)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at com.google.android.apps.gsa.staticplugins.searchboxroot.b.a(PG:14)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at com.google.android.apps.gsa.staticplugins.searchboxroot.x.<init>(PG:7)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at com.google.android.apps.gsa.binaries.satin.app.alm.b(PG:17)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at dagger.a.e.b(PG:1)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at com.google.android.apps.gsa.staticplugins.searchboxroot.a.a.a(PG:3)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at com.google.android.apps.gsa.binaries.satin.app.aky.a(Unknown Source:1601)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at com.google.android.apps.gsa.binaries.satin.app.aky.b(PG:42)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at com.google.android.apps.gsa.search.core.service.g.a.c.a(PG:2)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at com.google.android.libraries.gsa.k.a.f.a(PG:2)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at com.google.common.w.a.ea.a(PG:1)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at com.google.common.w.a.cw.run(PG:4)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at com.google.common.w.a.ec.run(PG:1)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at com.google.android.libraries.i.z.run(PG:1)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at com.google.android.libraries.i.h.run(PG:2)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at java.lang.Thread.run(Thread.java:1012)
+12-11 22:08:45.588  1918  2528 W CorpusConfigHelper: 	at com.google.android.libraries.i.ai.run(PG:5)
+12-11 22:08:45.591   545  2830 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=com.kooo.evcam/.MainActivity} with LAUNCH_SINGLE_TASK from uid 0 (BAL_ALLOW_ALLOWLISTED_UID) result code=0
+12-11 22:08:45.594   545   565 D CompatibilityChangeReporter: Compat change id reported: 135634846; UID 10192; state: DISABLED
+12-11 22:08:45.594   545   565 D CompatibilityChangeReporter: Compat change id reported: 177438394; UID 10192; state: DISABLED
+12-11 22:08:45.594   545   565 D CompatibilityChangeReporter: Compat change id reported: 135772972; UID 10192; state: DISABLED
+12-11 22:08:45.594   545   565 D CompatibilityChangeReporter: Compat change id reported: 135754954; UID 10192; state: ENABLED
+12-11 22:08:45.594   901   981 D SplashScreenView: Build android.window.SplashScreenView{6ec83b5 V.E...... ......ID 0,0-0,0}
+12-11 22:08:45.594   901   981 D SplashScreenView: Icon: view: null drawable: null size: 0
+12-11 22:08:45.594   901   981 D SplashScreenView: Branding: view: android.view.View{5d36a4a G.ED..... ......I. 0,0-0,0 #10204ef android:id/splashscreen_branding_view} drawable: null size w: 0 h: 0
+12-11 22:08:45.594   545   573 D CompatibilityChangeReporter: Compat change id reported: 143937733; UID 10192; state: ENABLED
+12-11 22:08:45.595  1918  2574 I A       : getLocaleToModelSpecsMap
+12-11 22:08:45.596   545  1842 D CompatibilityChangeReporter: Compat change id reported: 168419799; UID 10192; state: DISABLED
+12-11 22:08:45.596   545  1842 D CompatibilityChangeReporter: Compat change id reported: 273564678; UID 10192; state: DISABLED
+12-11 22:08:45.596  1918  2574 I A       : getLocaleToModelSpecsMap
+12-11 22:08:45.596  1918  2574 I A       : getLocaleToModelSpecsMap
+12-11 22:08:45.596  1918  2574 I A       : getLocaleToModelSpecsMap
+12-11 22:08:45.596  1918  2574 I A       : getLocaleToModelSpecsMap
+12-11 22:08:45.597  1918  2574 I A       : (REDACTED) Adding from config to map. Locale: %s modelPrefix: %s Location:%s isSpeakerIdSupported: %b
+12-11 22:08:45.597  1918  2574 I A       : (REDACTED) Adding from config to map. Locale: %s modelPrefix: %s Location:%s isSpeakerIdSupported: %b
+12-11 22:08:45.597  1918  2574 I A       : (REDACTED) Adding from config to map. Locale: %s modelPrefix: %s Location:%s isSpeakerIdSupported: %b
+12-11 22:08:45.597  1918  2574 I A       : (REDACTED) Skipping. Expected model: %s Found: %s
+12-11 22:08:45.597  1918  2574 I A       : (REDACTED) Adding from config to map. Locale: %s modelPrefix: %s Location:%s isSpeakerIdSupported: %b
+12-11 22:08:45.597  1918  2574 I A       : getLocaleToModelSpecsMap
+12-11 22:08:45.597  1918  2574 I A       : getLocaleToModelSpecsMap
+12-11 22:08:45.597  1918  2574 I A       : getLocaleToModelSpecsMap
+12-11 22:08:45.598   353   353 D Zygote  : Forked child process 6380
+12-11 22:08:45.624  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:45.626  1170  1978 D EGL_emulation: app_time_stats: avg=25576.26ms min=1.32ms max=306242.97ms count=12
+12-11 22:08:45.627  1918  2574 I A       : getLocaleToModelSpecsMap
+12-11 22:08:45.628  1918  2574 I A       : getLocaleToModelSpecsMap
+12-11 22:08:45.628   545  2994 D CoreBackPreview: Window{8658ae9 u0 Splash Screen com.kooo.evcam}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@4843a0f, mPriority=0, mIsAnimationCallback=false}
+12-11 22:08:45.633   159   159 I logd    : logdr: UID=0 GID=0 PID=6381 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns
+12-11 22:08:45.632   901   992 E OpenGLRenderer: Unable to match the desired swap behavior.
+12-11 22:08:45.632  1170  1978 E OpenGLRenderer: Unable to match the desired swap behavior.
+12-11 22:08:45.645   545  1821 D ActivityManager: sync unfroze 30554 com.google.android.gms for 6
+12-11 22:08:45.647  6380  6380 I com.kooo.evcam: Late-enabling -Xcheck:jni
+12-11 22:08:45.660  1767  1767 I A       : (REDACTED) Created gRPC endpoint for service %s
+12-11 22:08:45.664   545   573 W ActivityManager: Slow operation: 71ms so far, now at startProcess: done updating battery stats
+12-11 22:08:45.664   545   573 W ActivityManager: Slow operation: 71ms so far, now at startProcess: building log message
+12-11 22:08:45.664   545   573 I ActivityManager: Start proc 6380:com.kooo.evcam/u0a192 for next-top-activity {com.kooo.evcam/com.kooo.evcam.MainActivity}
+12-11 22:08:45.664   545   573 W ActivityManager: Slow operation: 71ms so far, now at startProcess: starting to update pids map
+12-11 22:08:45.668  6380  6380 I com.kooo.evcam: Using CollectorTypeCC GC.
+12-11 22:08:45.671   545   573 W ActivityManager: Slow operation: 77ms so far, now at startProcess: done updating pids map
+12-11 22:08:45.674  1662  1670 I adbd    : jdwp connection from 6380
+12-11 22:08:45.677  1918  2405 I MicroDetectionState: (REDACTED) #takeChangeMicroDetectorMode [mIsBargeInEnabled: %b, mCurrentDetectionMode: %s, isHdmEnabled: %b]
+12-11 22:08:45.678  1918  2405 I MicroDetectionState: (REDACTED) Should stop hotword detection immediately - %b
+12-11 22:08:45.678  1918  2398 I MicroDetectionState: (REDACTED) #takeChangeMicroDetectorMode [mIsBargeInEnabled: %b, mCurrentDetectionMode: %s, isHdmEnabled: %b]
+12-11 22:08:45.678  1918  2398 I MicroDetectionState: (REDACTED) Should stop hotword detection immediately - %b
+12-11 22:08:45.681  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:45.681  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:45.689 30554 30863 I Icing   : IndexChimeraService.getServiceInterface callingPackage=com.google.android.googlequicksearchbox componentName=null serviceId=36
+12-11 22:08:45.693   545   621 D CompatibilityChangeReporter: Compat change id reported: 265195908; UID 10192; state: ENABLED
+12-11 22:08:45.699 30554 30554 D BoundBrokerSvc: onBind: Intent { act=com.google.android.gms.feedback.internal.IFeedbackService dat=chimera-action:/... cmp=com.google.android.gms/.chimera.GmsBoundBrokerService }
+12-11 22:08:45.699 30554 30554 D BoundBrokerSvc: Loading bound service for intent: Intent { act=com.google.android.gms.feedback.internal.IFeedbackService dat=chimera-action:/... cmp=com.google.android.gms/.chimera.GmsBoundBrokerService }
+12-11 22:08:45.700  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:45.714 30554 30713 I Icing   : Usage reports ok 0, Failed Usage reports 0, indexed 0, rejected 0
+12-11 22:08:45.717  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:45.727  6380  6380 D CompatibilityChangeReporter: Compat change id reported: 171979766; UID 10192; state: ENABLED
+12-11 22:08:45.728   545   566 W WindowManager: Failed to deliver inset control state change to w=Window{f2049ea u0 com.kooo.evcam/com.kooo.evcam.MainActivity EXITING}
+12-11 22:08:45.728   545   566 W WindowManager: android.os.DeadObjectException
+12-11 22:08:45.728   545   566 W WindowManager: 	at android.os.BinderProxy.transactNative(Native Method)
+12-11 22:08:45.728   545   566 W WindowManager: 	at android.os.BinderProxy.transact(BinderProxy.java:584)
+12-11 22:08:45.728   545   566 W WindowManager: 	at android.view.IWindow$Stub$Proxy.insetsControlChanged(IWindow.java:479)
+12-11 22:08:45.728   545   566 W WindowManager: 	at com.android.server.wm.WindowState.notifyInsetsControlChanged(WindowState.java:3802)
+12-11 22:08:45.728   545   566 W WindowManager: 	at com.android.server.wm.InsetsStateController.lambda$notifyPendingInsetsControlChanged$3(InsetsStateController.java:343)
+12-11 22:08:45.728   545   566 W WindowManager: 	at com.android.server.wm.InsetsStateController.$r8$lambda$8yykPRG1GyNq_J17QvL9d5xANMc(InsetsStateController.java:0)
+12-11 22:08:45.728   545   566 W WindowManager: 	at com.android.server.wm.InsetsStateController$$ExternalSyntheticLambda2.run(R8$$SyntheticClass:0)
+12-11 22:08:45.728   545   566 W WindowManager: 	at com.android.server.wm.WindowAnimator.executeAfterPrepareSurfacesRunnables(WindowAnimator.java:294)
+12-11 22:08:45.728   545   566 W WindowManager: 	at com.android.server.wm.WindowAnimator.animate(WindowAnimator.java:202)
+12-11 22:08:45.728   545   566 W WindowManager: 	at com.android.server.wm.WindowAnimator.lambda$new$1(WindowAnimator.java:99)
+12-11 22:08:45.728   545   566 W WindowManager: 	at com.android.server.wm.WindowAnimator.$r8$lambda$aHNu1uhcqxihX5NZc4McDDQPAyw(WindowAnimator.java:0)
+12-11 22:08:45.728   545   566 W WindowManager: 	at com.android.server.wm.WindowAnimator$$ExternalSyntheticLambda1.doFrame(R8$$SyntheticClass:0)
+12-11 22:08:45.728   545   566 W WindowManager: 	at android.view.Choreographer$CallbackRecord.run(Choreographer.java:1337)
+12-11 22:08:45.728   545   566 W WindowManager: 	at android.view.Choreographer$CallbackRecord.run(Choreographer.java:1348)
+12-11 22:08:45.728   545   566 W WindowManager: 	at android.view.Choreographer.doCallbacks(Choreographer.java:952)
+12-11 22:08:45.728   545   566 W WindowManager: 	at android.view.Choreographer.doFrame(Choreographer.java:878)
+12-11 22:08:45.728   545   566 W WindowManager: 	at android.view.Choreographer$FrameDisplayEventReceiver.run(Choreographer.java:1322)
+12-11 22:08:45.728   545   566 W WindowManager: 	at android.os.Handler.handleCallback(Handler.java:958)
+12-11 22:08:45.728   545   566 W WindowManager: 	at android.os.Handler.dispatchMessage(Handler.java:99)
+12-11 22:08:45.728   545   566 W WindowManager: 	at android.os.Looper.loopOnce(Looper.java:205)
+12-11 22:08:45.728   545   566 W WindowManager: 	at android.os.Looper.loop(Looper.java:294)
+12-11 22:08:45.728   545   566 W WindowManager: 	at android.os.HandlerThread.run(HandlerThread.java:67)
+12-11 22:08:45.728   545   566 W WindowManager: 	at com.android.server.ServiceThread.run(ServiceThread.java:46)
+12-11 22:08:45.731  6380  6380 D CompatibilityChangeReporter: Compat change id reported: 242716250; UID 10192; state: ENABLED
+12-11 22:08:45.736  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:45.745 30432 30443 W System  : A resource failed to call close. 
+12-11 22:08:45.747   545   955 D CompatibilityChangeReporter: Compat change id reported: 170503758; UID 10192; state: ENABLED
+12-11 22:08:45.749  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:45.753  6380  6380 W ziparchive: Unable to open '/data/app/~~yVkW4VlmJiagsDGn2FxVrg==/com.kooo.evcam-rJaOzXOQx-iAkYRJD3RZ0A==/base.dm': No such file or directory
+12-11 22:08:45.753  6380  6380 W ziparchive: Unable to open '/data/app/~~yVkW4VlmJiagsDGn2FxVrg==/com.kooo.evcam-rJaOzXOQx-iAkYRJD3RZ0A==/base.dm': No such file or directory
+12-11 22:08:45.763 30554 30827 I Icing   : IndexChimeraService.getServiceInterface callingPackage=com.google.android.gms componentName=null serviceId=30
+12-11 22:08:45.772  1918  2514 I A       : (REDACTED) GMSCore Auth returned %d accounts.
+12-11 22:08:45.772  1918  2514 I A       : (REDACTED) GoogleOwnersProvider returned %d accounts.
+12-11 22:08:45.785   545   562 V WindowManager: Sent Transition #12 createdAt=12-11 22:08:45.497 via request=TransitionRequestInfo { type = CLOSE, triggerTask = TaskInfo{userId=0 taskId=10 displayId=0 isRunning=false baseIntent=Intent { flg=0x10000000 cmp=com.kooo.evcam/.MainActivity } baseActivity=null topActivity=null origActivity=null realActivity=ComponentInfo{com.kooo.evcam/com.kooo.evcam.MainActivity} numActivities=0 lastActiveTime=1115694 supportsMultiWindow=true resizeMode=1 isResizeable=true minWidth=-1 minHeight=-1 defaultMinSize=220 token=WCT{RemoteToken{eddcc37 Task{33c710a #10 type=standard A=10192:com.kooo.evcam}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=null topActivityInfo=null launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=true isVisible=true isVisibleRequested=true isSleeping=false topActivityInSizeCompat=false topActivityEligibleForLetterboxEducation= false topActivityLetterboxed= false isFromDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 locusId=null displayAreaFeatureId=1 cameraCompatControlState=hidden}, remoteTransition = null, displayChange = null }
+12-11 22:08:45.785   901   966 V WindowManagerShell: onTransitionReady android.os.BinderProxy@b811fd: {id=12 t=CLOSE f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{android.window.IWindowContainerToken$Stub$Proxy@7cffcee} m=OPEN f=MOVE_TO_TOP leash=Surface(name=Task=11)/@0xed6f8a2 sb=Rect(0, 0 - 2560, 1600) eb=Rect(0, 0 - 2560, 1600) d=0},{WCT{android.window.IWindowContainerToken$Stub$Proxy@b3658f} m=CLOSE f=NONE leash=Surface(name=Task=10)/@0x956933 sb=Rect(0, 0 - 2560, 1600) eb=Rect(0, 0 - 2560, 1600) d=0},{null m=TO_FRONT f=IS_WALLPAPER leash=Surface(name=WallpaperWindowToken{c56a8c2 token=android.os.Binder@7c4510d})/@0x61d84f0 sb=Rect(0, 0 - 2560, 1600) eb=Rect(0, 0 - 2560, 1600) d=0}]}
+12-11 22:08:45.785   901   966 V WindowManagerShell: Playing animation for (#12)android.os.BinderProxy@b811fd@0
+12-11 22:08:45.785   901   966 V WindowManagerShell:  try handler com.android.wm.shell.transition.DefaultMixedHandler@c35a582
+12-11 22:08:45.785   901   966 V WindowManagerShell:  try handler com.android.wm.shell.keyguard.KeyguardTransitionHandler@fd14493
+12-11 22:08:45.785   901   966 V WindowManagerShell:  try handler com.android.wm.shell.activityembedding.ActivityEmbeddingController@bb12cd0
+12-11 22:08:45.785   901   966 V WindowManagerShell:  try handler com.android.wm.shell.recents.RecentsTransitionHandler@ef7a4c9
+12-11 22:08:45.785   901   966 V ShellRecents: RecentsTransitionHandler.startAnimation: no controller found
+12-11 22:08:45.785   901   966 V WindowManagerShell:  try handler com.android.wm.shell.pip.PipTransition@1c97ce
+12-11 22:08:45.785   901   966 V WindowManagerShell:  try handler com.android.wm.shell.splitscreen.StageCoordinator@9c196ef
+12-11 22:08:45.785   901   966 V WindowManagerShell:  try handler com.android.wm.shell.transition.RemoteTransitionHandler@f4445fc
+12-11 22:08:45.785   901   966 V WindowManagerShell: Transition doesn't have explicit remote, search filters for match for {id=12 t=CLOSE f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{android.window.IWindowContainerToken$Stub$Proxy@7cffcee} m=OPEN f=MOVE_TO_TOP leash=Surface(name=Task=11)/@0xed6f8a2 sb=Rect(0, 0 - 2560, 1600) eb=Rect(0, 0 - 2560, 1600) d=0},{WCT{android.window.IWindowContainerToken$Stub$Proxy@b3658f} m=CLOSE f=NONE leash=Surface(name=Task=10)/@0x956933 sb=Rect(0, 0 - 2560, 1600) eb=Rect(0, 0 - 2560, 1600) d=0},{null m=TO_FRONT f=IS_WALLPAPER leash=Surface(name=WallpaperWindowToken{c56a8c2 token=android.os.Binder@7c4510d})/@0x61d84f0 sb=Rect(0, 0 - 2560, 1600) eb=Rect(0, 0 - 2560, 1600) d=0}]}
+12-11 22:08:45.785   901   966 V WindowManagerShell:  Checking filter Pair{{types=[] flags=0x0] notFlags=0x0 checks=[{atype=dream independent=true modes=[OPEN,TO_FRONT] flags=NONE mustBeTask=false order=ANY topActivity=null},{atype=home independent=true modes=[CLOSE,TO_BACK] flags=NONE mustBeTask=false order=ANY topActivity=null}]} RemoteTransition { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@44127af, appThread = android.app.IApplicationThread$Stub$Proxy@a2f67bc, debugName = LauncherToDream }}
+12-11 22:08:45.785   901   966 V WindowManagerShell:  Checking filter Pair{{types=[] flags=0x0] notFlags=0x100 checks=[{atype=home independent=true modes=[OPEN,TO_FRONT] flags=NONE mustBeTask=false order=TOP topActivity=ComponentInfo{com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity}},{atype=standard independent=true modes=[CLOSE,TO_BACK] flags=NONE mustBeTask=false order=ANY topActivity=null}]} RemoteTransition { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@f32a345, appThread = android.app.IApplicationThread$Stub$Proxy@2acba9a, debugName = QuickstepLaunchHome }}
+12-11 22:08:45.785   901   966 V WindowManagerShell:  Delegate animation for #12 to null
+12-11 22:08:45.785   901   966 V WindowManagerShell:  try handler com.android.wm.shell.transition.DefaultTransitionHandler@a4cc485
+12-11 22:08:45.785   901   966 V WindowManagerShell: start default transition animation, info = {id=12 t=CLOSE f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{android.window.IWindowContainerToken$Stub$Proxy@7cffcee} m=OPEN f=MOVE_TO_TOP leash=Surface(name=Task=11)/@0xed6f8a2 sb=Rect(0, 0 - 2560, 1600) eb=Rect(0, 0 - 2560, 1600) d=0},{WCT{android.window.IWindowContainerToken$Stub$Proxy@b3658f} m=CLOSE f=NONE leash=Surface(name=Task=10)/@0x956933 sb=Rect(0, 0 - 2560, 1600) eb=Rect(0, 0 - 2560, 1600) d=0},{null m=TO_FRONT f=IS_WALLPAPER leash=Surface(name=WallpaperWindowToken{c56a8c2 token=android.os.Binder@7c4510d})/@0x61d84f0 sb=Rect(0, 0 - 2560, 1600) eb=Rect(0, 0 - 2560, 1600) d=0}]}
+12-11 22:08:45.786   901   966 V WindowManagerShell: loadAnimation: anim=android.view.animation.AnimationSet@b42f9fa animAttr=0xb type=CLOSE isEntrance=false
+12-11 22:08:45.787   545   562 V WindowManager:     startWCT=WindowContainerTransaction { changes = {} hops = [] errorCallbackToken=null taskFragmentOrganizer=null }
+12-11 22:08:45.787   545   562 V WindowManager:     info={id=12 t=CLOSE f=0x0 trk=0 r=[0@Point(0, 0)] c=[{WCT{RemoteToken{9331e2e Task{2547a3b #11 type=standard A=10192:com.kooo.evcam}}} m=OPEN f=MOVE_TO_TOP leash=Surface(name=Task=11)/@0xc7ef430 sb=Rect(0, 0 - 2560, 1600) eb=Rect(0, 0 - 2560, 1600) d=0},{WCT{RemoteToken{eddcc37 Task{33c710a #10 type=standard A=10192:com.kooo.evcam}}} m=CLOSE f=NONE leash=Surface(name=Task=10)/@0x809a1f8 sb=Rect(0, 0 - 2560, 1600) eb=Rect(0, 0 - 2560, 1600) d=0},{null m=TO_FRONT f=IS_WALLPAPER leash=Surface(name=WallpaperWindowToken{c56a8c2 token=android.os.Binder@7c4510d})/@0x1742df6 sb=Rect(0, 0 - 2560, 1600) eb=Rect(0, 0 - 2560, 1600) d=0}]}
+12-11 22:08:45.789   545   955 D CompatibilityChangeReporter: Compat change id reported: 161252188; UID 10192; state: DISABLED
+12-11 22:08:45.791 30554  9365 I Icing   : Usage reports ok 1, Failed Usage reports 0, indexed 0, rejected 0
+12-11 22:08:45.800   901   966 V WindowManagerShell: loadAnimation: anim=android.view.animation.AnimationSet@a1036b4 animAttr=0xa type=CLOSE isEntrance=true
+12-11 22:08:45.800   901   966 V WindowManagerShell:  animated by com.android.wm.shell.transition.DefaultTransitionHandler@a4cc485
+12-11 22:08:45.837  6380  6380 D nativeloader: Configuring clns-6 for other apk /data/app/~~yVkW4VlmJiagsDGn2FxVrg==/com.kooo.evcam-rJaOzXOQx-iAkYRJD3RZ0A==/base.apk. target_sdk_version=36, uses_libraries=, library_path=/data/app/~~yVkW4VlmJiagsDGn2FxVrg==/com.kooo.evcam-rJaOzXOQx-iAkYRJD3RZ0A==/lib/arm64:/data/app/~~yVkW4VlmJiagsDGn2FxVrg==/com.kooo.evcam-rJaOzXOQx-iAkYRJD3RZ0A==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/com.kooo.evcam
+12-11 22:08:45.845  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:45.845  6380  6380 V GraphicsEnvironment: Currently set values for:
+12-11 22:08:45.845  6380  6380 V GraphicsEnvironment:   angle_gl_driver_selection_pkgs=[]
+12-11 22:08:45.845  6380  6380 V GraphicsEnvironment:   angle_gl_driver_selection_values=[]
+12-11 22:08:45.845  6380  6380 V GraphicsEnvironment: ANGLE GameManagerService for com.kooo.evcam: false
+12-11 22:08:45.845  6380  6380 V GraphicsEnvironment: com.kooo.evcam is not listed in per-application setting
+12-11 22:08:45.845  6380  6380 V GraphicsEnvironment: Neither updatable production driver nor prerelease driver is supported.
+12-11 22:08:45.848  6380  6380 D KeepAliveProvider: KeepAliveProvider onCreate - 应用启动最早阶段
+12-11 22:08:45.852  6380  6380 D KeepAliveProvider: Android 13+ 跳过从 Provider 启动摄像头前台服务（等待 MainActivity 启动）
+12-11 22:08:45.859  6380  6380 D WM-WrkMgrInitializer: Initializing WorkManager with default configuration.
+12-11 22:08:45.872  6380  6380 D WM-PackageManagerHelper: Skipping component enablement for androidx.work.impl.background.systemjob.SystemJobService
+12-11 22:08:45.872  6380  6380 D WM-Schedulers: Created SystemJobScheduler and enabled SystemJobService
+12-11 22:08:45.876   545  2783 I ActivityManager: Flag disabled. Ignoring finishAttachApplication from uid: 10192. pid: 6380
+12-11 22:08:45.893  6380  6406 D CompatibilityChangeReporter: Compat change id reported: 160794467; UID 10192; state: ENABLED
+12-11 22:08:45.896  6380  6380 D AppCompatDelegate: Checking for metadata for AppLocalesMetadataHolderService : Service not found
+12-11 22:08:45.902  6380  6406 D CompatibilityChangeReporter: Compat change id reported: 194532703; UID 10192; state: ENABLED
+12-11 22:08:45.902  6380  6406 D CompatibilityChangeReporter: Compat change id reported: 253665015; UID 10192; state: ENABLED
+12-11 22:08:45.903   545  2783 D CompatibilityChangeReporter: Compat change id reported: 253665015; UID 10192; state: ENABLED
+12-11 22:08:45.903   545  2783 D CompatibilityChangeReporter: Compat change id reported: 194532703; UID 10192; state: ENABLED
+12-11 22:08:45.915  6380  6409 D libEGL  : loaded /vendor/lib64/egl/libEGL_emulation.so
+12-11 22:08:45.916  6380  6409 D libEGL  : loaded /vendor/lib64/egl/libGLESv1_CM_emulation.so
+12-11 22:08:45.917  6380  6409 D libEGL  : loaded /vendor/lib64/egl/libGLESv2_emulation.so
+12-11 22:08:45.931  6380  6380 I AppLog  : Crash handler installed for automatic log saving
+12-11 22:08:45.935  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:45.955  1170  1191 W s.nexuslauncher: Reducing the number of considered missed Gc histogram windows from 107 to 100
+12-11 22:08:45.961  6380  6380 I CameraDiag: ---------- 设备信息 ----------
+12-11 22:08:45.962  6380  6380 I CameraDiag: MANUFACTURER=Google, BRAND=google, MODEL=sdk_gphone64_arm64, DEVICE=emu64a, PRODUCT=sdk_gphone64_arm64, BOARD=goldfish_arm64, HARDWARE=ranchu
+12-11 22:08:45.962  6380  6380 I CameraDiag: Android=14 (API 34), abis=[arm64-v8a]
+12-11 22:08:45.963  6380  6380 I CameraDiag: package=com.kooo.evcam, version=1.7.3
+12-11 22:08:45.967  6380  6380 I CameraDiag: carModel=haoyue_l_evs, cameraCount=4, custom=false, recordingMode=auto, useCodec=true, targetResolution=default
+12-11 22:08:45.967  6380  6380 I CameraDiag: configured IDs: front=2, back=1, left=3, right=0
+12-11 22:08:45.969  6380  6380 I CameraDiag: CAMERA=GRANTED, RECORD_AUDIO=GRANTED, READ_MEDIA_VIDEO=DENIED, READ_MEDIA_IMAGES=DENIED, POST_NOTIFICATIONS=GRANTED
+12-11 22:08:45.970  6380  6380 I CameraDiag: MANAGE_EXTERNAL_STORAGE=GRANTED
+12-11 22:08:45.972  6380  6380 I CameraDiag: SYSTEM_ALERT_WINDOW=DENIED
+12-11 22:08:45.973  6380  6380 I CameraManagerGlobal: Connecting to camera service
+12-11 22:08:45.975  6380  6380 I CameraDiag: Camera2 暴露的摄像头数量=1, IDs=[1]
+12-11 22:08:45.976  6380  6380 D CompatibilityChangeReporter: Compat change id reported: 250678880; UID 10192; state: ENABLED
+12-11 22:08:45.979  6380  6380 I CameraDiag: Camera 1: facing=BACK, level=LEVEL_3, sensorOrientation=90, physicalIds=[], PRIVATE=160x120,320x240,640x480,1280x720,1856x1392,176x144,...+1, SurfaceTexture=160x120,320x240,640x480,1280x720,1856x1392,176x144,...+1
+12-11 22:08:45.995  6380  6380 W com.kooo.evcam: Accessing hidden method Landroid/view/ViewGroup;->makeOptionalFitsSystemWindows()V (unsupported, reflection, allowed)
+12-11 22:08:46.007  6380  6380 D CompatibilityChangeReporter: Compat change id reported: 210923482; UID 10192; state: ENABLED
+12-11 22:08:46.017  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:46.051  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:46.057  6380  6380 D MainActivity: 使用豪越 L EVS 四路布局：activity_main
+12-11 22:08:46.069  6380  6380 D RemoteCommandDispatcher: RemoteCommandDispatcher 初始化完成
+12-11 22:08:46.070  6380  6380 D RemoteCommandDispatcher: CameraController 已设置
+12-11 22:08:46.070  6380  6380 D RemoteCommandDispatcher: RecordingStateListener 已设置
+12-11 22:08:46.071  6380  6380 D MainActivity: RemoteCommandDispatcher 初始化完成
+12-11 22:08:46.071  6380  6380 D RemoteServiceManager: RemoteServiceManager instance created
+12-11 22:08:46.071  6380  6380 D RemoteServiceManager: StatusInfoProvider registered (WeakReference)
+12-11 22:08:46.072  6380  6380 D MainActivity: StatusInfoProvider 已注册
+12-11 22:08:46.072  6380  6380 D KeepAliveManager: 启动定时保活任务（每15分钟）
+12-11 22:08:46.075  6380  6380 D KeepAliveManager: 定时保活任务已启动
+12-11 22:08:46.076  6380  6380 D MainActivity: 定时保活任务已启动
+12-11 22:08:46.077  6380  6380 D WakeUpHelper: Acquiring persistent wake lock (prevent sleep)...
+12-11 22:08:46.079  6380  6380 D WakeUpHelper: Persistent WakeLock acquired (no timeout) - system will not sleep
+12-11 22:08:46.079  6380  6380 D MainActivity: WakeLock 已获取（开机自启动已开启）
+12-11 22:08:46.080  6380  6380 D StorageCleanupManager: 存储清理任务已启动：30秒后首次检测，之后每1小时检测一次
+12-11 22:08:46.080  6380  6380 D StorageCleanupManager: 视频限制: 10 GB, 图片限制: 10 GB
+12-11 22:08:46.082  6380  6380 D FileTransferManager: File transfer service started
+12-11 22:08:46.084  6380  6380 I BlindSpotDiag: S2 自检 MainActivity.startBlindSpotService=FAIL | 未拉起 BlindSpotService：global=false secondary=false mainFloating=false turnLink=false mockButton=false avmAvoid=false customKey=false
+12-11 22:08:46.090   545   558 D CompatibilityChangeReporter: Compat change id reported: 161145287; UID 10192; state: ENABLED
+12-11 22:08:46.091  6380  6380 D MainActivity: 息屏状态广播接收器已注册
+12-11 22:08:46.093  6380  6380 D MainActivity: 后台切换广播接收器已注册
+12-11 22:08:46.101  6380  6380 D MainActivity: 录制切换广播接收器已注册
+12-11 22:08:46.120  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:46.145  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:46.151  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:46.166   545   558 I ActivityManager: Background started FGS: Allowed [callingPackage: com.kooo.evcam; callingUid: 10192; uidState: TOP ; uidBFSL: [BFSL]; intent: Intent { act=com.kooo.evcam.action.START_EVS_RECORDING cmp=com.kooo.evcam/.EvsRecordingService }; code:PROC_STATE_TOP; tempAllowListReason:<null>; targetSdkVersion:36; callerTargetSdkVersion:36; startForegroundCount:0; bindFromPackage:null: isBindService:false]
+12-11 22:08:46.171  6380  6380 I MainActivity: EVS status view created
+12-11 22:08:46.172  6380  6380 I MainActivity: EVS raw preview subscribed to service client
+12-11 22:08:46.176  6380  6380 D MainActivity: onResume called, wasInBackground=false, isRecording=true, firstResume=true
+12-11 22:08:46.179  6380  6380 D CompatibilityChangeReporter: Compat change id reported: 237531167; UID 10192; state: DISABLED
+12-11 22:08:46.180  6380  6380 W OpenGLRenderer: Unknown dataspace 0
+12-11 22:08:46.184  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:46.205   545   558 D CoreBackPreview: Window{bd84a90 u0 com.kooo.evcam/com.kooo.evcam.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@6029faf, mPriority=0, mIsAnimationCallback=false}
+12-11 22:08:46.211   545   558 W WindowManager: Failed to deliver inset control state change to w=Window{f2049ea u0 com.kooo.evcam/com.kooo.evcam.MainActivity EXITING}
+12-11 22:08:46.211   545   558 W WindowManager: android.os.DeadObjectException
+12-11 22:08:46.211   545   558 W WindowManager: 	at android.os.BinderProxy.transactNative(Native Method)
+12-11 22:08:46.211   545   558 W WindowManager: 	at android.os.BinderProxy.transact(BinderProxy.java:584)
+12-11 22:08:46.211   545   558 W WindowManager: 	at android.view.IWindow$Stub$Proxy.insetsControlChanged(IWindow.java:479)
+12-11 22:08:46.211   545   558 W WindowManager: 	at com.android.server.wm.WindowState.notifyInsetsControlChanged(WindowState.java:3802)
+12-11 22:08:46.211   545   558 W WindowManager: 	at com.android.server.wm.InsetsStateController.lambda$notifyPendingInsetsControlChanged$3(InsetsStateController.java:343)
+12-11 22:08:46.211   545   558 W WindowManager: 	at com.android.server.wm.InsetsStateController.$r8$lambda$8yykPRG1GyNq_J17QvL9d5xANMc(InsetsStateController.java:0)
+12-11 22:08:46.211   545   558 W WindowManager: 	at com.android.server.wm.InsetsStateController$$ExternalSyntheticLambda2.run(R8$$SyntheticClass:0)
+12-11 22:08:46.211   545   558 W WindowManager: 	at com.android.server.wm.WindowAnimator.executeAfterPrepareSurfacesRunnables(WindowAnimator.java:294)
+12-11 22:08:46.211   545   558 W WindowManager: 	at com.android.server.wm.RootWindowContainer.performSurfacePlacementNoTrace(RootWindowContainer.java:811)
+12-11 22:08:46.211   545   558 W WindowManager: 	at com.android.server.wm.RootWindowContainer.performSurfacePlacement(RootWindowContainer.java:756)
+12-11 22:08:46.211   545   558 W WindowManager: 	at com.android.server.wm.WindowSurfacePlacer.performSurfacePlacementLoop(WindowSurfacePlacer.java:177)
+12-11 22:08:46.211   545   558 W WindowManager: 	at com.android.server.wm.WindowSurfacePlacer.performSurfacePlacement(WindowSurfacePlacer.java:126)
+12-11 22:08:46.211   545   558 W WindowManager: 	at com.android.server.wm.WindowManagerService.relayoutWindow(WindowManagerService.java:2410)
+12-11 22:08:46.211   545   558 W WindowManager: 	at com.android.server.wm.Session.relayout(Session.java:249)
+12-11 22:08:46.211   545   558 W WindowManager: 	at android.view.IWindowSession$Stub.onTransact(IWindowSession.java:701)
+12-11 22:08:46.211   545   558 W WindowManager: 	at com.android.server.wm.Session.onTransact(Session.java:178)
+12-11 22:08:46.211   545   558 W WindowManager: 	at android.os.Binder.execTransactInternal(Binder.java:1339)
+12-11 22:08:46.211   545   558 W WindowManager: 	at android.os.Binder.execTransact(Binder.java:1275)
+12-11 22:08:46.218  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:46.256  6380  6407 W OpenGLRenderer: Failed to choose config with EGL_SWAP_BEHAVIOR_PRESERVED, retrying without...
+12-11 22:08:46.259  6380  6407 W OpenGLRenderer: Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-11 22:08:46.260  6380  6380 D AvmForegroundMonitor: VIDEO_REQUEST_AVM=0
+12-11 22:08:46.274  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:46.283   151   151 I servicemanager: Could not find android.hardware.graphics.allocator.IAllocator/default in the VINTF manifest.
+12-11 22:08:46.280   152   152 I hwservicemanager: getTransport: Cannot find entry android.hardware.graphics.mapper@4.0::IMapper/default in either framework or device VINTF manifest.
+12-11 22:08:46.280  6380  6407 I Gralloc4: mapper 4.x is not supported
+12-11 22:08:46.285  1170  1170 D b/260135164: updateIconAlphaForHome - setIconsAlpha(0), isTaskbarPresent: true
+12-11 22:08:46.306  6380  6407 E OpenGLRenderer: Unable to match the desired swap behavior.
+12-11 22:08:46.313  6380  6380 W View    : requestLayout() improperly called by android.widget.FrameLayout{fa93a1e V.E...... ......ID 1284,4-2556,592} during layout: running second layout pass
+12-11 22:08:46.313  6380  6380 W View    : requestLayout() improperly called by android.widget.FrameLayout{bf712ff V.E...... ......ID 1284,4-2556,592} during layout: running second layout pass
+12-11 22:08:46.313  6380  6380 W View    : requestLayout() improperly called by android.widget.FrameLayout{36f8cc V.E...... ......ID 4,4-1276,592} during layout: running second layout pass
+12-11 22:08:46.313  6380  6380 W View    : requestLayout() improperly called by android.widget.FrameLayout{fe4715 V.E...... ......ID 4,4-1276,592} during layout: running second layout pass
+12-11 22:08:46.313  6380  6380 W View    : requestLayout() improperly called by android.widget.LinearLayout{52ada2a V.E...... ......ID 0,596-2560,1192} during layout: running second layout pass
+12-11 22:08:46.316   901   966 V WindowManagerShell: Transition animation finished (aborted=false), notifying core (#12)android.os.BinderProxy@b811fd@0
+12-11 22:08:46.318   545   562 V WindowManager: Finish Transition #12: created at 12-11 22:08:45.497 collect-started=0.034ms request-sent=0.106ms started=6.476ms ready=221.29ms sent=278.742ms finished=819.969ms
+12-11 22:08:46.318   545   558 W WindowManager: Exception thrown during dispatchAppVisibility Window{f2049ea u0 com.kooo.evcam/com.kooo.evcam.MainActivity EXITING}
+12-11 22:08:46.318   545   558 W WindowManager: android.os.DeadObjectException
+12-11 22:08:46.318   545   558 W WindowManager: 	at android.os.BinderProxy.transactNative(Native Method)
+12-11 22:08:46.318   545   558 W WindowManager: 	at android.os.BinderProxy.transact(BinderProxy.java:584)
+12-11 22:08:46.318   545   558 W WindowManager: 	at android.view.IWindow$Stub$Proxy.dispatchAppVisibility(IWindow.java:546)
+12-11 22:08:46.318   545   558 W WindowManager: 	at com.android.server.wm.WindowState.sendAppVisibilityToClients(WindowState.java:3271)
+12-11 22:08:46.318   545   558 W WindowManager: 	at com.android.server.wm.WindowContainer.sendAppVisibilityToClients(WindowContainer.java:1221)
+12-11 22:08:46.318   545   558 W WindowManager: 	at com.android.server.wm.WindowToken.setClientVisible(WindowToken.java:409)
+12-11 22:08:46.318   545   558 W WindowManager: 	at com.android.server.wm.ActivityRecord.setClientVisible(ActivityRecord.java:6946)
+12-11 22:08:46.318   545   558 W WindowManager: 	at com.android.server.wm.ActivityRecord.postApplyAnimation(ActivityRecord.java:5637)
+12-11 22:08:46.318   545   558 W WindowManager: 	at com.android.server.wm.ActivityRecord.commitVisibility(ActivityRecord.java:5580)
+12-11 22:08:46.318   545   558 W WindowManager: 	at com.android.server.wm.Transition.finishTransition(Transition.java:1151)
+12-11 22:08:46.318   545   558 W WindowManager: 	at com.android.server.wm.TransitionController.finishTransition(TransitionController.java:868)
+12-11 22:08:46.318   545   558 W WindowManager: 	at com.android.server.wm.WindowOrganizerController.finishTransition(WindowOrganizerController.java:396)
+12-11 22:08:46.318   545   558 W WindowManager: 	at android.window.IWindowOrganizerController$Stub.onTransact(IWindowOrganizerController.java:286)
+12-11 22:08:46.318   545   558 W WindowManager: 	at com.android.server.wm.WindowOrganizerController.onTransact(WindowOrganizerController.java:181)
+12-11 22:08:46.318   545   558 W WindowManager: 	at android.os.Binder.execTransactInternal(Binder.java:1339)
+12-11 22:08:46.318   545   558 W WindowManager: 	at android.os.Binder.execTransact(Binder.java:1275)
+12-11 22:08:46.318   545   558 I Process : Sending signal. PID: 1703 SIG: 9
+12-11 22:08:46.328   901   966 V WindowManagerShell: Track 0 became idle
+12-11 22:08:46.328   901   966 V WindowManagerShell: All active transition animations finished
+12-11 22:08:46.328   545   565 W ActivityManager: setHasOverlayUi called on unknown pid: 1703
+12-11 22:08:46.340  6380  6380 D MainActivity: TextureView front ready: 1/4
+12-11 22:08:46.342  6380  6380 D MainActivity: TextureView back ready: 2/4
+12-11 22:08:46.342  1170  1978 E OpenGLRenderer: Unable to match the desired swap behavior.
+12-11 22:08:46.343  6380  6380 D MainActivity: TextureView right ready: 3/4
+12-11 22:08:46.345  6380  6380 D MainActivity: TextureView left ready: 4/4
+12-11 22:08:46.345  6380  6380 I MainActivity: EVS mode enabled, skip Camera2 init
+12-11 22:08:46.366   416   416 E BpTransactionCompletedListener: Failed to transact (-32)
+12-11 22:08:46.400   545   562 W ziparchive: Unable to open '/data/app/~~yVkW4VlmJiagsDGn2FxVrg==/com.kooo.evcam-rJaOzXOQx-iAkYRJD3RZ0A==/base.dm': No such file or directory
+12-11 22:08:46.401   545   562 I ActivityTaskManager: Displayed com.kooo.evcam/.MainActivity for user 0: +821ms
+12-11 22:08:46.435   545  3285 D CompatibilityChangeReporter: Compat change id reported: 255659651; UID 10192; state: DISABLED
+12-11 22:08:46.435   545  3285 D CompatibilityChangeReporter: Compat change id reported: 255039210; UID 10192; state: DISABLED
+12-11 22:08:46.437   901   992 E OpenGLRenderer: Unable to match the desired swap behavior.
+12-11 22:08:46.440  6380  6380 I EvsRecordingService: wake lock acquired
+12-11 22:08:46.443  6380  6380 I EvsRecordingService: watchdog started
+12-11 22:08:46.453  6380  6431 I EvsRecordingService: startup gate=state=IDLE idleMs=-1 samples=1 hookShareEnabled=false
+12-11 22:08:46.463   545   558 D CompatibilityChangeReporter: Compat change id reported: 214016041; UID 10192; state: ENABLED
+12-11 22:08:46.463   545   558 I ImeTracker: com.kooo.evcam:6bec4ecc: onRequestHide at ORIGIN_SERVER_HIDE_INPUT reason HIDE_UNSPECIFIED_WINDOW
+12-11 22:08:46.463   545   558 I ImeTracker: com.kooo.evcam:6bec4ecc: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-11 22:08:46.464  1600  1600 I GoogleInputMethodService: GoogleInputMethodService.onFinishInput():3227 
+12-11 22:08:46.466  6380  6380 W View    : requestLayout() improperly called by android.widget.TextView{7f9fcdf VFED..C.. ........ 937,602-1622,830} during second layout pass: posting in next frame
+12-11 22:08:46.467  1600  1600 I GoogleInputMethodService: GoogleInputMethodService.updateDeviceLockedStatus():2087 repeatCheckTimes = 0, unlocked = true
+12-11 22:08:46.467  1600  1600 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1877 onStartInput(EditorInfo{inputType=0x0(NULL) imeOptions=0x0 privateImeOptions=null actionName=UNSPECIFIED actionLabel=null actionId=0 initialSelStart=-1 initialSelEnd=-1 initialCapsMode=0x0 hintText=null label=null packageName=com.kooo.evcam fieldId=0 fieldName=null extras=null}, false)
+12-11 22:08:46.467  1600  1600 I GoogleInputMethodService: GoogleInputMethodService.shouldHideHeaderOnInitialState():4008 ShouldHideHeaderOnInitialState = false
+12-11 22:08:46.467  1600  1600 I GoogleInputMethodService: GoogleInputMethodService.updateDeviceLockedStatus():2087 repeatCheckTimes = 2, unlocked = true
+12-11 22:08:46.476  6380  6380 I SystemMonitor: type=1400 audit(0.0:1749): avc:  denied  { read } for  name="thermal" dev="sysfs" ino=1317 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:sysfs:s0 tclass=dir permissive=1 app=com.kooo.evcam
+12-11 22:08:46.476  6380  6380 I SystemMonitor: type=1400 audit(0.0:1750): avc:  denied  { open } for  path="/sys/class/thermal" dev="sysfs" ino=1317 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:sysfs:s0 tclass=dir permissive=1 app=com.kooo.evcam
+12-11 22:08:46.476  6380  6380 I SystemMonitor: type=1400 audit(0.0:1751): avc:  denied  { read } for  name="type" dev="sysfs" ino=24122 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:sysfs:s0 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:08:46.476  6380  6380 I SystemMonitor: type=1400 audit(0.0:1752): avc:  denied  { open } for  path="/sys/devices/virtual/thermal/thermal_zone0/type" dev="sysfs" ino=24122 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:sysfs:s0 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:08:46.476  6380  6380 I SystemMonitor: type=1400 audit(0.0:1753): avc:  denied  { getattr } for  path="/sys/devices/virtual/thermal/thermal_zone0/type" dev="sysfs" ino=24122 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:sysfs:s0 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:08:46.481  6380  6425 W SystemMonitor: CPU 温度不可读（SELinux 或路径不支持），显示 --
+12-11 22:08:46.564   901   992 D EGL_emulation: app_time_stats: avg=205.71ms min=39.41ms max=801.16ms count=5
+12-11 22:08:46.643   545   545 W NotificationHistory: Attempted to add notif for locked/gone/disabled user 0
+12-11 22:08:46.644  1731  2088 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-11 22:08:46.644  1731  2088 W AiAiEcho: SmartspaceNotificationPredictor no parser can handle this notification or notification is invalid
+12-11 22:08:46.685   159   159 I logd    : logdr: UID=0 GID=0 PID=6437 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns
+12-11 22:08:46.731  1098  1382 D BtGatt.ScanManager: uid 10128 isForeground true scanMode -1
+12-11 22:08:46.731  1098  1382 D BtGatt.ScanManager: uid 10128 isForeground true scanMode -1
+12-11 22:08:46.747 30432 30590 I FontLog : Received query Noto Color Emoji Compat, URI content://com.google.android.gms.fonts [CONTEXT service_id=132 ]
+12-11 22:08:46.757 30432 30590 I FontLog : Query [emojicompat-emoji-font] resolved to {Noto Color Emoji Compat, wdth 100.0, wght 400, ital 0.0, bestEffort false} [CONTEXT service_id=132 ]
+12-11 22:08:46.758 30432 30590 I FontLog : Fetch {Noto Color Emoji Compat, wdth 100.0, wght 400, ital 0.0, bestEffort false} end status Status{statusCode=SUCCESS, resolution=null} [CONTEXT service_id=132 ]
+12-11 22:08:46.759  1098  1382 D BtGatt.ScanManager: uid 10128 isForeground true scanMode -1
+12-11 22:08:46.759  1098  1382 D BtGatt.ScanManager: uid 10128 isForeground true scanMode -1
+12-11 22:08:46.761 30432 30590 I FontLog : Pulling font file for id = 2, cache size = 1 [CONTEXT service_id=132 ]
+12-11 22:08:46.763 30432 30590 I FontLog : Pulling font file for id = 2, cache size = 1 [CONTEXT service_id=132 ]
+12-11 22:08:46.775   901   979 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=android.view.ViewRootImpl$$ExternalSyntheticLambda17@daea631
+12-11 22:08:46.776   545   558 W InputManager-JNI: Input channel object '8658ae9 Splash Screen com.kooo.evcam (client)' was disposed without first being removed with the input manager!
+12-11 22:08:46.777   545  3285 D CoreBackPreview: Window{8658ae9 u0 Splash Screen com.kooo.evcam EXITING}: Setting back callback null
+12-11 22:08:46.784   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:08:46.790   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:08:46.861  1170  2563 D OneSearchSuggestProvider: Shut down the binder channel
+12-11 22:08:46.864  1170  1222 I ImeTracker: com.google.android.apps.nexuslauncher:d19fc643: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT
+12-11 22:08:46.865  1170  1222 I ImeTracker: com.google.android.apps.nexuslauncher:d19fc643: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-11 22:08:46.865  1918  2574 I A       : getLocaleToModelSpecsMap
+12-11 22:08:46.867  1918  2574 I A       : getLocaleToModelSpecsMap
+12-11 22:08:46.868  1918  2574 W SearchServiceCore: Abort, client detached.
+12-11 22:08:46.868  1918  2574 I A       : getLocaleToModelSpecsMap
+12-11 22:08:46.868  1918  2574 I A       : getLocaleToModelSpecsMap
+12-11 22:08:46.879  1918  6382 I PBSessionCacheImpl: (REDACTED) Deleted sessionId[%d] from persistence.
+12-11 22:08:46.881  1918  2405 I MicroDetectionState: (REDACTED) #takeChangeMicroDetectorMode [mIsBargeInEnabled: %b, mCurrentDetectionMode: %s, isHdmEnabled: %b]
+12-11 22:08:46.891  1918  2405 I MicroDetectionState: (REDACTED) Should stop hotword detection immediately - %b
+12-11 22:08:46.895  1918  1918 I A       : (REDACTED) onApplyWindowInsets: systemWindowInsets=%s
+12-11 22:08:46.895  1918  1918 I A       : (REDACTED) onApplyWindowInsets: systemWindowInsets=%s
+12-11 22:08:47.611  1074  5312 D NetworkMonitor/100: PROBE_HTTPS https://www.google.com/generate_204 Probe failed with exception java.net.SocketTimeoutException: failed to connect to www.google.com/2001::1 (port 443) from /fec0::440f:7c0f:9038:eb43 (port 37566) after 10000ms
+12-11 22:08:47.674  6380  6380 D MainActivity: TextureView right destroyed, remaining: 3
+12-11 22:08:47.675  6380  6380 D MainActivity: TextureView left destroyed, remaining: 2
+12-11 22:08:47.685  6380  6380 D MainActivity: TextureView left ready: 3/4
+12-11 22:08:47.686  6380  6380 D MainActivity: TextureView right ready: 4/4
+12-11 22:08:47.686  6380  6380 I MainActivity: EVS mode enabled, skip Camera2 init
+12-11 22:08:47.691  6380  6407 D EGL_emulation: app_time_stats: avg=157.05ms min=33.02ms max=678.70ms count=8
+12-11 22:08:47.712  1918  2528 W A       : #getSuggestions failed
+12-11 22:08:47.712  1918  2528 W A       : com.google.common.w.a.dy: Timed out: com.google.common.w.a.h@aa0ab87[status=PENDING, setFuture=[com.google.common.w.a.h@c165ab4[status=PENDING, setFuture=[com.google.common.w.a.h@5fa6dd[status=PENDING, info=[inputFuture=[com.google.common.w.a.h@97f9252[status=PENDING, info=[inputFuture=[kotlinx.coroutines.d.b@7527923[status=PENDING, delegate=[com.google.common.w.a.ds@3186e20[status=PENDING]]]], function=[propagating=[com.google.android.apps.search.googleapp.search.suggest.sources.a.an@fb4d3d9]]]]], function=[propagating=[com.google.android.apps.search.googleapp.search.suggest.sources.a.bl@b60819e]]]]]]]]
+12-11 22:08:47.713  1170  6401 E OneSearchSuggestProvider: Unable to get suggestions from AGA
+12-11 22:08:47.713  1170  6401 E OneSearchSuggestProvider: io.grpc.StatusRuntimeException: UNKNOWN
+12-11 22:08:47.713  1170  6401 E OneSearchSuggestProvider: 	at S2.d.a(Unknown Source:68)
+12-11 22:08:47.713  1170  6401 E OneSearchSuggestProvider: 	at io.grpc.internal.p.b(Unknown Source:32)
+12-11 22:08:47.713  1170  6401 E OneSearchSuggestProvider: 	at io.grpc.internal.p.a(Unknown Source:14)
+12-11 22:08:47.713  1170  6401 E OneSearchSuggestProvider: 	at io.grpc.internal.C.run(Unknown Source:6)
+12-11 22:08:47.713  1170  6401 E OneSearchSuggestProvider: 	at io.grpc.internal.y2.run(Unknown Source:18)
+12-11 22:08:47.713  1170  6401 E OneSearchSuggestProvider: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-11 22:08:47.713  1170  6401 E OneSearchSuggestProvider: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-11 22:08:47.713  1170  6401 E OneSearchSuggestProvider: 	at java.lang.Thread.run(Thread.java:1012)
+12-11 22:08:47.713  1170  1498 I IPCThreadState: oneway function results for code 2 on binder at 0xb400007c6ab4f130 will be dropped but finished with status UNKNOWN_TRANSACTION
+12-11 22:08:47.715  1170  1170 D SearchTargetUtil:  query= size=0
+12-11 22:08:47.730   159   159 I logd    : logdr: UID=0 GID=0 PID=6445 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns
+12-11 22:08:47.755  6380  6431 W EvsVideoRecorder: moved orphan temp to /storage/emulated/0/DCIM/EVCam_Video/Recovered/20261211_220250_left.mp4.tmp
+12-11 22:08:47.761  6380  6431 W EvsVideoRecorder: moved orphan temp to /storage/emulated/0/DCIM/EVCam_Video/Recovered/20261211_220250_back.mp4.tmp
+12-11 22:08:47.768  6380  6431 W EvsVideoRecorder: moved orphan temp to /storage/emulated/0/DCIM/EVCam_Video/Recovered/20261211_220250_right.mp4.tmp
+12-11 22:08:47.773  6380  6431 W EvsVideoRecorder: moved orphan temp to /storage/emulated/0/DCIM/EVCam_Video/Recovered/20261211_220250_front.mp4.tmp
+12-11 22:08:47.775  6380  6431 I MainActivity: EVS raw stream connected=false
+12-11 22:08:47.776  6380  6431 I EvsFrameSource: link daemon attached, socket=evcam_evs
+12-11 22:08:47.777  6380  6431 I EvsFrameSource: arbiter started
+12-11 22:08:47.777  6380  6431 I EvsRecordingManager: EVS recording armed (source), reason=service-start
+12-11 22:08:47.778  6380  6449 I EvsRecordingService: recording evs connected=true
+12-11 22:08:47.779 30432  5315 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService started execution. cause:9 exec_start_elapsed_seconds: 1425 [CONTEXT service_id=218 ]
+12-11 22:08:47.780  6380  6449 I MainActivity: EVS raw stream connected=true
+12-11 22:08:47.780  6380  6449 I EvsRawClient: connected to @evcam_evs
+12-11 22:08:47.781  6380  6431 I EvsRecordingService: EVS recording service started, force=false coexist=off source=active=none switch=0 last=none->none()
+12-11 22:08:47.793 30432  5314 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService finished executing. cause:9 result: 1 elapsed_millis: 19 uptime_millis: 19 exec_start_elapsed_seconds: 1425 [CONTEXT service_id=218 ]
+12-11 22:08:47.857  6380  6380 D KeepAliveReceiver: TIME_TICK 接收器已动态注册（每分钟触发）
+12-11 22:08:47.857  6380  6380 D KeepAliveProvider: TIME_TICK 已从 Provider 注册
+12-11 22:08:47.981  6523  6525 I MockEvSource: client connected fd=5 shm=0
+12-11 22:08:47.984  1731  2088 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-11 22:08:47.984  1731  2088 W AiAiEcho: SmartspaceNotificationPredictor no parser can handle this notification or notification is invalid
+12-11 22:08:47.984  1731  2088 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-11 22:08:47.984  1731  2088 W AiAiEcho: SmartspaceNotificationPredictor no parser can handle this notification or notification is invalid
+12-11 22:08:48.003   901   992 D EGL_emulation: app_time_stats: avg=67.75ms min=9.52ms max=852.81ms count=20
+12-11 22:08:48.016   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:08:48.017   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:08:48.053  6380  6449 I EvsRawClient: frames cam0/1/2/3=1/0/0/0
+12-11 22:08:48.059  6380  6448 I EvsRawClient: preview frames=1 avgConvert=5ms
+12-11 22:08:48.281  6380  6450 I EvsFrameSource: source none -> daemon (daemon-fresh) hookFresh=false daemonFresh=true gate=IDLE
+12-11 22:08:48.352  6380  6452 I EvsVideoRecorder: codec=AVC position=back
+12-11 22:08:48.354  6380  6452 I EvsVideoRecorder: codec=AVC position=right
+12-11 22:08:48.355  6380  6452 I EvsVideoRecorder: codec=AVC position=left
+12-11 22:08:48.356  6380  6452 I EvsVideoRecorder: codec=AVC position=front
+12-11 22:08:48.357  6380  6452 I EvsRecordingManager: EVS recorders started, segment=20261211_220848 reason=service-start durationMs=180000 recordMask=0xf previousSegmentMs=0
+12-11 22:08:48.361  6380  6454 D MediaCodecList: codecHandlesFormat: no format, so no extra checks
+12-11 22:08:48.361  6380  6453 D MediaCodecList: codecHandlesFormat: no format, so no extra checks
+12-11 22:08:48.361  6380  6455 D MediaCodecList: codecHandlesFormat: no format, so no extra checks
+12-11 22:08:48.363  6380  6460 D CCodec  : allocate(c2.android.avc.encoder)
+12-11 22:08:48.363  6380  6461 D CCodec  : allocate(c2.android.avc.encoder)
+12-11 22:08:48.363  6380  6463 D CCodec  : allocate(c2.android.avc.encoder)
+12-11 22:08:48.364  6380  6456 D MediaCodecList: codecHandlesFormat: no format, so no extra checks
+12-11 22:08:48.364  6380  6460 I Codec2Client: Available Codec2 services: "default" "software"
+12-11 22:08:48.367  6380  6465 D CCodec  : allocate(c2.android.avc.encoder)
+12-11 22:08:48.367  6380  6461 I CCodec  : setting up 'default' as default (vendor) store
+12-11 22:08:48.368  6380  6463 I CCodec  : setting up 'default' as default (vendor) store
+12-11 22:08:48.369  6380  6460 I CCodec  : setting up 'default' as default (vendor) store
+12-11 22:08:48.370  6380  6465 I CCodec  : setting up 'default' as default (vendor) store
+12-11 22:08:48.374   464   952 I mediaswcodec: missing struct descriptor #Param::CoreIndex(--004) for field values of struct #Param::CoreIndex(F-12004)
+12-11 22:08:48.374   464   952 I mediaswcodec: missing struct descriptor #Param::CoreIndex(--1812) for field values of struct #Param::CoreIndex(F-11812)
+12-11 22:08:48.374   464   952 I mediaswcodec: missing struct descriptor #Param::CoreIndex(--004) for field values of struct #Param::CoreIndex(F-12004)
+12-11 22:08:48.374   464   952 I mediaswcodec: missing struct descriptor #Param::CoreIndex(--1812) for field values of struct #Param::CoreIndex(F-11812)
+12-11 22:08:48.376   464   904 I mediaswcodec: missing struct descriptor #Param::CoreIndex(--004) for field values of struct #Param::CoreIndex(F-12004)
+12-11 22:08:48.376   464   904 I mediaswcodec: missing struct descriptor #Param::CoreIndex(--1812) for field values of struct #Param::CoreIndex(F-11812)
+12-11 22:08:48.376   464  7166 I mediaswcodec: missing struct descriptor #Param::CoreIndex(--004) for field values of struct #Param::CoreIndex(F-12004)
+12-11 22:08:48.376   464  7166 I mediaswcodec: missing struct descriptor #Param::CoreIndex(--1812) for field values of struct #Param::CoreIndex(F-11812)
+12-11 22:08:48.377   464  6374 I mediaswcodec: missing struct descriptor #Param::CoreIndex(--004) for field values of struct #Param::CoreIndex(F-12004)
+12-11 22:08:48.377   464  6374 I mediaswcodec: missing struct descriptor #Param::CoreIndex(--1812) for field values of struct #Param::CoreIndex(F-11812)
+12-11 22:08:48.378  6380  6465 I CCodec  : Created component [c2.android.avc.encoder]
+12-11 22:08:48.378  6380  6465 D CCodecConfig: read media type: video/avc
+12-11 22:08:48.378  6380  6463 I CCodec  : Created component [c2.android.avc.encoder]
+12-11 22:08:48.378  6380  6460 I CCodec  : Created component [c2.android.avc.encoder]
+12-11 22:08:48.379  6380  6461 I CCodec  : Created component [c2.android.avc.encoder]
+12-11 22:08:48.379  6380  6463 D CCodecConfig: read media type: video/avc
+12-11 22:08:48.379  6380  6460 D CCodecConfig: read media type: video/avc
+12-11 22:08:48.379  6380  6461 D CCodecConfig: read media type: video/avc
+12-11 22:08:48.380  6380  6465 D ReflectedParamUpdater: extent() != 1 for single value type: algo.buffers.max-count.values
+12-11 22:08:48.381  6380  6465 D ReflectedParamUpdater: extent() != 1 for single value type: output.subscribed-indices.values
+12-11 22:08:48.381  6380  6465 D ReflectedParamUpdater: extent() != 1 for single value type: input.buffers.allocator-ids.values
+12-11 22:08:48.381  6380  6465 D ReflectedParamUpdater: extent() != 1 for single value type: output.buffers.allocator-ids.values
+12-11 22:08:48.381  6380  6465 D ReflectedParamUpdater: extent() != 1 for single value type: algo.buffers.allocator-ids.values
+12-11 22:08:48.382  6380  6465 D ReflectedParamUpdater: extent() != 1 for single value type: output.buffers.pool-ids.values
+12-11 22:08:48.382  6380  6465 D ReflectedParamUpdater: extent() != 1 for single value type: algo.buffers.pool-ids.values
+12-11 22:08:48.383  6380  6461 D ReflectedParamUpdater: extent() != 1 for single value type: algo.buffers.max-count.values
+12-11 22:08:48.384  6380  6463 D ReflectedParamUpdater: extent() != 1 for single value type: algo.buffers.max-count.values
+12-11 22:08:48.384  6380  6461 D ReflectedParamUpdater: extent() != 1 for single value type: output.subscribed-indices.values
+12-11 22:08:48.392  6380  6465 D ReflectedParamUpdater: ignored struct field coding.gop.values
+12-11 22:08:48.392  6380  6463 D ReflectedParamUpdater: extent() != 1 for single value type: output.subscribed-indices.values
+12-11 22:08:48.392  6380  6463 D ReflectedParamUpdater: extent() != 1 for single value type: input.buffers.allocator-ids.values
+12-11 22:08:48.393  6380  6460 D ReflectedParamUpdater: extent() != 1 for single value type: algo.buffers.max-count.values
+12-11 22:08:48.393  6380  6461 D ReflectedParamUpdater: extent() != 1 for single value type: input.buffers.allocator-ids.values
+12-11 22:08:48.393  6380  6463 D ReflectedParamUpdater: extent() != 1 for single value type: output.buffers.allocator-ids.values
+12-11 22:08:48.393  6380  6465 D ReflectedParamUpdater: ignored struct field coding.qp.values
+12-11 22:08:48.393  6380  6461 D ReflectedParamUpdater: extent() != 1 for single value type: output.buffers.allocator-ids.values
+12-11 22:08:48.394  6380  6463 D ReflectedParamUpdater: extent() != 1 for single value type: algo.buffers.allocator-ids.values
+12-11 22:08:48.394  6380  6460 D ReflectedParamUpdater: extent() != 1 for single value type: output.subscribed-indices.values
+12-11 22:08:48.394  6380  6461 D ReflectedParamUpdater: extent() != 1 for single value type: algo.buffers.allocator-ids.values
+12-11 22:08:48.394  6380  6463 D ReflectedParamUpdater: extent() != 1 for single value type: output.buffers.pool-ids.values
+12-11 22:08:48.394  6380  6460 D ReflectedParamUpdater: extent() != 1 for single value type: input.buffers.allocator-ids.values
+12-11 22:08:48.394  6380  6465 D CCodecConfig: ignoring local param raw.color (0xc2001809) as it is already supported
+12-11 22:08:48.395  6380  6463 D ReflectedParamUpdater: extent() != 1 for single value type: algo.buffers.pool-ids.values
+12-11 22:08:48.395  6380  6460 D ReflectedParamUpdater: extent() != 1 for single value type: output.buffers.allocator-ids.values
+12-11 22:08:48.395  6380  6461 D ReflectedParamUpdater: extent() != 1 for single value type: output.buffers.pool-ids.values
+12-11 22:08:48.396  6380  6460 D ReflectedParamUpdater: extent() != 1 for single value type: algo.buffers.allocator-ids.values
+12-11 22:08:48.396  6380  6461 D ReflectedParamUpdater: extent() != 1 for single value type: algo.buffers.pool-ids.values
+12-11 22:08:48.396  6380  6460 D ReflectedParamUpdater: extent() != 1 for single value type: output.buffers.pool-ids.values
+12-11 22:08:48.396  6380  6460 D ReflectedParamUpdater: extent() != 1 for single value type: algo.buffers.pool-ids.values
+12-11 22:08:48.398  6380  6463 D ReflectedParamUpdater: ignored struct field coding.gop.values
+12-11 22:08:48.398  6380  6461 D ReflectedParamUpdater: ignored struct field coding.gop.values
+12-11 22:08:48.398  6380  6461 D ReflectedParamUpdater: ignored struct field coding.qp.values
+12-11 22:08:48.398  6380  6463 D ReflectedParamUpdater: ignored struct field coding.qp.values
+12-11 22:08:48.398  6380  6465 I CCodecConfig: query failed after returning 12 values (BAD_INDEX)
+12-11 22:08:48.399  6380  6463 D CCodecConfig: ignoring local param raw.color (0xc2001809) as it is already supported
+12-11 22:08:48.400  6380  6463 I CCodecConfig: query failed after returning 12 values (BAD_INDEX)
+12-11 22:08:48.400  6380  6463 D CCodecConfig: c2 config diff is Dict {
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::i32 coded.average-qp.value = 0
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::u32 coded.bitrate.value = 64000
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::float coded.frame-rate.value = 1
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::u32 coded.picture-type.value = 0
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::u32 coded.pl.level = 20492
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::u32 coded.pl.profile = 20481
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::u32 coded.vui.color.matrix = 0
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::u32 coded.vui.color.primaries = 0
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::u32 coded.vui.color.range = 0
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::u32 coded.vui.color.transfer = 0
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::u32 coding.intra-refresh.mode = 0
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::float coding.intra-refresh.period = 0
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::u32 coding.request-sync-frame.value = 0
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::i64 coding.sync-frame-interval.value = 1000000
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::u32 input.delay.value = 0
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   string input.media-type.value = "video/raw"
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   string output.media-type.value = "video/avc"
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::u32 raw.color.matrix = 0
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::u32 raw.color.primaries = 0
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::u32 raw.color.range = 0
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::u32 raw.color.transfer = 0
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::u32 raw.size.height = 16
+12-11 22:08:48.400  6380  6463 D CCodecConfig:   c2::u32 raw.size.width = 16
+12-11 22:08:48.400  6380  6463 D CCodecConfig: }
+12-11 22:08:48.400  6380  6463 W ColorUtils: expected specified color aspects (0:0:0:0)
+12-11 22:08:48.400  6380  6461 D CCodecConfig: ignoring local param raw.color (0xc2001809) as it is already supported
+12-11 22:08:48.400  6380  6460 D ReflectedParamUpdater: ignored struct field coding.gop.values
+12-11 22:08:48.400  6380  6460 D ReflectedParamUpdater: ignored struct field coding.qp.values
+12-11 22:08:48.401  6380  6460 D CCodecConfig: ignoring local param raw.color (0xc2001809) as it is already supported
+12-11 22:08:48.401  6380  6460 I CCodecConfig: query failed after returning 12 values (BAD_INDEX)
+12-11 22:08:48.401  6380  6460 D CCodecConfig: c2 config diff is Dict {
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::i32 coded.average-qp.value = 0
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::u32 coded.bitrate.value = 64000
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::float coded.frame-rate.value = 1
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::u32 coded.picture-type.value = 0
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::u32 coded.pl.level = 20492
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::u32 coded.pl.profile = 20481
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::u32 coded.vui.color.matrix = 0
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::u32 coded.vui.color.primaries = 0
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::u32 coded.vui.color.range = 0
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::u32 coded.vui.color.transfer = 0
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::u32 coding.intra-refresh.mode = 0
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::float coding.intra-refresh.period = 0
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::u32 coding.request-sync-frame.value = 0
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::i64 coding.sync-frame-interval.value = 1000000
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::u32 input.delay.value = 0
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   string input.media-type.value = "video/raw"
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   string output.media-type.value = "video/avc"
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::u32 raw.color.matrix = 0
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::u32 raw.color.primaries = 0
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::u32 raw.color.range = 0
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::u32 raw.color.transfer = 0
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::u32 raw.size.height = 16
+12-11 22:08:48.401  6380  6460 D CCodecConfig:   c2::u32 raw.size.width = 16
+12-11 22:08:48.401  6380  6460 D CCodecConfig: }
+12-11 22:08:48.402  6380  6460 W ColorUtils: expected specified color aspects (0:0:0:0)
+12-11 22:08:48.402  6380  6465 D CCodecConfig: c2 config diff is Dict {
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::i32 coded.average-qp.value = 0
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::u32 coded.bitrate.value = 64000
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::float coded.frame-rate.value = 1
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::u32 coded.picture-type.value = 0
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::u32 coded.pl.level = 20492
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::u32 coded.pl.profile = 20481
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::u32 coded.vui.color.matrix = 0
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::u32 coded.vui.color.primaries = 0
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::u32 coded.vui.color.range = 0
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::u32 coded.vui.color.transfer = 0
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::u32 coding.intra-refresh.mode = 0
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::float coding.intra-refresh.period = 0
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::u32 coding.request-sync-frame.value = 0
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::i64 coding.sync-frame-interval.value = 1000000
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::u32 input.delay.value = 0
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   string input.media-type.value = "video/raw"
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   string output.media-type.value = "video/avc"
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::u32 raw.color.matrix = 0
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::u32 raw.color.primaries = 0
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::u32 raw.color.range = 0
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::u32 raw.color.transfer = 0
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::u32 raw.size.height = 16
+12-11 22:08:48.402  6380  6465 D CCodecConfig:   c2::u32 raw.size.width = 16
+12-11 22:08:48.402  6380  6465 D CCodecConfig: }
+12-11 22:08:48.402  6380  6465 W ColorUtils: expected specified color aspects (0:0:0:0)
+12-11 22:08:48.402  6380  6461 I CCodecConfig: query failed after returning 12 values (BAD_INDEX)
+12-11 22:08:48.402  6380  6461 D CCodecConfig: c2 config diff is Dict {
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::i32 coded.average-qp.value = 0
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::u32 coded.bitrate.value = 64000
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::float coded.frame-rate.value = 1
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::u32 coded.picture-type.value = 0
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::u32 coded.pl.level = 20492
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::u32 coded.pl.profile = 20481
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::u32 coded.vui.color.matrix = 0
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::u32 coded.vui.color.primaries = 0
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::u32 coded.vui.color.range = 0
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::u32 coded.vui.color.transfer = 0
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::u32 coding.intra-refresh.mode = 0
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::float coding.intra-refresh.period = 0
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::u32 coding.request-sync-frame.value = 0
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::i64 coding.sync-frame-interval.value = 1000000
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::u32 input.delay.value = 0
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   string input.media-type.value = "video/raw"
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   string output.media-type.value = "video/avc"
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::u32 raw.color.matrix = 0
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::u32 raw.color.primaries = 0
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::u32 raw.color.range = 0
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::u32 raw.color.transfer = 0
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::u32 raw.size.height = 16
+12-11 22:08:48.402  6380  6461 D CCodecConfig:   c2::u32 raw.size.width = 16
+12-11 22:08:48.402  6380  6461 D CCodecConfig: }
+12-11 22:08:48.402  6380  6461 W ColorUtils: expected specified color aspects (0:0:0:0)
+12-11 22:08:48.412  6380  6455 D CodecSeeding: Seed: codec c2.android.avc.encoder, mediatype video/avc, overrideable 1
+12-11 22:08:48.412  6380  6455 D CodecProperties: setTuningValue(vq-target-bpp,0)
+12-11 22:08:48.412  6380  6455 D CodecProperties: setTuningValue(vq-target-bpp-1080p,1.90)
+12-11 22:08:48.412  6380  6455 D CodecProperties: setTuningValue(vq-target-bpp-720p,2.25)
+12-11 22:08:48.412  6380  6455 D CodecProperties: setTuningValue(vq-target-bpp-540p,2.65)
+12-11 22:08:48.412  6380  6455 D CodecProperties: setTuningValue(vq-target-bpp-480p,3.00)
+12-11 22:08:48.412  6380  6455 D CodecProperties: setTuningValue(vq-target-bpp-320x240,0)
+12-11 22:08:48.412  6380  6455 D CodecProperties: setTuningValue(vq-target-qpmax,-1)
+12-11 22:08:48.412  6380  6455 D CodecProperties: setTuningValue(vq-target-qpmax-1080p,45)
+12-11 22:08:48.412  6380  6455 D CodecProperties: setTuningValue(vq-target-qpmax-720p,43)
+12-11 22:08:48.412  6380  6455 D CodecProperties: setTuningValue(vq-target-qpmax-540p,42)
+12-11 22:08:48.412  6380  6455 D CodecProperties: setTuningValue(vq-target-qpmax-480p,38)
+12-11 22:08:48.412  6380  6455 D CodecProperties: setTuningValue(vq-bitrate-phaseout,1.75)
+12-11 22:08:48.412  6380  6455 D CodecProperties: setTuningValue(vq-boost-missing-qp,0.20)
+12-11 22:08:48.412  6380  6455 D CodecProperties: setFeatureValue(intra-refresh,0)
+12-11 22:08:48.412  6380  6455 D CodecProperties: setFeatureValue(qp-bounds,0)
+12-11 22:08:48.412  6380  6455 D CodecProperties: setFeatureValue(_vq_eligible.device,1)
+12-11 22:08:48.412  6380  6455 D CodecProperties: setFeatureValue(_quality.target,1)
+12-11 22:08:48.412  6380  6455 D CodecSeeding: Seed: codec c2.android.avc.encoder, mediatype video/avc, overrideable 0
+12-11 22:08:48.412  6380  6454 D CodecSeeding: Seed: codec c2.android.avc.encoder, mediatype video/avc, overrideable 1
+12-11 22:08:48.412  6380  6454 D CodecProperties: setTuningValue(vq-target-bpp,0)
+12-11 22:08:48.412  6380  6454 D CodecProperties: setTuningValue(vq-target-bpp-1080p,1.90)
+12-11 22:08:48.412  6380  6454 D CodecProperties: setTuningValue(vq-target-bpp-720p,2.25)
+12-11 22:08:48.412  6380  6454 D CodecProperties: setTuningValue(vq-target-bpp-540p,2.65)
+12-11 22:08:48.412  6380  6454 D CodecProperties: setTuningValue(vq-target-bpp-480p,3.00)
+12-11 22:08:48.412  6380  6454 D CodecProperties: setTuningValue(vq-target-bpp-320x240,0)
+12-11 22:08:48.412  6380  6454 D CodecProperties: setTuningValue(vq-target-qpmax,-1)
+12-11 22:08:48.412  6380  6454 D CodecProperties: setTuningValue(vq-target-qpmax-1080p,45)
+12-11 22:08:48.412  6380  6454 D CodecProperties: setTuningValue(vq-target-qpmax-720p,43)
+12-11 22:08:48.412  6380  6454 D CodecProperties: setTuningValue(vq-target-qpmax-540p,42)
+12-11 22:08:48.412  6380  6454 D CodecProperties: setTuningValue(vq-target-qpmax-480p,38)
+12-11 22:08:48.412  6380  6454 D CodecProperties: setTuningValue(vq-bitrate-phaseout,1.75)
+12-11 22:08:48.412  6380  6454 D CodecProperties: setTuningValue(vq-boost-missing-qp,0.20)
+12-11 22:08:48.412  6380  6454 D CodecProperties: setFeatureValue(intra-refresh,0)
+12-11 22:08:48.412  6380  6454 D CodecProperties: setFeatureValue(qp-bounds,0)
+12-11 22:08:48.412  6380  6454 D CodecProperties: setFeatureValue(_vq_eligible.device,1)
+12-11 22:08:48.412  6380  6454 D CodecProperties: setFeatureValue(_quality.target,1)
+12-11 22:08:48.412  6380  6454 D CodecSeeding: Seed: codec c2.android.avc.encoder, mediatype video/avc, overrideable 0
+12-11 22:08:48.412  6380  6454 D MediaCodec: shapeMediaFormat: deltas(1): AMessage(what = 0x00000000) = {
+12-11 22:08:48.412  6380  6454 D MediaCodec:     int32_t android._encoding-quality-level = 0
+12-11 22:08:48.412  6380  6454 D MediaCodec:   }
+12-11 22:08:48.412  6380  6456 D MediaCodec: shapeMediaFormat: deltas(1): AMessage(what = 0x00000000) = {
+12-11 22:08:48.412  6380  6456 D MediaCodec:     int32_t android._encoding-quality-level = 0
+12-11 22:08:48.412  6380  6456 D MediaCodec:   }
+12-11 22:08:48.413  6380  6464 D MediaCodec: flushMediametrics
+12-11 22:08:48.413  6380  6453 D MediaCodec: shapeMediaFormat: deltas(1): AMessage(what = 0x00000000) = {
+12-11 22:08:48.413  6380  6453 D MediaCodec:     int32_t android._encoding-quality-level = 0
+12-11 22:08:48.413  6380  6453 D MediaCodec:   }
+12-11 22:08:48.413  6380  6457 D MediaCodec: flushMediametrics
+12-11 22:08:48.413  6380  6455 D MediaCodec: shapeMediaFormat: deltas(1): AMessage(what = 0x00000000) = {
+12-11 22:08:48.413  6380  6455 D MediaCodec:     int32_t android._encoding-quality-level = 0
+12-11 22:08:48.413  6380  6455 D MediaCodec:   }
+12-11 22:08:48.413  6380  6459 D MediaCodec: flushMediametrics
+12-11 22:08:48.413  6380  6458 D MediaCodec: flushMediametrics
+12-11 22:08:48.413  6380  6463 D CCodec  : [c2.android.avc.encoder] buffers are bound to CCodec for this session
+12-11 22:08:48.415  6380  6463 D CCodecConfig: no c2 equivalents for color-format
+12-11 22:08:48.416  6380  6463 D CCodecConfig: no c2 equivalents for flags
+12-11 22:08:48.416  6380  6463 D CCodecConfig: no c2 equivalents for encoder
+12-11 22:08:48.416  6380  6463 D CCodecConfig: c2 config diff is   c2::u32 coded.bitrate.value = 4000000
+12-11 22:08:48.416  6380  6463 D CCodecConfig:   c2::float coded.frame-rate.value = 10
+12-11 22:08:48.416  6380  6463 D CCodecConfig:   c2::i64 coding.sync-frame-interval.value = 2000000
+12-11 22:08:48.416  6380  6463 D CCodecConfig:   c2::u32 raw.size.height = 800
+12-11 22:08:48.416  6380  6463 D CCodecConfig:   c2::u32 raw.size.width = 1280
+12-11 22:08:48.416  6380  6463 W ColorUtils: expected specified color aspects (0:0:0:0)
+12-11 22:08:48.416   464   488 I mediaswcodec: missing struct descriptor #Param::CoreIndex(--004) for field values of struct #Param::CoreIndex(F-12004)
+12-11 22:08:48.416   464   488 I mediaswcodec: missing struct descriptor #Param::CoreIndex(--1812) for field values of struct #Param::CoreIndex(F-11812)
+12-11 22:08:48.418  6380  6460 D CCodec  : [c2.android.avc.encoder] buffers are bound to CCodec for this session
+12-11 22:08:48.418  6380  6460 D CCodecConfig: no c2 equivalents for color-format
+12-11 22:08:48.418  6380  6460 D CCodecConfig: no c2 equivalents for flags
+12-11 22:08:48.423  6380  6465 D CCodec  : [c2.android.avc.encoder] buffers are bound to CCodec for this session
+12-11 22:08:48.423  6380  6465 D CCodecConfig: no c2 equivalents for color-format
+12-11 22:08:48.423  6380  6465 D CCodecConfig: no c2 equivalents for flags
+12-11 22:08:48.423  6380  6465 D CCodecConfig: no c2 equivalents for encoder
+12-11 22:08:48.423  6380  6460 D CCodecConfig: no c2 equivalents for encoder
+12-11 22:08:48.424  6380  6463 D BufferPoolAccessor2.0: Destruction - bufferpool2 0xb400007d2ab1ac68 cached: 0/0M, 0/0% in use; allocs: 1, 0% recycled; transfers: 0, 0% unfetched
+12-11 22:08:48.425  6380  6460 D CCodecConfig: c2 config diff is   c2::u32 coded.bitrate.value = 4000000
+12-11 22:08:48.425  6380  6460 D CCodecConfig:   c2::float coded.frame-rate.value = 10
+12-11 22:08:48.425  6380  6460 D CCodecConfig:   c2::i64 coding.sync-frame-interval.value = 2000000
+12-11 22:08:48.425  6380  6460 D CCodecConfig:   c2::u32 raw.size.height = 800
+12-11 22:08:48.425  6380  6460 D CCodecConfig:   c2::u32 raw.size.width = 1280
+12-11 22:08:48.425  6380  6460 W ColorUtils: expected specified color aspects (0:0:0:0)
+12-11 22:08:48.425  6380  6463 D CCodec  : encoding statistics level = 0
+12-11 22:08:48.426  6380  6463 D CCodec  : setup formats input: AMessage(what = 0x00000000) = {
+12-11 22:08:48.426  6380  6463 D CCodec  :   Rect crop(0, 0, 1279, 799)
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t color-standard = 0
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t color-range = 0
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t color-transfer = 0
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t frame-rate = 10
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t height = 800
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t intra-refresh-period = 0
+12-11 22:08:48.426  6380  6463 D CCodec  :   string mime = "video/raw"
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t video-qp-average = 0
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t width = 1280
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t android._dataspace = 0
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t using-sw-read-often = 1
+12-11 22:08:48.426  6380  6463 D CCodec  :   int64_t android._C2MemoryUsage = 1
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t color-format = 21
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t android._color-format = 21
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t stride = 1280
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t slice-height = 800
+12-11 22:08:48.426  6380  6463 D CCodec  : }
+12-11 22:08:48.426  6380  6463 D CCodec  : setup formats output: AMessage(what = 0x00000000) = {
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t bitrate = 4000000
+12-11 22:08:48.426  6380  6463 D CCodec  :   Rect crop(0, 0, 1279, 799)
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t color-standard = 0
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t color-range = 0
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t color-transfer = 0
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t frame-rate = 10
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t height = 800
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t intra-refresh-period = 0
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t level = 4096
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t max-bitrate = 4000000
+12-11 22:08:48.426  6380  6463 D CCodec  :   string mime = "video/avc"
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t profile = 65536
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t video-qp-average = 0
+12-11 22:08:48.426  6380  6463 D CCodec  :   int32_t width = 1280
+12-11 22:08:48.426  6380  6463 D CCodec  : }
+12-11 22:08:48.426  6380  6463 I CCodecConfig: query failed after returning 13 values (BAD_INDEX)
+12-11 22:08:48.426  6380  6461 D CCodec  : [c2.android.avc.encoder] buffers are bound to CCodec for this session
+12-11 22:08:48.427  6380  6461 D CCodecConfig: no c2 equivalents for color-format
+12-11 22:08:48.428  6380  6461 D CCodecConfig: no c2 equivalents for flags
+12-11 22:08:48.428  6380  6461 D CCodecConfig: no c2 equivalents for encoder
+12-11 22:08:48.428  6380  6463 W Codec2Client: query -- param skipped: index = 1342179345.
+12-11 22:08:48.428  6380  6460 D BufferPoolAccessor2.0: Destruction - bufferpool2 0xb400007d2ab121a8 cached: 0/0M, 0/0% in use; allocs: 1, 0% recycled; transfers: 0, 0% unfetched
+12-11 22:08:48.428  6380  6463 W Codec2Client: query -- param skipped: index = 2415921170.
+12-11 22:08:48.428  6380  6465 D CCodecConfig: c2 config diff is   c2::u32 coded.bitrate.value = 4000000
+12-11 22:08:48.428  6380  6465 D CCodecConfig:   c2::float coded.frame-rate.value = 10
+12-11 22:08:48.428  6380  6465 D CCodecConfig:   c2::i64 coding.sync-frame-interval.value = 2000000
+12-11 22:08:48.428  6380  6465 D CCodecConfig:   c2::u32 raw.size.height = 800
+12-11 22:08:48.428  6380  6465 D CCodecConfig:   c2::u32 raw.size.width = 1280
+12-11 22:08:48.428  6380  6463 D CCodecBufferChannel: [c2.android.avc.encoder#357] Using basic input block pool with poolID 1 => got 1 - OK (0)
+12-11 22:08:48.428  6380  6460 D CCodec  : encoding statistics level = 0
+12-11 22:08:48.429  6380  6460 D CCodec  : setup formats input: AMessage(what = 0x00000000) = {
+12-11 22:08:48.429  6380  6460 D CCodec  :   Rect crop(0, 0, 1279, 799)
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t color-standard = 0
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t color-range = 0
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t color-transfer = 0
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t frame-rate = 10
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t height = 800
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t intra-refresh-period = 0
+12-11 22:08:48.429  6380  6460 D CCodec  :   string mime = "video/raw"
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t video-qp-average = 0
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t width = 1280
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t android._dataspace = 0
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t using-sw-read-often = 1
+12-11 22:08:48.429  6380  6460 D CCodec  :   int64_t android._C2MemoryUsage = 1
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t color-format = 21
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t android._color-format = 21
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t stride = 1280
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t slice-height = 800
+12-11 22:08:48.429  6380  6460 D CCodec  : }
+12-11 22:08:48.429  6380  6460 D CCodec  : setup formats output: AMessage(what = 0x00000000) = {
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t bitrate = 4000000
+12-11 22:08:48.429  6380  6460 D CCodec  :   Rect crop(0, 0, 1279, 799)
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t color-standard = 0
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t color-range = 0
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t color-transfer = 0
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t frame-rate = 10
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t height = 800
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t intra-refresh-period = 0
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t level = 4096
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t max-bitrate = 4000000
+12-11 22:08:48.429  6380  6460 D CCodec  :   string mime = "video/avc"
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t profile = 65536
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t video-qp-average = 0
+12-11 22:08:48.429  6380  6460 D CCodec  :   int32_t width = 1280
+12-11 22:08:48.429  6380  6460 D CCodec  : }
+12-11 22:08:48.429  6380  6460 I CCodecConfig: query failed after returning 13 values (BAD_INDEX)
+12-11 22:08:48.429  6380  6463 D C2Store : Using DMABUF Heaps
+12-11 22:08:48.429  6380  6461 D CCodecConfig: c2 config diff is   c2::u32 coded.bitrate.value = 4000000
+12-11 22:08:48.429  6380  6461 D CCodecConfig:   c2::float coded.frame-rate.value = 10
+12-11 22:08:48.429  6380  6461 D CCodecConfig:   c2::i64 coding.sync-frame-interval.value = 2000000
+12-11 22:08:48.429  6380  6461 D CCodecConfig:   c2::u32 raw.size.height = 800
+12-11 22:08:48.429  6380  6461 D CCodecConfig:   c2::u32 raw.size.width = 1280
+12-11 22:08:48.429  6380  6461 W ColorUtils: expected specified color aspects (0:0:0:0)
+12-11 22:08:48.431  6380  6465 W ColorUtils: expected specified color aspects (0:0:0:0)
+12-11 22:08:48.431  6380  6460 W Codec2Client: query -- param skipped: index = 1342179345.
+12-11 22:08:48.431  6380  6461 D BufferPoolAccessor2.0: Destruction - bufferpool2 0xb400007d2ab121a8 cached: 0/0M, 0/0% in use; allocs: 1, 0% recycled; transfers: 0, 0% unfetched
+12-11 22:08:48.431  6380  6460 W Codec2Client: query -- param skipped: index = 2415921170.
+12-11 22:08:48.431  6380  6461 D CCodec  : encoding statistics level = 0
+12-11 22:08:48.431  6380  6461 D CCodec  : setup formats input: AMessage(what = 0x00000000) = {
+12-11 22:08:48.431  6380  6461 D CCodec  :   Rect crop(0, 0, 1279, 799)
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t color-standard = 0
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t color-range = 0
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t color-transfer = 0
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t frame-rate = 10
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t height = 800
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t intra-refresh-period = 0
+12-11 22:08:48.431  6380  6461 D CCodec  :   string mime = "video/raw"
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t video-qp-average = 0
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t width = 1280
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t android._dataspace = 0
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t using-sw-read-often = 1
+12-11 22:08:48.431  6380  6461 D CCodec  :   int64_t android._C2MemoryUsage = 1
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t color-format = 21
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t android._color-format = 21
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t stride = 1280
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t slice-height = 800
+12-11 22:08:48.431  6380  6461 D CCodec  : }
+12-11 22:08:48.431  6380  6461 D CCodec  : setup formats output: AMessage(what = 0x00000000) = {
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t bitrate = 4000000
+12-11 22:08:48.431  6380  6461 D CCodec  :   Rect crop(0, 0, 1279, 799)
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t color-standard = 0
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t color-range = 0
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t color-transfer = 0
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t frame-rate = 10
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t height = 800
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t intra-refresh-period = 0
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t level = 4096
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t max-bitrate = 4000000
+12-11 22:08:48.431  6380  6461 D CCodec  :   string mime = "video/avc"
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t profile = 65536
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t video-qp-average = 0
+12-11 22:08:48.431  6380  6461 D CCodec  :   int32_t width = 1280
+12-11 22:08:48.431  6380  6461 D CCodec  : }
+12-11 22:08:48.431  6380  6460 D CCodecBufferChannel: [c2.android.avc.encoder#180] Using basic input block pool with poolID 1 => got 1 - OK (0)
+12-11 22:08:48.431  6380  6461 I CCodecConfig: query failed after returning 13 values (BAD_INDEX)
+12-11 22:08:48.433  6380  6460 I CCodecBufferChannel: [c2.android.avc.encoder#180] Created output block pool with allocatorID 16 => poolID 48 - OK
+12-11 22:08:48.433  6380  6460 D CCodecBufferChannel: [c2.android.avc.encoder#180] Configured output block pool ids 48 => OK
+12-11 22:08:48.433  6380  6463 I CCodecBufferChannel: [c2.android.avc.encoder#357] Created output block pool with allocatorID 16 => poolID 47 - OK
+12-11 22:08:48.434  6380  6461 W Codec2Client: query -- param skipped: index = 1342179345.
+12-11 22:08:48.434  6380  6461 W Codec2Client: query -- param skipped: index = 2415921170.
+12-11 22:08:48.434  6380  6463 D CCodecBufferChannel: [c2.android.avc.encoder#357] Configured output block pool ids 47 => OK
+12-11 22:08:48.434  6380  6461 D CCodecBufferChannel: [c2.android.avc.encoder#591] Using basic input block pool with poolID 1 => got 1 - OK (0)
+12-11 22:08:48.435  6380  6461 I CCodecBufferChannel: [c2.android.avc.encoder#591] Created output block pool with allocatorID 16 => poolID 49 - OK
+12-11 22:08:48.436  6380  6461 D CCodecBufferChannel: [c2.android.avc.encoder#591] Configured output block pool ids 49 => OK
+12-11 22:08:48.439  6380  6463 D CCodecBuffers: [c2.android.avc.encoder#357:2D-BB-Input] updating image-data
+12-11 22:08:48.439  6380  6463 D CCodecBuffers: [c2.android.avc.encoder#357:2D-BB-Input] updating stride = 1280, width: 1280, height: 800
+12-11 22:08:48.439  6380  6463 D CCodecBuffers: [c2.android.avc.encoder#357:2D-BB-Input] updating vstride = 800
+12-11 22:08:48.444  6380  6461 D CCodecBuffers: [c2.android.avc.encoder#591:2D-BB-Input] updating image-data
+12-11 22:08:48.444  6380  6461 D CCodecBuffers: [c2.android.avc.encoder#591:2D-BB-Input] updating stride = 1280, width: 1280, height: 800
+12-11 22:08:48.444  6380  6461 D CCodecBuffers: [c2.android.avc.encoder#591:2D-BB-Input] updating vstride = 800
+12-11 22:08:48.445  6380  6465 D CCodec  : encoding statistics level = 0
+12-11 22:08:48.445  6380  6465 D CCodec  : setup formats input: AMessage(what = 0x00000000) = {
+12-11 22:08:48.445  6380  6465 D CCodec  :   Rect crop(0, 0, 1279, 799)
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t color-standard = 0
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t color-range = 0
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t color-transfer = 0
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t frame-rate = 10
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t height = 800
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t intra-refresh-period = 0
+12-11 22:08:48.445  6380  6465 D CCodec  :   string mime = "video/raw"
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t video-qp-average = 0
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t width = 1280
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t android._dataspace = 0
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t using-sw-read-often = 1
+12-11 22:08:48.445  6380  6465 D CCodec  :   int64_t android._C2MemoryUsage = 1
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t color-format = 21
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t android._color-format = 21
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t stride = 1280
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t slice-height = 800
+12-11 22:08:48.445  6380  6465 D CCodec  : }
+12-11 22:08:48.445  6380  6465 D CCodec  : setup formats output: AMessage(what = 0x00000000) = {
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t bitrate = 4000000
+12-11 22:08:48.445  6380  6465 D CCodec  :   Rect crop(0, 0, 1279, 799)
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t color-standard = 0
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t color-range = 0
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t color-transfer = 0
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t frame-rate = 10
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t height = 800
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t intra-refresh-period = 0
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t level = 4096
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t max-bitrate = 4000000
+12-11 22:08:48.445  6380  6465 D CCodec  :   string mime = "video/avc"
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t profile = 65536
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t video-qp-average = 0
+12-11 22:08:48.445  6380  6465 D CCodec  :   int32_t width = 1280
+12-11 22:08:48.445  6380  6465 D CCodec  : }
+12-11 22:08:48.445  6380  6466 D BufferPoolAccessor2.0: Destruction - bufferpool2 0xb400007d2ab1b5a8 cached: 0/0M, 0/0% in use; allocs: 1, 0% recycled; transfers: 0, 0% unfetched
+12-11 22:08:48.446  6380  6465 I CCodecConfig: query failed after returning 13 values (BAD_INDEX)
+12-11 22:08:48.449  6380  6465 W Codec2Client: query -- param skipped: index = 1342179345.
+12-11 22:08:48.449  6380  6465 W Codec2Client: query -- param skipped: index = 2415921170.
+12-11 22:08:48.450  6380  6465 D CCodecBufferChannel: [c2.android.avc.encoder#766] Using basic input block pool with poolID 1 => got 1 - OK (0)
+12-11 22:08:48.451  6380  6465 I CCodecBufferChannel: [c2.android.avc.encoder#766] Created output block pool with allocatorID 16 => poolID 50 - OK
+12-11 22:08:48.451  6380  6465 D CCodecBufferChannel: [c2.android.avc.encoder#766] Configured output block pool ids 50 => OK
+12-11 22:08:48.454  6380  6460 D CCodecBuffers: [c2.android.avc.encoder#180:2D-BB-Input] updating image-data
+12-11 22:08:48.454  6380  6460 D CCodecBuffers: [c2.android.avc.encoder#180:2D-BB-Input] updating stride = 1280, width: 1280, height: 800
+12-11 22:08:48.454  6380  6460 D CCodecBuffers: [c2.android.avc.encoder#180:2D-BB-Input] updating vstride = 800
+12-11 22:08:48.462   459   919 W ResourceManagerService: Ignoring request to add new resource entry with value <= 0
+12-11 22:08:48.463   464  6469 D SimpleC2Component: Using output block pool with poolID 47 => got 47 - 0
+12-11 22:08:48.463   464  6469 D C2SoftAvcEnc: Params width 1280 height 800 level 41 colorFormat 0 bframes 0
+12-11 22:08:48.465  6380  6465 D CCodecBuffers: [c2.android.avc.encoder#766:2D-BB-Input] updating image-data
+12-11 22:08:48.465  6380  6465 D CCodecBuffers: [c2.android.avc.encoder#766:2D-BB-Input] updating stride = 1280, width: 1280, height: 800
+12-11 22:08:48.465  6380  6465 D CCodecBuffers: [c2.android.avc.encoder#766:2D-BB-Input] updating vstride = 800
+12-11 22:08:48.467   464  6469 E C2SoftAvcEnc: Unable to set air params = 0x1ad
+12-11 22:08:48.470  1742  5484 W MediaProvider: isAppCloneUserPair for user 0: false
+12-11 22:08:48.481   459   919 W ResourceManagerService: Ignoring request to add new resource entry with value <= 0
+12-11 22:08:48.484  1742 14612 W MediaProvider: isAppCloneUserPair for user 0: false
+12-11 22:08:48.489   459   919 W ResourceManagerService: Ignoring request to add new resource entry with value <= 0
+12-11 22:08:48.489   464  6470 D SimpleC2Component: Using output block pool with poolID 48 => got 48 - 0
+12-11 22:08:48.489   464  6470 D C2SoftAvcEnc: Params width 1280 height 800 level 41 colorFormat 0 bframes 0
+12-11 22:08:48.492   464  6471 D SimpleC2Component: Using output block pool with poolID 49 => got 49 - 0
+12-11 22:08:48.492   464  6471 D C2SoftAvcEnc: Params width 1280 height 800 level 41 colorFormat 0 bframes 0
+12-11 22:08:48.497   464  6471 E C2SoftAvcEnc: Unable to set air params = 0x1ad
+12-11 22:08:48.499  1742 15719 W MediaProvider: isAppCloneUserPair for user 0: false
+12-11 22:08:48.500  6380  6455 D MPEG4Writer: PreAllocation enabled
+12-11 22:08:48.502   464  6470 E C2SoftAvcEnc: Unable to set air params = 0x1ad
+12-11 22:08:48.502  6380  6453 D MPEG4Writer: PreAllocation enabled
+12-11 22:08:48.503  6380  6455 I EvsVideoRecorder: segment open /storage/emulated/0/DCIM/EVCam_Video/20261211_220848_left.mp4.tmp codec=AVC fmt=21 bitrate=4000000 fps=10 gop=2s
+12-11 22:08:48.505  6380  6455 D MPEG4Writer: fpathconf _PC_FILESIZEBITS:64
+12-11 22:08:48.505  6380  6455 D MPEG4Writer: File size limit set to 4503599627370495 bytes implicitly
+12-11 22:08:48.505  6380  6453 I EvsVideoRecorder: segment open /storage/emulated/0/DCIM/EVCam_Video/20261211_220848_back.mp4.tmp codec=AVC fmt=21 bitrate=4000000 fps=10 gop=2s
+12-11 22:08:48.507  6380  6455 D MPEG4Writer: MP4WtrCtrlHlpLooper Started
+12-11 22:08:48.507  6380  6455 I MPEG4Writer: limits: 4503599627370495/0 bytes/us, bit rate: -1 bps and the estimated moov size 3192 bytes
+12-11 22:08:48.513   459   919 W ResourceManagerService: Ignoring request to add new resource entry with value <= 0
+12-11 22:08:48.513   464  6472 D SimpleC2Component: Using output block pool with poolID 50 => got 50 - 0
+12-11 22:08:48.513   464  6472 D C2SoftAvcEnc: Params width 1280 height 800 level 41 colorFormat 0 bframes 0
+12-11 22:08:48.523  1742 15719 W MediaProvider: isAppCloneUserPair for user 0: false
+12-11 22:08:48.525 30432  6451 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService started execution. cause:9 exec_start_elapsed_seconds: 1426 [CONTEXT service_id=218 ]
+12-11 22:08:48.529   464  6472 E C2SoftAvcEnc: Unable to set air params = 0x1ad
+12-11 22:08:48.518  6380  6454 D MPEG4Writer: PreAllocation enabled
+12-11 22:08:48.529  6380  6453 D MPEG4Writer: fpathconf _PC_FILESIZEBITS:64
+12-11 22:08:48.529  6380  6453 D MPEG4Writer: File size limit set to 4503599627370495 bytes implicitly
+12-11 22:08:48.529  6380  6453 D MPEG4Writer: MP4WtrCtrlHlpLooper Started
+12-11 22:08:48.529  6380  6453 I MPEG4Writer: limits: 4503599627370495/0 bytes/us, bit rate: -1 bps and the estimated moov size 3192 bytes
+12-11 22:08:48.529  6380  6454 I EvsVideoRecorder: segment open /storage/emulated/0/DCIM/EVCam_Video/20261211_220848_right.mp4.tmp codec=AVC fmt=21 bitrate=4000000 fps=10 gop=2s
+12-11 22:08:48.534  6380  6454 D MPEG4Writer: fpathconf _PC_FILESIZEBITS:64
+12-11 22:08:48.534  6380  6454 D MPEG4Writer: File size limit set to 4503599627370495 bytes implicitly
+12-11 22:08:48.534  6380  6454 D MPEG4Writer: MP4WtrCtrlHlpLooper Started
+12-11 22:08:48.534  6380  6454 I MPEG4Writer: limits: 4503599627370495/0 bytes/us, bit rate: -1 bps and the estimated moov size 3192 bytes
+12-11 22:08:48.539  6380  6456 D MPEG4Writer: PreAllocation enabled
+12-11 22:08:48.540  6380  6456 I EvsVideoRecorder: segment open /storage/emulated/0/DCIM/EVCam_Video/20261211_220848_front.mp4.tmp codec=AVC fmt=21 bitrate=4000000 fps=10 gop=2s
+12-11 22:08:48.541  6380  6456 D MPEG4Writer: fpathconf _PC_FILESIZEBITS:64
+12-11 22:08:48.542  6380  6456 D MPEG4Writer: File size limit set to 4503599627370495 bytes implicitly
+12-11 22:08:48.542  6380  6456 D MPEG4Writer: MP4WtrCtrlHlpLooper Started
+12-11 22:08:48.542  6380  6456 I MPEG4Writer: limits: 4503599627370495/0 bytes/us, bit rate: -1 bps and the estimated moov size 3192 bytes
+12-11 22:08:48.552 30432  5315 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService finished executing. cause:9 result: 1 elapsed_millis: 38 uptime_millis: 38 exec_start_elapsed_seconds: 1426 [CONTEXT service_id=218 ]
+12-11 22:08:48.554  6380  6484 I MPEG4Writer: setStartTimestampUs: 0
+12-11 22:08:48.554  6380  6484 I MPEG4Writer: Earliest track starting time: 0
+12-11 22:08:48.559  6380  6487 I MPEG4Writer: setStartTimestampUs: 0
+12-11 22:08:48.559  6380  6487 I MPEG4Writer: Earliest track starting time: 0
+12-11 22:08:48.559  6380  6475 I MPEG4Writer: setStartTimestampUs: 0
+12-11 22:08:48.559  6380  6475 I MPEG4Writer: Earliest track starting time: 0
+12-11 22:08:48.565  6380  6493 I MPEG4Writer: setStartTimestampUs: 0
+12-11 22:08:48.565  6380  6493 I MPEG4Writer: Earliest track starting time: 0
+12-11 22:08:48.570 30432 30563 I NetworkScheduler: ignoring stale queue check message
+12-11 22:08:48.697  6380  6407 D EGL_emulation: app_time_stats: avg=54.74ms min=7.23ms max=250.54ms count=18
+12-11 22:08:48.766   159   159 I logd    : logdr: UID=0 GID=0 PID=6512 n tail=0 logMask=99 pid=0 start=0ns deadline=0ns
+12-11 22:08:49.459  6523  6526 I MockEvSource: sent=2600 frame=2600 clients=1
+12-11 22:08:49.595   545  3499 E TaskPersister: File error accessing recents directory (directory doesn't exist?).
+12-11 22:08:49.768  6380  6407 D EGL_emulation: app_time_stats: avg=51.00ms min=28.40ms max=71.80ms count=21
+12-11 22:08:49.908  6380  6433 D AvmForegroundMonitor: VIDEO_REQUEST_AVM=1
+12-11 22:08:49.909  6380  6433 D AvmForegroundMonitor: AVM active: VIDEO_REQUEST_AVM edge
+12-11 22:08:49.909  6380  6433 I AvmGate : gate IDLE -> PENDING confirmed=true active=true state=PENDING idleMs=0 samples=37
+12-11 22:08:49.911  6380  6433 I EvsRecordingService: AVM gate IDLE -> PENDING prop=true latch=true acc=false top=false usage=false settle=-1ms
+12-11 22:08:49.912  6380  6433 W EvsRecordingService: AVM foreground, pause EVS recording: prop=true latch=true acc=false top=false usage=false settle=-1ms
+12-11 22:08:50.117  1731  2088 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-11 22:08:50.117  1731  2088 W AiAiEcho: SmartspaceNotificationPredictor no parser can handle this notification or notification is invalid
+12-11 22:08:50.136   901   992 D EGL_emulation: app_time_stats: avg=1066.43ms min=50.20ms max=2082.66ms count=2
+12-11 22:08:50.150   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:08:50.151   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:08:50.162   464   896 D BufferPoolAccessor2.0: evictor expired: 1, evicted: 0
+12-11 22:08:50.291  6380  6450 I EvsFrameSource: source daemon -> none (avm-active) hookFresh=false daemonFresh=true gate=BUSY
+12-11 22:08:50.541  6380  6433 I EvsCaptureStarter: direct su available=false path=null error=su: sh: su: inaccessible or not found; /system/xbin/su: sh: /system/xbin/su: inaccessible or not found; /system/bin/su: sh: /system/bin/su: inaccessible or not found; /sbin/su: sh: /sbin/su: inaccessible or not found; /su/bin/su: sh: /su/bin/su: inaccessible or not found; /debug_ramdisk/su: sh: /debug_ramdisk/su: inaccessible or not found; 
+12-11 22:08:50.542  6380  6433 I EvsCaptureStarter: stopping daemon via local adb
+12-11 22:08:50.544  6380  6433 D TrafficStats: tagSocket(157) with statsTag=0xffffffff, statsUid=-1
+12-11 22:08:50.545  1662  6729 I adbd    : host-17: read thread spawning
+12-11 22:08:50.545  1662  6730 I adbd    : host-17: write thread spawning
+12-11 22:08:50.546  1662  1662 I adbd    : host-17: already offline
+12-11 22:08:50.546  1662  1662 I adbd    : authentication not required
+12-11 22:08:50.570  6380  6433 I AdbLocalShell: adb command done: DAEMON_STOPPED
+12-11 22:08:50.571  1662  6729 I adbd    : host-17: read failed: Success
+12-11 22:08:50.571  1662  6729 I adbd    : host-17: connection terminated: read failed
+12-11 22:08:50.571  6380  6433 I EvsCaptureStarter: daemon stop output: DAEMON_STOPPED
+12-11 22:08:50.571  1662  1662 I adbd    : host-17: offline
+12-11 22:08:50.571  1662  1662 I adbd    : destroying transport host-17
+12-11 22:08:50.571  1662  1662 I adbd    : BlockingConnectionAdapter(host-17): stopping
+12-11 22:08:50.568  6380  6380 I EvsAvmWatch: type=1400 audit(0.0:1754): avc:  denied  { read } for  scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:r:runas_app:s0:c192,c256,c512,c768 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:08:50.573  1662  1662 I adbd    : BlockingConnectionAdapter(host-17): stopped
+12-11 22:08:50.573  1662  1662 I adbd    : BlockingConnectionAdapter(host-17): destructing
+12-11 22:08:50.573  1662  1662 I adbd    : BlockingConnectionAdapter(host-17): already stopped
+12-11 22:08:50.572  6380  6380 I EvsAvmWatch: type=1400 audit(0.0:1755): avc:  denied  { search } for  name="18645" dev="proc" ino=85709 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:r:runas_app:s0:c192,c256,c512,c768 tclass=dir permissive=1 app=com.kooo.evcam
+12-11 22:08:50.572  6380  6380 I EvsAvmWatch: type=1400 audit(0.0:1756): avc:  denied  { open } for  path="/proc/18645/cmdline" dev="proc" ino=85729 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:r:runas_app:s0:c192,c256,c512,c768 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:08:50.572  6380  6380 I EvsAvmWatch: type=1400 audit(0.0:1757): avc:  denied  { getattr } for  path="/proc/18645/cmdline" dev="proc" ino=85729 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:r:runas_app:s0:c192,c256,c512,c768 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:08:50.598  6380  6457 D CCodecBufferChannel: [c2.android.avc.encoder#180] MediaCodec discarded an unknown buffer
+12-11 22:08:50.598  6380  6457 D CCodecBufferChannel: [c2.android.avc.encoder#180] MediaCodec discarded an unknown buffer
+12-11 22:08:50.599  6380  6457 D CCodecBufferChannel: [c2.android.avc.encoder#180] MediaCodec discarded an unknown buffer
+12-11 22:08:50.599  6380  6457 D CCodecBufferChannel: [c2.android.avc.encoder#180] MediaCodec discarded an unknown buffer
+12-11 22:08:50.603  6380  6453 D MPEG4Writer: reset()
+12-11 22:08:50.603  6380  6453 D MPEG4Writer: Video track stopping. Stop source
+12-11 22:08:50.603  6380  6453 D MPEG4Writer: Video track source stopping
+12-11 22:08:50.603  6380  6453 D MPEG4Writer: Video track source stopped
+12-11 22:08:50.603  6380  6484 V MediaWriter: Track event err/info msg:101, trackId:1, type:1000,val:-1011
+12-11 22:08:50.603  6380  6484 I MPEG4Writer: Received total/0-length (18/0) buffers and encoded 18 frames. - Video
+12-11 22:08:50.603  6380  6453 D MPEG4Writer: Video track stopped. Status:0. Stop source
+12-11 22:08:50.603  6380  6482 D MPEG4Writer: 0 chunks are written in the last batch
+12-11 22:08:50.603  6380  6453 D MPEG4Writer: WriterThread stopped. Status:0
+12-11 22:08:50.603  6380  6453 I MPEG4Writer: Adjust the moov start time from 0 us -> 0 us
+12-11 22:08:50.603  6380  6453 I MPEG4Writer: MOOV atom was written to the file
+12-11 22:08:50.603  6380  6453 D MPEG4Writer: release()
+12-11 22:08:50.603  6380  6453 D MPEG4Writer: ftruncate mPreAllocateFileEndOffset:822858 mOffset:855 mMdatEndOffset:821350 diff:1508
+12-11 22:08:50.605  6380  6460 I hw-BpHwBinder: onLastStrongRef automatically unlinking death recipients
+12-11 22:08:50.605   464   487 I hw-BpHwBinder: onLastStrongRef automatically unlinking death recipients
+12-11 22:08:50.606  6380  6457 D MediaCodec: flushMediametrics
+12-11 22:08:50.607  6380  6457 D MediaCodec: flushMediametrics
+12-11 22:08:50.607  6380  6457 W MediaCodec: no metrics handle found
+12-11 22:08:50.626  6380  6453 D MPEG4Writer: final fsync() takes 22 ms, file size 821350
+12-11 22:08:50.627  6380  6453 D MPEG4Writer: MP4WtrCtrlHlpLooper stopped
+12-11 22:08:50.627  6380  6453 D MPEG4Writer: Top 5 write durations(microseconds): #1:17 #2:19 #3:25 #4:30 #5:31
+12-11 22:08:50.627  6380  6453 D MPEG4Writer: reset()
+12-11 22:08:50.627  6380  6453 D MPEG4Writer: Video track stopping. Stop source
+12-11 22:08:50.627  6380  6453 E MPEG4Writer: Stop() called but track is not started or stopped
+12-11 22:08:50.630  6380  6453 I EvsVideoRecorder: segment close /storage/emulated/0/DCIM/EVCam_Video/20261211_220848_back.mp4 size=821350
+12-11 22:08:50.645  6380  6458 D CCodecBufferChannel: [c2.android.avc.encoder#591] MediaCodec discarded an unknown buffer
+12-11 22:08:50.645  6380  6458 D CCodecBufferChannel: [c2.android.avc.encoder#591] MediaCodec discarded an unknown buffer
+12-11 22:08:50.645  6380  6458 D CCodecBufferChannel: [c2.android.avc.encoder#591] MediaCodec discarded an unknown buffer
+12-11 22:08:50.645  6380  6458 D CCodecBufferChannel: [c2.android.avc.encoder#591] MediaCodec discarded an unknown buffer
+12-11 22:08:50.646 30432  6451 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService started execution. cause:9 exec_start_elapsed_seconds: 1428 [CONTEXT service_id=218 ]
+12-11 22:08:50.646  6380  6454 D MPEG4Writer: reset()
+12-11 22:08:50.646  6380  6454 D MPEG4Writer: Video track stopping. Stop source
+12-11 22:08:50.646  6380  6454 D MPEG4Writer: Video track source stopping
+12-11 22:08:50.646  6380  6454 D MPEG4Writer: Video track source stopped
+12-11 22:08:50.646  6380  6487 V MediaWriter: Track event err/info msg:101, trackId:1, type:1000,val:-1011
+12-11 22:08:50.646  6380  6487 I MPEG4Writer: Received total/0-length (18/0) buffers and encoded 18 frames. - Video
+12-11 22:08:50.646  6380  6454 D MPEG4Writer: Video track stopped. Status:0. Stop source
+12-11 22:08:50.646  6380  6485 D MPEG4Writer: 0 chunks are written in the last batch
+12-11 22:08:50.646  6380  6454 D MPEG4Writer: WriterThread stopped. Status:0
+12-11 22:08:50.646  6380  6454 I MPEG4Writer: Adjust the moov start time from 0 us -> 0 us
+12-11 22:08:50.646  6380  6454 I MPEG4Writer: MOOV atom was written to the file
+12-11 22:08:50.646  6380  6454 D MPEG4Writer: release()
+12-11 22:08:50.646  6380  6454 D MPEG4Writer: ftruncate mPreAllocateFileEndOffset:902539 mOffset:855 mMdatEndOffset:901031 diff:1508
+12-11 22:08:50.648  6380  6461 I hw-BpHwBinder: onLastStrongRef automatically unlinking death recipients
+12-11 22:08:50.648   464   488 I hw-BpHwBinder: onLastStrongRef automatically unlinking death recipients
+12-11 22:08:50.650  6380  6449 W EvsRawClient: socket closed by hook
+12-11 22:08:50.650  6380  6454 D MPEG4Writer: final fsync() takes 3 ms, file size 901031
+12-11 22:08:50.651  6380  6449 I EvsRecordingService: recording evs connected=false
+12-11 22:08:50.651 30432  5315 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService finished executing. cause:9 result: 1 elapsed_millis: 7 uptime_millis: 7 exec_start_elapsed_seconds: 1428 [CONTEXT service_id=218 ]
+12-11 22:08:50.653  6380  6449 I MainActivity: EVS raw stream connected=false
+12-11 22:08:50.656  6523  6523 I MockEvSource: mock source exit
+12-11 22:08:50.657  6380  6454 D MPEG4Writer: MP4WtrCtrlHlpLooper stopped
+12-11 22:08:50.657  6380  6454 D MPEG4Writer: Top 5 write durations(microseconds): #1:22 #2:28 #3:31 #4:35 #5:35
+12-11 22:08:50.657  6380  6454 D MPEG4Writer: reset()
+12-11 22:08:50.657  6380  6454 D MPEG4Writer: Video track stopping. Stop source
+12-11 22:08:50.657  6380  6454 E MPEG4Writer: Stop() called but track is not started or stopped
+12-11 22:08:50.661     1     1 I init    : Untracked pid 6523 exited with status 0
+12-11 22:08:50.661     1     1 I init    : Untracked pid 6523 did not have an associated service entry and will not be reaped
+12-11 22:08:50.658  6380  6458 D MediaCodec: flushMediametrics
+12-11 22:08:50.659  6380  6458 D MediaCodec: flushMediametrics
+12-11 22:08:50.659  6380  6458 W MediaCodec: no metrics handle found
+12-11 22:08:50.661  6380  6454 I EvsVideoRecorder: segment close /storage/emulated/0/DCIM/EVCam_Video/20261211_220848_right.mp4 size=901031
+12-11 22:08:50.664  6380  6459 D CCodecBufferChannel: [c2.android.avc.encoder#357] MediaCodec discarded an unknown buffer
+12-11 22:08:50.665  6380  6459 D CCodecBufferChannel: [c2.android.avc.encoder#357] MediaCodec discarded an unknown buffer
+12-11 22:08:50.668  6380  6459 D CCodecBufferChannel: [c2.android.avc.encoder#357] MediaCodec discarded an unknown buffer
+12-11 22:08:50.668  6380  6459 D CCodecBufferChannel: [c2.android.avc.encoder#357] MediaCodec discarded an unknown buffer
+12-11 22:08:50.668  6380  6455 D MPEG4Writer: reset()
+12-11 22:08:50.668  6380  6455 D MPEG4Writer: Video track stopping. Stop source
+12-11 22:08:50.668  6380  6455 D MPEG4Writer: Video track source stopping
+12-11 22:08:50.669  6380  6455 D MPEG4Writer: Video track source stopped
+12-11 22:08:50.669  6380  6475 V MediaWriter: Track event err/info msg:101, trackId:1, type:1000,val:-1011
+12-11 22:08:50.669  6380  6475 I MPEG4Writer: Received total/0-length (18/0) buffers and encoded 18 frames. - Video
+12-11 22:08:50.669  6380  6455 D MPEG4Writer: Video track stopped. Status:0. Stop source
+12-11 22:08:50.669  6380  6473 D MPEG4Writer: 0 chunks are written in the last batch
+12-11 22:08:50.669  6380  6455 D MPEG4Writer: WriterThread stopped. Status:0
+12-11 22:08:50.669  6380  6455 I MPEG4Writer: Adjust the moov start time from 0 us -> 0 us
+12-11 22:08:50.669  6380  6455 I MPEG4Writer: MOOV atom was written to the file
+12-11 22:08:50.669  6380  6455 D MPEG4Writer: release()
+12-11 22:08:50.669  6380  6455 D MPEG4Writer: ftruncate mPreAllocateFileEndOffset:774654 mOffset:855 mMdatEndOffset:773146 diff:1508
+12-11 22:08:50.670  6380  6463 I hw-BpHwBinder: onLastStrongRef automatically unlinking death recipients
+12-11 22:08:50.671  6380  6459 D MediaCodec: flushMediametrics
+12-11 22:08:50.671   464   904 I hw-BpHwBinder: onLastStrongRef automatically unlinking death recipients
+12-11 22:08:50.671  6380  6459 D MediaCodec: flushMediametrics
+12-11 22:08:50.671  6380  6459 W MediaCodec: no metrics handle found
+12-11 22:08:50.674  6380  6455 D MPEG4Writer: final fsync() takes 4 ms, file size 773146
+12-11 22:08:50.675  6380  6455 D MPEG4Writer: MP4WtrCtrlHlpLooper stopped
+12-11 22:08:50.675  6380  6455 D MPEG4Writer: Top 5 write durations(microseconds): #1:19 #2:25 #3:25 #4:41 #5:48
+12-11 22:08:50.675  6380  6455 D MPEG4Writer: reset()
+12-11 22:08:50.675  6380  6455 D MPEG4Writer: Video track stopping. Stop source
+12-11 22:08:50.675  6380  6455 E MPEG4Writer: Stop() called but track is not started or stopped
+12-11 22:08:50.679 30432  5314 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService started execution. cause:9 exec_start_elapsed_seconds: 1428 [CONTEXT service_id=218 ]
+12-11 22:08:50.682 30432  6451 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService finished executing. cause:9 result: 1 elapsed_millis: 8 uptime_millis: 8 exec_start_elapsed_seconds: 1428 [CONTEXT service_id=218 ]
+12-11 22:08:50.685  6380  6455 I EvsVideoRecorder: segment close /storage/emulated/0/DCIM/EVCam_Video/20261211_220848_left.mp4 size=773146
+12-11 22:08:50.690  6380  6464 D CCodecBufferChannel: [c2.android.avc.encoder#766] MediaCodec discarded an unknown buffer
+12-11 22:08:50.690  6380  6464 D CCodecBufferChannel: [c2.android.avc.encoder#766] MediaCodec discarded an unknown buffer
+12-11 22:08:50.690  6380  6464 D CCodecBufferChannel: [c2.android.avc.encoder#766] MediaCodec discarded an unknown buffer
+12-11 22:08:50.691  6380  6464 D CCodecBufferChannel: [c2.android.avc.encoder#766] MediaCodec discarded an unknown buffer
+12-11 22:08:50.692  6380  6456 D MPEG4Writer: reset()
+12-11 22:08:50.692  6380  6456 D MPEG4Writer: Video track stopping. Stop source
+12-11 22:08:50.692  6380  6456 D MPEG4Writer: Video track source stopping
+12-11 22:08:50.692  6380  6456 D MPEG4Writer: Video track source stopped
+12-11 22:08:50.692  6380  6493 V MediaWriter: Track event err/info msg:101, trackId:1, type:1000,val:-1011
+12-11 22:08:50.692  6380  6493 I MPEG4Writer: Received total/0-length (18/0) buffers and encoded 18 frames. - Video
+12-11 22:08:50.692  6380  6456 D MPEG4Writer: Video track stopped. Status:0. Stop source
+12-11 22:08:50.692  6380  6491 D MPEG4Writer: 0 chunks are written in the last batch
+12-11 22:08:50.693  6380  6456 D MPEG4Writer: WriterThread stopped. Status:0
+12-11 22:08:50.693  6380  6456 I MPEG4Writer: Adjust the moov start time from 0 us -> 0 us
+12-11 22:08:50.693  6380  6456 I MPEG4Writer: MOOV atom was written to the file
+12-11 22:08:50.693  6380  6456 D MPEG4Writer: release()
+12-11 22:08:50.693  6380  6456 D MPEG4Writer: ftruncate mPreAllocateFileEndOffset:1088446 mOffset:855 mMdatEndOffset:1086938 diff:1508
+12-11 22:08:50.695  6380  6465 I hw-BpHwBinder: onLastStrongRef automatically unlinking death recipients
+12-11 22:08:50.695   464  7165 I hw-BpHwBinder: onLastStrongRef automatically unlinking death recipients
+12-11 22:08:50.695   464  7165 I hw-BpHwBinder: onLastStrongRef automatically unlinking death recipients
+12-11 22:08:50.695  6380  6464 D MediaCodec: flushMediametrics
+12-11 22:08:50.696  6380  6464 D MediaCodec: flushMediametrics
+12-11 22:08:50.697  6380  6464 W MediaCodec: no metrics handle found
+12-11 22:08:50.701  6380  6456 D MPEG4Writer: final fsync() takes 8 ms, file size 1086938
+12-11 22:08:50.701  6380  6456 D MPEG4Writer: MP4WtrCtrlHlpLooper stopped
+12-11 22:08:50.701  6380  6456 D MPEG4Writer: Top 5 write durations(microseconds): #1:32 #2:38 #3:44 #4:54 #5:132
+12-11 22:08:50.702  6380  6456 D MPEG4Writer: reset()
+12-11 22:08:50.702  6380  6456 D MPEG4Writer: Video track stopping. Stop source
+12-11 22:08:50.702  6380  6456 E MPEG4Writer: Stop() called but track is not started or stopped
+12-11 22:08:50.711  6380  6456 I EvsVideoRecorder: segment close /storage/emulated/0/DCIM/EVCam_Video/20261211_220848_front.mp4 size=1086938
+12-11 22:08:50.711  6380  6433 I EvsRecordingManager: EVS recording stopped
+12-11 22:08:50.816  6380  6433 I AvmGate : gate PENDING -> ACTIVE confirmed=true active=true state=ACTIVE idleMs=0 samples=38
+12-11 22:08:50.818  6380  6433 I EvsRecordingService: AVM gate PENDING -> ACTIVE prop=true latch=true acc=false top=false usage=false settle=-1ms
+12-11 22:08:50.857  1731  2088 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-11 22:08:50.857  1731  2088 W AiAiEcho: SmartspaceNotificationPredictor no parser can handle this notification or notification is invalid
+12-11 22:08:50.884   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:08:50.884   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:08:50.917  1731  2088 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-11 22:08:50.917  1731  2088 W AiAiEcho: SmartspaceNotificationPredictor no parser can handle this notification or notification is invalid
+12-11 22:08:50.967   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:08:50.967   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:08:51.045   901   901 D StatusBarIconController: ignoring old pipeline callbacks, because the new mobile icons are enabled
+12-11 22:08:51.162   464   896 D BufferPoolAccessor2.0: evictor expired: 3, evicted: 0
+12-11 22:08:51.536  1074  5311 D TrafficStats: tagSocket(5) with statsTag=0xffffff81, statsUid=-1
+12-11 22:08:51.572  6380  6380 I SystemMonitor: type=1400 audit(0.0:1758): avc:  denied  { read } for  name="type" dev="sysfs" ino=24122 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:sysfs:s0 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:08:51.572  6380  6380 I SystemMonitor: type=1400 audit(0.0:1759): avc:  denied  { open } for  path="/sys/devices/virtual/thermal/thermal_zone0/type" dev="sysfs" ino=24122 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:sysfs:s0 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:08:51.572  6380  6380 I SystemMonitor: type=1400 audit(0.0:1760): avc:  denied  { getattr } for  path="/sys/devices/virtual/thermal/thermal_zone0/type" dev="sysfs" ino=24122 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:sysfs:s0 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:08:51.585  6380  6743 D ProfileInstaller: Installing profile for com.kooo.evcam
+12-11 22:08:51.588  6380  6407 D EGL_emulation: app_time_stats: avg=85.70ms min=10.61ms max=884.15ms count=21
+12-11 22:08:51.933  6380  6433 D AvmForegroundMonitor: AVM active: VIDEO_REQUEST_AVM edge
+12-11 22:08:52.655  6380  6449 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:08:52.770  1098  1382 D BtGatt.ScanManager: uid 10128 isForeground true scanMode -1
+12-11 22:08:52.770  1098  1382 D BtGatt.ScanManager: uid 10128 isForeground true scanMode -1
+12-11 22:08:53.039   901   901 D StatusBarIconController: ignoring old pipeline callback because the new wifi icon is enabled
+12-11 22:08:53.431  6380  6467 D BufferPoolAccessor2.0: evictor expired: 3, evicted: 0
+12-11 22:08:53.790  1918  2514 W A       : v2 eligibility check failed
+12-11 22:08:53.790  1918  2514 W A       : com.google.android.libraries.search.r.a.b: com.google.frameworks.client.data.android.ac: Http networking stack error
+12-11 22:08:53.790  1918  2514 W A       : 	at com.google.android.libraries.search.r.a.f.apply(PG:3)
+12-11 22:08:53.790  1918  2514 W A       : 	at com.google.apps.tiktok.tracing.ew.apply(PG:3)
+12-11 22:08:53.790  1918  2514 W A       : 	at com.google.common.w.a.a.e(PG:2)
+12-11 22:08:53.790  1918  2514 W A       : 	at com.google.common.w.a.c.run(PG:11)
+12-11 22:08:53.790  1918  2514 W A       : 	at com.google.android.libraries.i.z.run(PG:1)
+12-11 22:08:53.790  1918  2514 W A       : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-11 22:08:53.790  1918  2514 W A       : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-11 22:08:53.790  1918  2514 W A       : 	at com.google.android.libraries.i.h.run(PG:2)
+12-11 22:08:53.790  1918  2514 W A       : 	at java.lang.Thread.run(Thread.java:1012)
+12-11 22:08:53.790  1918  2514 W A       : 	at com.google.android.libraries.i.ai.run(PG:5)
+12-11 22:08:53.790  1918  2514 W A       : Caused by: com.google.frameworks.client.data.android.ac: Http networking stack error
+12-11 22:08:53.790  1918  2514 W A       : 	at com.google.frameworks.client.data.android.y.run(PG:7)
+12-11 22:08:53.790  1918  2514 W A       : 	... 6 more
+12-11 22:08:53.790  1918  2514 W A       : Caused by: is: Exception in CronetUrlRequest: net::ERR_QUIC_PROTOCOL_ERROR, ErrorCode=10, InternalErrorCode=-356, Retryable=false, QuicDetailedErrorCode=25
+12-11 22:08:53.790  1918  2514 W A       : 	at org.chromium.net.impl.CronetUrlRequest.onError(:com.google.android.gms.dynamite_cronetdynamite@231818044@23.18.18 (190400-0):2)
+12-11 22:08:53.969  6380  6433 D AvmForegroundMonitor: VIDEO_REQUEST_AVM=0
+12-11 22:08:53.972  6380  6433 I AvmGate : gate ACTIVE -> SETTLING confirmed=false active=false state=SETTLING idleMs=105 samples=69
+12-11 22:08:53.973  6380  6433 I EvsRecordingService: AVM gate ACTIVE -> SETTLING prop=false latch=false acc=false top=false usage=false settle=-1ms
+12-11 22:08:54.435  6380  6467 D BufferPoolAccessor2.0: evictor expired: 1, evicted: 0
+12-11 22:08:54.657  6380  6449 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:08:55.612   545  2756 D CompatibilityChangeReporter: Compat change id reported: 197654537; UID 10192; state: ENABLED
+12-11 22:08:55.708  6380  6407 D EGL_emulation: app_time_stats: avg=2060.34ms min=98.51ms max=4022.17ms count=2
+12-11 22:08:56.166   464   896 D BufferPoolAccessor2.0: bufferpool2 0xb400007186e62788 : 0(0 size) total buffers - 0(0 size) used buffers - 17/18 (recycle/alloc) - 1/18 (fetch/transfer)
+12-11 22:08:56.166   464   896 D BufferPoolAccessor2.0: bufferpool2 0xb400007186e64c88 : 0(0 size) total buffers - 0(0 size) used buffers - 17/18 (recycle/alloc) - 1/18 (fetch/transfer)
+12-11 22:08:56.166   464   896 D BufferPoolAccessor2.0: bufferpool2 0xb400007186e63a08 : 0(0 size) total buffers - 0(0 size) used buffers - 17/18 (recycle/alloc) - 1/18 (fetch/transfer)
+12-11 22:08:56.166   464   896 D BufferPoolAccessor2.0: bufferpool2 0xb400007186e62c28 : 0(0 size) total buffers - 0(0 size) used buffers - 17/18 (recycle/alloc) - 1/18 (fetch/transfer)
+12-11 22:08:56.166   464   896 D BufferPoolAccessor2.0: evictor expired: 4, evicted: 4
+12-11 22:08:56.661  6380  6449 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:08:57.956  6380  6433 I AvmGate : gate SETTLING -> IDLE confirmed=false active=false state=IDLE idleMs=4090 samples=108
+12-11 22:08:57.959  6380  6433 I EvsRecordingService: AVM gate SETTLING -> IDLE prop=false latch=false acc=false top=false usage=false settle=-1ms
+12-11 22:08:57.961  6380  6433 I EvsRecordingService: AVM left, wait stable then resume EVS: prop=false latch=false acc=false top=false usage=false settle=-1ms
+12-11 22:08:57.992  6380  6747 W com.kooo.evcam: Accessing hidden method Landroid/os/ServiceManager;->listServices()[Ljava/lang/String; (unsupported, reflection, allowed)
+12-11 22:08:58.001  6380  6747 W com.kooo.evcam: Accessing hidden method Landroid/os/ServiceManager;->getService(Ljava/lang/String;)Landroid/os/IBinder; (unsupported, reflection, allowed)
+12-11 22:08:58.000  6380  6380 I CameraDiagStart: type=1400 audit(0.0:1761): avc:  denied  { read } for  name="/" dev="tmpfs" ino=1 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:device:s0 tclass=dir permissive=1 app=com.kooo.evcam
+12-11 22:08:58.000  6380  6380 I CameraDiagStart: type=1400 audit(0.0:1762): avc:  denied  { open } for  path="/dev" dev="tmpfs" ino=1 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:device:s0 tclass=dir permissive=1 app=com.kooo.evcam
+12-11 22:08:58.008  6748  6748 I getprop : type=1400 audit(0.0:1763): avc:  denied  { open } for  path="/dev/__properties__/u:object_r:aac_drc_prop:s0" dev="tmpfs" ino=46 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:aac_drc_prop:s0 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:08:58.008  6748  6748 I getprop : type=1400 audit(0.0:1764): avc:  denied  { getattr } for  path="/dev/__properties__/u:object_r:aac_drc_prop:s0" dev="tmpfs" ino=46 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:aac_drc_prop:s0 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:08:58.008  6748  6748 I getprop : type=1400 audit(0.0:1765): avc:  denied  { map } for  path="/dev/__properties__/u:object_r:aac_drc_prop:s0" dev="tmpfs" ino=46 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:aac_drc_prop:s0 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:08:58.014  6748  6748 W audit   : audit_lost=1590 audit_rate_limit=5 audit_backlog_limit=64
+12-11 22:08:58.014  6748  6748 E audit   : rate limit exceeded
+12-11 22:08:58.059   452   514 W ServiceManagerCppClient: Permission failure: android.permission.DUMP from uid=10192 pid=6749
+12-11 22:08:58.171  1731  2088 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-11 22:08:58.171  1731  2088 W AiAiEcho: SmartspaceNotificationPredictor no parser can handle this notification or notification is invalid
+12-11 22:08:58.172  6380  6747 D TrafficStats: tagSocket(132) with statsTag=0xffffffff, statsUid=-1
+12-11 22:08:58.174  1662  6753 I adbd    : host-28: write thread spawning
+12-11 22:08:58.174  1662  6752 I adbd    : host-28: read thread spawning
+12-11 22:08:58.174  1662  1662 I adbd    : host-28: already offline
+12-11 22:08:58.174  1662  1662 I adbd    : authentication not required
+12-11 22:08:58.188   901   992 D EGL_emulation: app_time_stats: avg=1341.94ms min=32.56ms max=7201.04ms count=6
+12-11 22:08:58.201   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:08:58.202   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:08:58.248  6757  6757 E lshal   : We failed to parse the pointer, so we can't add the refPids
+12-11 22:08:58.355  6757  6757 I lshal   : getDeviceHalManifest: Reading VINTF information.
+12-11 22:08:58.364  6757  6757 I lshal   : getDeviceHalManifest: Successfully processed VINTF information
+12-11 22:08:58.364  6757  6757 I lshal   : getFrameworkHalManifest: Reading VINTF information.
+12-11 22:08:58.367  6757  6757 I lshal   : getFrameworkHalManifest: Successfully processed VINTF information
+12-11 22:08:58.367  6757  6757 I lshal   : getDeviceCompatibilityMatrix: Reading VINTF information.
+12-11 22:08:58.367  6757  6757 I lshal   : getDeviceCompatibilityMatrix: Successfully processed VINTF information
+12-11 22:08:58.367  6757  6757 W lshal   : uname() reports kernel level 8 but device manifest sets kernel level 7. Using kernel level 8
+12-11 22:08:58.367  6757  6757 I lshal   : getFrameworkCompatibilityMatrix: Reading VINTF information.
+12-11 22:08:58.379  6757  6757 I lshal   : getFrameworkCompatibilityMatrix: Successfully processed VINTF information
+12-11 22:08:58.383  6380  6747 I AdbLocalShell: adb command done: 
+12-11 22:08:58.384  1662  6752 I adbd    : host-28: read failed: Success
+12-11 22:08:58.384  1662  6752 I adbd    : host-28: connection terminated: read failed
+12-11 22:08:58.384  1662  1662 I adbd    : host-28: offline
+12-11 22:08:58.384  1662  1662 I adbd    : destroying transport host-28
+12-11 22:08:58.384  1662  1662 I adbd    : BlockingConnectionAdapter(host-28): stopping
+12-11 22:08:58.384  1662  1662 I adbd    : BlockingConnectionAdapter(host-28): stopped
+12-11 22:08:58.384  1662  1662 I adbd    : BlockingConnectionAdapter(host-28): destructing
+12-11 22:08:58.384  1662  1662 I adbd    : BlockingConnectionAdapter(host-28): already stopped
+12-11 22:08:58.385  6380  6747 D TrafficStats: tagSocket(132) with statsTag=0xffffffff, statsUid=-1
+12-11 22:08:58.386  1662  6873 I adbd    : host-17: read thread spawning
+12-11 22:08:58.386  1662  6875 I adbd    : host-17: write thread spawning
+12-11 22:08:58.386  1662  1662 I adbd    : host-17: already offline
+12-11 22:08:58.386  1662  1662 I adbd    : authentication not required
+12-11 22:08:58.426  6380  6747 I AdbLocalShell: adb command done: /system/bin/sh: avm: inaccessible or not found
+12-11 22:08:58.427  1662  6873 I adbd    : host-17: read failed: Success
+12-11 22:08:58.427  1662  6873 I adbd    : host-17: connection terminated: read failed
+12-11 22:08:58.427  1662  1662 I adbd    : host-17: offline
+12-11 22:08:58.427  1662  1662 I adbd    : destroying transport host-17
+12-11 22:08:58.427  1662  1662 I adbd    : BlockingConnectionAdapter(host-17): stopping
+12-11 22:08:58.428  6380  6747 D TrafficStats: tagSocket(132) with statsTag=0xffffffff, statsUid=-1
+12-11 22:08:58.428  1662  1662 I adbd    : BlockingConnectionAdapter(host-17): stopped
+12-11 22:08:58.428  1662  1662 I adbd    : BlockingConnectionAdapter(host-17): destructing
+12-11 22:08:58.428  1662  1662 I adbd    : BlockingConnectionAdapter(host-17): already stopped
+12-11 22:08:58.429  1662  6884 I adbd    : host-28: write thread spawning
+12-11 22:08:58.429  1662  6882 I adbd    : host-28: read thread spawning
+12-11 22:08:58.429  1662  1662 I adbd    : host-28: already offline
+12-11 22:08:58.429  1662  1662 I adbd    : authentication not required
+12-11 22:08:58.448  6380  6747 I AdbLocalShell: adb command done: 
+12-11 22:08:58.449  1662  6882 I adbd    : host-28: read failed: Success
+12-11 22:08:58.449  1662  6882 I adbd    : host-28: connection terminated: read failed
+12-11 22:08:58.450  1662  1662 I adbd    : host-28: offline
+12-11 22:08:58.450  1662  1662 I adbd    : destroying transport host-28
+12-11 22:08:58.450  1662  1662 I adbd    : BlockingConnectionAdapter(host-28): stopping
+12-11 22:08:58.450  1662  1662 I adbd    : BlockingConnectionAdapter(host-28): stopped
+12-11 22:08:58.450  1662  1662 I adbd    : BlockingConnectionAdapter(host-28): destructing
+12-11 22:08:58.450  1662  1662 I adbd    : BlockingConnectionAdapter(host-28): already stopped
+12-11 22:08:58.453  6380  6747 I CameraDiag: 诊断报告已保存: /storage/emulated/0/Android/data/com.kooo.evcam/files/diagnostics/camera_diag_20261211_220858.txt
+12-11 22:08:58.456  1742 26307 W MediaProvider: isAppCloneUserPair for user 0: false
+12-11 22:08:58.458  6380  6747 I CameraDiag: 诊断报告副本: /storage/emulated/0/Download/EVCam_Log/camera_diag_20261211_220858.txt
+12-11 22:08:58.473 30432  5314 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService started execution. cause:9 exec_start_elapsed_seconds: 1436 [CONTEXT service_id=218 ]
+12-11 22:08:58.476 30432  6741 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService finished executing. cause:9 result: 1 elapsed_millis: 6 uptime_millis: 6 exec_start_elapsed_seconds: 1436 [CONTEXT service_id=218 ]
+12-11 22:08:58.664  6380  6449 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:08:59.473  6380  6746 I EvsCaptureStarter: asset copied: /storage/emulated/0/Android/data/com.kooo.evcam/files/evs_hook/evs_camera_daemon size=19664
+12-11 22:08:59.476  6380  6746 I EvsCaptureStarter: restarting daemon via local adb: su 0 sh /storage/emulated/0/Android/data/com.kooo.evcam/files/evs_hook/restart_evs_daemon.sh
+12-11 22:08:59.477  6380  6746 D TrafficStats: tagSocket(135) with statsTag=0xffffffff, statsUid=-1
+12-11 22:08:59.479  1662  6890 I adbd    : host-17: read thread spawning
+12-11 22:08:59.479  1662  6891 I adbd    : host-17: write thread spawning
+12-11 22:08:59.479  1662  1662 I adbd    : host-17: already offline
+12-11 22:08:59.479  1662  1662 I adbd    : authentication not required
+12-11 22:08:59.703  6380  6407 D EGL_emulation: app_time_stats: avg=1326.94ms min=12.64ms max=3100.09ms count=3
+12-11 22:09:00.003  6380  6380 D KeepAliveReceiver: 【定时】无障碍服务未运行，尝试拉起前台服务
+12-11 22:09:00.005   545  2756 I ActivityManager: Background started FGS: Allowed [callingPackage: com.kooo.evcam; callingUid: 10192; uidState: TOP ; uidBFSL: [BFSL]; intent: Intent { cmp=com.kooo.evcam/.CameraForegroundService (has extras) }; code:PROC_STATE_TOP; tempAllowListReason:<null>; targetSdkVersion:36; callerTargetSdkVersion:36; startForegroundCount:0; bindFromPackage:null: isBindService:false]
+12-11 22:09:00.007  6380  6380 D CameraForegroundService: Starting foreground service: EVCam 后台运行中
+12-11 22:09:00.007  6380  6380 D KeepAliveReceiver: 已请求启动前台服务 (触发: 定时检查)
+12-11 22:09:00.009  6380  6380 D CameraForegroundService: Service created
+12-11 22:09:00.011  6380  6380 D WakeUpHelper: Acquiring persistent wake lock (prevent sleep)...
+12-11 22:09:00.012  6380  6380 D WakeUpHelper: Persistent WakeLock already held
+12-11 22:09:00.012  6380  6380 D CameraForegroundService: WakeLock acquired (开机自启动已开启)
+12-11 22:09:00.013  6380  6380 D CameraForegroundService: 远程查看已停用，跳过远程服务启动
+12-11 22:09:00.014  6380  6380 D CameraForegroundService: Service started
+12-11 22:09:00.014  6380  6380 D WakeUpHelper: Acquiring persistent wake lock (prevent sleep)...
+12-11 22:09:00.015  6380  6380 D WakeUpHelper: Persistent WakeLock already held
+12-11 22:09:00.015  6380  6380 D CameraForegroundService: WakeLock acquired (开机自启动已开启)
+12-11 22:09:00.018   545  2756 D CompatibilityChangeReporter: Compat change id reported: 170668199; UID 10192; state: ENABLED
+12-11 22:09:00.037   901   992 D EGL_emulation: app_time_stats: avg=924.63ms min=33.05ms max=1816.22ms count=2
+12-11 22:09:00.038  1731  2014 I AiAiEcho: Predicting[0]: 
+12-11 22:09:00.038  1731  2014 I AiAiEcho: EchoTargets: 
+12-11 22:09:00.038  1731  2014 I AiAiEcho: Filtered by AiAi flag check: 
+12-11 22:09:00.038  1731  2014 I AiAiEcho: Ranked targets strategy: SORT, count: 0, ranking metadata: 
+12-11 22:09:00.039  1731  2014 I AiAiEcho: #postPredictionTargets: Sending updates to UISurface lockscreen with targets# 0 (types=[])
+12-11 22:09:00.051   901   901 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-11 22:09:00.666  6380  6449 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:09:00.683  6899  6899 I MockEvSource: replay loaded dir=/data/local/tmp/capture frames=21
+12-11 22:09:00.683  6899  6899 I MockEvSource: mock source listening @evcam_evs fps=10 shm=(off) delayMs=0 maxFrames=0 replay=/data/local/tmp/capture frames=21
+12-11 22:09:00.787 30554 30554 D BoundBrokerSvc: onUnbind: Intent { act=com.google.android.gms.feedback.internal.IFeedbackService dat=chimera-action:/... cmp=com.google.android.gms/.chimera.GmsBoundBrokerService }
+12-11 22:09:01.050   901   901 D StatusBarIconController: ignoring old pipeline callbacks, because the new mobile icons are enabled
+12-11 22:09:01.548  1074  5311 D NetworkMonitor/100: PROBE_FALLBACK http://play.googleapis.com/generate_204 Probe failed with exception java.net.SocketTimeoutException: failed to connect to play.googleapis.com/2001:4860:4841:400:: (port 80) from /fec0::440f:7c0f:9038:eb43 (port 60708) after 10000ms
+12-11 22:09:01.550  1074  5311 D NetworkMonitor/100: isCaptivePortal: isSuccessful()=false isPortal()=false RedirectUrl=null isPartialConnectivity()=true Time=24657ms
+12-11 22:09:01.551   545   828 D ConnectivityService: [100 WIFI] validation failed
+12-11 22:09:01.580  6380  6380 I SystemMonitor: type=1400 audit(0.0:2298): avc:  denied  { read } for  name="type" dev="sysfs" ino=24122 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:sysfs:s0 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:09:01.580  6380  6380 I SystemMonitor: type=1400 audit(0.0:2299): avc:  denied  { open } for  path="/sys/devices/virtual/thermal/thermal_zone0/type" dev="sysfs" ino=24122 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:sysfs:s0 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:09:01.580  6380  6380 I SystemMonitor: type=1400 audit(0.0:2300): avc:  denied  { getattr } for  path="/sys/devices/virtual/thermal/thermal_zone0/type" dev="sysfs" ino=24122 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:object_r:sysfs:s0 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:09:01.602  6380  6407 D EGL_emulation: app_time_stats: avg=1899.54ms min=1899.54ms max=1899.54ms count=1
+12-11 22:09:02.034  6380  6433 D AvmForegroundMonitor: VIDEO_REQUEST_AVM=1
+12-11 22:09:02.036  6380  6433 D AvmForegroundMonitor: AVM active: VIDEO_REQUEST_AVM edge
+12-11 22:09:02.036  6380  6433 I AvmGate : gate IDLE -> PENDING confirmed=true active=true state=PENDING idleMs=0 samples=150
+12-11 22:09:02.038  6380  6433 I EvsRecordingService: AVM gate IDLE -> PENDING prop=true latch=true acc=false top=false usage=false settle=-1ms
+12-11 22:09:02.054   901   901 D StatusBarIconController: ignoring old pipeline callback because the new wifi icon is enabled
+12-11 22:09:02.140  6380  6433 I AvmGate : gate PENDING -> ACTIVE confirmed=true active=true state=ACTIVE idleMs=0 samples=151
+12-11 22:09:02.142  6380  6433 I EvsRecordingService: AVM gate PENDING -> ACTIVE prop=true latch=true acc=false top=false usage=false settle=-1ms
+12-11 22:09:02.553  1074  6910 D TrafficStats: tagSocket(5) with statsTag=0xffffff81, statsUid=-1
+12-11 22:09:02.553  1074  6911 D TrafficStats: tagSocket(67) with statsTag=0xffffff81, statsUid=-1
+12-11 22:09:02.553  1074  6910 D TrafficStats: tagSocket(5) with statsTag=0xffffff81, statsUid=-1
+12-11 22:09:02.553   352  6912 I resolv  : ResNSendHandler::run: 0 / {100 983140 100 983140 1073 1}
+12-11 22:09:02.554  1074  6911 D TrafficStats: tagSocket(67) with statsTag=0xffffff81, statsUid=-1
+12-11 22:09:02.554   352  6913 I resolv  : ResNSendHandler::run: 0 / {100 983140 100 983140 1073 1}
+12-11 22:09:02.554   352  6913 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0xb40000772bd47890
+12-11 22:09:02.556   352  6914 I resolv  : ResNSendHandler::run: 0 / {100 983140 100 983140 1073 1}
+12-11 22:09:02.560   352  6915 I resolv  : ResNSendHandler::run: 0 / {100 983140 100 983140 1073 1}
+12-11 22:09:02.560   352  6915 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0xb40000772bd47970
+12-11 22:09:02.560  6380  6746 I AdbLocalShell: adb command done: DAEMON_OK
+12-11 22:09:02.560   352  6912 I resolv  : res_nsend: used send_dg 60 terrno: 0
+12-11 22:09:02.561  1074  1074 D TrafficStats: tagSocket(67) with statsTag=0xffffffff, statsUid=-1
+12-11 22:09:02.561  6380  6746 I EvsCaptureStarter: daemon restart output: DAEMON_OK
+12-11 22:09:02.562  1074  1074 D TrafficStats: tagSocket(67) with statsTag=0xffffffff, statsUid=-1
+12-11 22:09:02.562   352  6914 I resolv  : res_nsend: used send_dg 48 terrno: 0
+12-11 22:09:02.562  1662  6890 I adbd    : host-17: read failed: Success
+12-11 22:09:02.562  1662  6890 I adbd    : host-17: connection terminated: read failed
+12-11 22:09:02.562  1074  1074 D TrafficStats: tagSocket(5) with statsTag=0xffffffff, statsUid=-1
+12-11 22:09:02.562  1662  1662 I adbd    : host-17: offline
+12-11 22:09:02.562  1662  1662 I adbd    : destroying transport host-17
+12-11 22:09:02.562  1662  1662 I adbd    : BlockingConnectionAdapter(host-17): stopping
+12-11 22:09:02.562  1074  6911 D NetworkMonitor/100: PROBE_DNS connectivitycheck.gstatic.com 9ms OK 211.95.34.130,2408:80f1:1b0:109::1002
+12-11 22:09:02.563  1074  1074 D TrafficStats: tagSocket(5) with statsTag=0xffffffff, statsUid=-1
+12-11 22:09:02.563  1662  1662 I adbd    : BlockingConnectionAdapter(host-17): stopped
+12-11 22:09:02.563  1662  1662 I adbd    : BlockingConnectionAdapter(host-17): destructing
+12-11 22:09:02.563  1662  1662 I adbd    : BlockingConnectionAdapter(host-17): already stopped
+12-11 22:09:02.563  1074  6910 D NetworkMonitor/100: PROBE_DNS www.google.com 10ms OK 104.244.42.197,2001::1
+12-11 22:09:02.564   352  6916 I resolv  : GetAddrInfoHandler::run: {100 983140 100 983140 1073 1}
+12-11 22:09:02.564   352  6918 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-11 22:09:02.564   352  6918 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0xb40000772bd47970
+12-11 22:09:02.564   352  6918 I resolv  : doQuery: rcode=0, ancount=1, return value=63
+12-11 22:09:02.564   352  6917 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-11 22:09:02.564   352  6917 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0xb40000772bd47890
+12-11 22:09:02.564   352  6917 I resolv  : doQuery: rcode=0, ancount=1, return value=75
+12-11 22:09:02.565  1074  6911 D TrafficStats: tagSocket(5) with statsTag=0xffffff81, statsUid=-1
+12-11 22:09:02.565   352  6919 I resolv  : GetAddrInfoHandler::run: {100 983140 100 983140 1073 1}
+12-11 22:09:02.565   352  6921 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-11 22:09:02.565   352  6921 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0xb40000771bd4de50
+12-11 22:09:02.565   352  6921 I resolv  : doQuery: rcode=0, ancount=1, return value=48
+12-11 22:09:02.565   352  6920 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-11 22:09:02.565   352  6920 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0xb40000767bd4b350
+12-11 22:09:02.565   352  6920 I resolv  : doQuery: rcode=0, ancount=1, return value=60
+12-11 22:09:02.565  1074  6910 D TrafficStats: tagSocket(67) with statsTag=0xffffff81, statsUid=-1
+12-11 22:09:02.668  6380  6449 I EvsRecordingService: recording evs connected=true
+12-11 22:09:02.668  6380  6449 I MainActivity: EVS raw stream connected=true
+12-11 22:09:02.669  6380  6449 I EvsRawClient: connected to @evcam_evs
+12-11 22:09:02.686  6380  6407 D EGL_emulation: app_time_stats: avg=1083.98ms min=1083.98ms max=1083.98ms count=1
+12-11 22:09:02.873  6899  6901 I MockEvSource: client connected fd=5 shm=0
+12-11 22:09:02.887  6380  6449 I EvsRawClient: frames cam0/1/2/3=27/26/26/26
+12-11 22:09:02.889  6380  6448 I EvsRawClient: preview frames=105 avgConvert=1ms
+12-11 22:09:03.126  1074  6910 D TrafficStats: tagSocket(67) with statsTag=0xffffff81, statsUid=-1
+12-11 22:09:03.126  1074  6911 D NetworkMonitor/100: PROBE_HTTP http://connectivitycheck.gstatic.com/generate_204 time=563ms ret=204 request={Connection=[close], User-Agent=[Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/60.0.3112.32 Safari/537.36]} headers={null=[HTTP/1.1 204 No Content], Connection=[close], Content-Length=[0], Cross-Origin-Resource-Policy=[cross-origin], Date=[Fri, 11 Dec 2026 14:09:03 GMT], X-Android-Received-Millis=[1796998143126], X-Android-Response-Source=[NETWORK 204], X-Android-Selected-Protocol=[http/1.1], X-Android-Sent-Millis=[1796998142624]}
+12-11 22:09:03.363  6380  6746 I EvsRecordingService: AVM resume daemon attempt=1 ok=true msg=DAEMON_OK
+12-11 22:09:03.702  6380  6407 D EGL_emulation: app_time_stats: avg=56.42ms min=25.92ms max=188.84ms count=18
+12-11 22:09:03.965  6380  6746 I EvsCaptureStarter: stopping daemon via local adb
+12-11 22:09:03.967  6380  6746 D TrafficStats: tagSocket(5) with statsTag=0xffffffff, statsUid=-1
+12-11 22:09:03.968  1662  6924 I adbd    : host-28: write thread spawning
+12-11 22:09:03.968  1662  6922 I adbd    : host-28: read thread spawning
+12-11 22:09:03.969  1662  1662 I adbd    : host-28: already offline
+12-11 22:09:03.969  1662  1662 I adbd    : authentication not required
+12-11 22:09:03.988  6380  6746 I AdbLocalShell: adb command done: DAEMON_STOPPED
+12-11 22:09:03.989  6380  6746 I EvsCaptureStarter: daemon stop output: DAEMON_STOPPED
+12-11 22:09:03.989  1662  6922 I adbd    : host-28: read failed: Success
+12-11 22:09:03.989  1662  6922 I adbd    : host-28: connection terminated: read failed
+12-11 22:09:03.989  1662  1662 I adbd    : host-28: offline
+12-11 22:09:03.989  1662  1662 I adbd    : destroying transport host-28
+12-11 22:09:03.989  1662  1662 I adbd    : BlockingConnectionAdapter(host-28): stopping
+12-11 22:09:03.990  1662  1662 I adbd    : BlockingConnectionAdapter(host-28): stopped
+12-11 22:09:03.990  1662  1662 I adbd    : BlockingConnectionAdapter(host-28): destructing
+12-11 22:09:03.990  1662  1662 I adbd    : BlockingConnectionAdapter(host-28): already stopped
+12-11 22:09:03.988  6380  6380 I EvsAvmResume: type=1400 audit(0.0:2301): avc:  denied  { read } for  scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:r:runas_app:s0:c192,c256,c512,c768 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:09:03.988  6380  6380 I EvsAvmResume: type=1400 audit(0.0:2302): avc:  denied  { search } for  name="18645" dev="proc" ino=85709 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:r:runas_app:s0:c192,c256,c512,c768 tclass=dir permissive=1 app=com.kooo.evcam
+12-11 22:09:03.988  6380  6380 I EvsAvmResume: type=1400 audit(0.0:2303): avc:  denied  { open } for  path="/proc/18645/cmdline" dev="proc" ino=85729 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:r:runas_app:s0:c192,c256,c512,c768 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:09:03.988  6380  6380 I EvsAvmResume: type=1400 audit(0.0:2304): avc:  denied  { getattr } for  path="/proc/18645/cmdline" dev="proc" ino=85729 scontext=u:r:untrusted_app:s0:c192,c256,c512,c768 tcontext=u:r:runas_app:s0:c192,c256,c512,c768 tclass=file permissive=1 app=com.kooo.evcam
+12-11 22:09:03.993  6380  6449 W EvsRawClient: socket closed by hook
+12-11 22:09:03.993  6380  6449 I EvsRecordingService: recording evs connected=false
+12-11 22:09:03.995  6380  6449 I MainActivity: EVS raw stream connected=false
+12-11 22:09:03.999  6899  6899 I MockEvSource: mock source exit
+12-11 22:09:04.004     1     1 I init    : Untracked pid 6899 exited with status 0
+12-11 22:09:04.004     1     1 I init    : Untracked pid 6899 did not have an associated service entry and will not be reaped
+12-11 22:09:04.005  6380  6746 W EvsRecordingService: AVM re-entered after daemon start, stopped daemon
+12-11 22:09:04.065  6380  6433 D AvmForegroundMonitor: AVM active: VIDEO_REQUEST_AVM edge
+12-11 22:09:04.200  1731  2088 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-11 22:09:04.200  1731  2088 W AiAiEcho: SmartspaceNotificationPredictor no parser can handle this notification or notification is invalid
+12-11 22:09:04.208  1731  2088 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-11 22:09:04.208  1731  2088 W AiAiEcho: SmartspaceNotificationPredictor no parser can handle this notification or notification is invalid
+12-11 22:09:04.221   901   992 D EGL_emulation: app_time_stats: avg=4183.55ms min=4183.55ms max=4183.55ms count=1
+12-11 22:09:04.233   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:09:04.234   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:09:05.060   901   901 D StatusBarIconController: ignoring old pipeline callback because the new wifi icon is enabled
+12-11 22:09:05.554   352  6929 I resolv  : GetAddrInfoHandler::run: {100 983140 100 983140 1073 1}
+12-11 22:09:05.555   352  6931 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-11 22:09:05.555   352  6931 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0xb40000771bd4de50
+12-11 22:09:05.555   352  6931 I resolv  : doQuery: rcode=0, ancount=1, return value=48
+12-11 22:09:05.555   352  6930 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-11 22:09:05.555   352  6930 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0xb40000767bd4b350
+12-11 22:09:05.555   352  6930 I resolv  : doQuery: rcode=0, ancount=1, return value=60
+12-11 22:09:05.555  1074  6909 D TrafficStats: tagSocket(5) with statsTag=0xffffff81, statsUid=-1
+12-11 22:09:05.637  1918  2574 I WorkerManager: dispose()
+12-11 22:09:05.638  1918  2574 W A       : (REDACTED) Queue length for executor %s is now %d. Perhaps some tasks are too long, or the pool is too small.
+12-11 22:09:05.999  6380  6449 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:09:06.084  6380  6433 D AvmForegroundMonitor: VIDEO_REQUEST_AVM=0
+12-11 22:09:06.086  6380  6433 I AvmGate : gate ACTIVE -> SETTLING confirmed=false active=true state=SETTLING idleMs=102 samples=190
+12-11 22:09:06.087  6380  6433 I EvsRecordingService: AVM gate ACTIVE -> SETTLING prop=false latch=false acc=false top=false usage=false settle=1878ms
+12-11 22:09:06.618  6380  6407 D EGL_emulation: app_time_stats: avg=364.50ms min=27.06ms max=2589.06ms count=8
+12-11 22:09:07.703  6380  6407 D EGL_emulation: app_time_stats: avg=1084.96ms min=1084.96ms max=1084.96ms count=1
+12-11 22:09:08.002  6380  6449 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:09:09.084   363   363 W healthd : battery l=100 v=5000 t=25.0 h=2 st=2 c=900000 fc=3000000 cc=10 chg=a
+12-11 22:09:10.004  6380  6449 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:09:10.071  6380  6433 I AvmGate : gate SETTLING -> IDLE confirmed=false active=false state=IDLE idleMs=4088 samples=229
+12-11 22:09:10.074  6380  6433 I EvsRecordingService: AVM gate SETTLING -> IDLE prop=false latch=false acc=false top=false usage=false settle=0ms
+12-11 22:09:10.076  6380  6433 I EvsRecordingService: AVM left, wait stable then resume EVS: prop=false latch=false acc=false top=false usage=false settle=0ms
+12-11 22:09:10.233   545   545 W NotificationHistory: Attempted to add notif for locked/gone/disabled user 0
+12-11 22:09:10.234  1731  2088 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-11 22:09:10.235  1731  2088 W AiAiEcho: SmartspaceNotificationPredictor no parser can handle this notification or notification is invalid
+12-11 22:09:10.256   901   992 D EGL_emulation: app_time_stats: avg=3017.90ms min=51.12ms max=5984.68ms count=2
+12-11 22:09:10.271   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:09:10.275   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:09:10.282  1731  2088 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-11 22:09:10.283  1731  2088 W AiAiEcho: SmartspaceNotificationPredictor no parser can handle this notification or notification is invalid
+12-11 22:09:10.301   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:09:10.301   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:09:10.440  1731  2088 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-11 22:09:10.440  1731  2088 W AiAiEcho: SmartspaceNotificationPredictor no parser can handle this notification or notification is invalid
+12-11 22:09:10.460  6380  6432 W EvsRecordingService: coexist: no fresh source and daemon socket gone, restart daemon
+12-11 22:09:10.719   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:09:10.721   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:09:10.738   901   901 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:09:10.816   545   631 D ActivityManager: freezing 30554 com.google.android.gms
+12-11 22:09:11.050   901   901 D StatusBarIconController: ignoring old pipeline callbacks, because the new mobile icons are enabled
+12-11 22:09:11.067  6380  6935 I EvsCaptureStarter: asset copied: /storage/emulated/0/Android/data/com.kooo.evcam/files/evs_hook/evs_camera_daemon size=19664
+12-11 22:09:11.068  6380  6935 I EvsCaptureStarter: restarting daemon via local adb: su 0 sh /storage/emulated/0/Android/data/com.kooo.evcam/files/evs_hook/restart_evs_daemon.sh
+12-11 22:09:11.069  6380  6935 D TrafficStats: tagSocket(140) with statsTag=0xffffffff, statsUid=-1
+12-11 22:09:11.070  1662  6937 I adbd    : host-17: read thread spawning
+12-11 22:09:11.070  1662  1662 I adbd    : host-17: already offline
+12-11 22:09:11.070  1662  1662 I adbd    : authentication not required
+12-11 22:09:11.070  1662  6938 I adbd    : host-17: write thread spawning
+12-11 22:09:11.072   901   901 D StatusBarIconController: ignoring old pipeline callback because the new wifi icon is enabled
+12-11 22:09:11.619  6380  6407 D EGL_emulation: app_time_stats: avg=1957.67ms min=26.83ms max=3888.51ms count=2
+12-11 22:09:12.005  6380  6449 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:09:12.227  6946  6946 I MockEvSource: replay loaded dir=/data/local/tmp/capture frames=21
+12-11 22:09:12.227  6946  6946 I MockEvSource: mock source listening @evcam_evs fps=10 shm=(off) delayMs=0 maxFrames=0 replay=/data/local/tmp/capture frames=21
+12-11 22:09:13.136  1074  6910 D NetworkMonitor/100: PROBE_HTTPS https://www.google.com/generate_204 Probe failed with exception java.net.SocketTimeoutException: failed to connect to www.google.com/2001::1 (port 443) from /fec0::440f:7c0f:9038:eb43 (port 42650) after 10000ms
+12-11 22:09:14.009  6380  6449 I EvsRecordingService: recording evs connected=true
+12-11 22:09:14.010  6380  6449 I MainActivity: EVS raw stream connected=true
+12-11 22:09:14.011  6380  6449 I EvsRawClient: connected to @evcam_evs
+12-11 22:09:14.021  6380  6407 D EGL_emulation: app_time_stats: avg=1200.96ms min=83.89ms max=2318.02ms count=2
+12-11 22:09:14.077   901   901 D StatusBarIconController: ignoring old pipeline callback because the new wifi icon is enabled
+12-11 22:09:14.156  6380  6935 I AdbLocalShell: adb command done: DAEMON_OK
+12-11 22:09:14.157  1662  6937 I adbd    : host-17: read failed: Success
+12-11 22:09:14.157  1662  6937 I adbd    : host-17: connection terminated: read failed
+12-11 22:09:14.157  1662  1662 I adbd    : host-17: offline
+12-11 22:09:14.157  1662  1662 I adbd    : destroying transport host-17
+12-11 22:09:14.157  1662  1662 I adbd    : BlockingConnectionAdapter(host-17): stopping
+12-11 22:09:14.157  6380  6935 I EvsCaptureStarter: daemon restart output: DAEMON_OK
+12-11 22:09:14.158  1662  1662 I adbd    : BlockingConnectionAdapter(host-17): stopped
+12-11 22:09:14.158  1662  1662 I adbd    : BlockingConnectionAdapter(host-17): destructing
+12-11 22:09:14.158  1662  1662 I adbd    : BlockingConnectionAdapter(host-17): already stopped
+12-11 22:09:14.161  6380  6433 D AvmForegroundMonitor: VIDEO_REQUEST_AVM=1
+12-11 22:09:14.161  6380  6433 D AvmForegroundMonitor: AVM active: VIDEO_REQUEST_AVM edge
+12-11 22:09:14.162  6380  6433 I AvmGate : gate IDLE -> PENDING confirmed=true active=true state=PENDING idleMs=0 samples=272
+12-11 22:09:14.164  6380  6433 I EvsRecordingService: AVM gate IDLE -> PENDING prop=true latch=true acc=false top=false usage=false settle=0ms
+12-11 22:09:14.211  6946  6948 I MockEvSource: client connected fd=5 shm=0
+12-11 22:09:14.234  6380  6449 I EvsRawClient: frames cam0/1/2/3=39/38/38/38
+12-11 22:09:14.236  6380  6448 I EvsRawClient: preview frames=153 avgConvert=1ms
+12-11 22:09:14.266  6380  6433 I AvmGate : gate PENDING -> ACTIVE confirmed=true active=true state=ACTIVE idleMs=0 samples=273
+12-11 22:09:14.268  6380  6433 I EvsRecordingService: AVM gate PENDING -> ACTIVE prop=true latch=true acc=false top=false usage=false settle=0ms
+12-11 22:09:14.961  6380  6935 I EvsRecordingService: daemon restore after AVM (coexist-no-source) ok=true msg=DAEMON_OK
+12-11 22:09:14.961  6380  6934 W com.kooo.evcam: Long monitor contention with owner EvsDaemonIdle (6935) at com.kooo.evcam.EvsCaptureStarter$Result com.kooo.evcam.EvsCaptureStarter.restartDaemon(android.content.Context, boolean)(EvsCaptureStarter.java:646) waiters=0 in com.kooo.evcam.EvsCaptureStarter$Result com.kooo.evcam.EvsCaptureStarter.restartDaemon(android.content.Context, boolean) for 3.375s
+12-11 22:09:14.961  6380  6934 I EvsCaptureStarter: skip duplicate EVS daemon restart: last success 0ms ago, socket alive
+12-11 22:09:14.962  6380  6934 I EvsRecordingService: AVM resume daemon attempt=1 ok=true msg=recently restarted
+12-11 22:09:15.053  6380  6407 D EGL_emulation: app_time_stats: avg=60.69ms min=27.55ms max=231.57ms count=17
+12-11 22:09:15.563  6380  6934 I EvsCaptureStarter: stopping daemon via local adb
+12-11 22:09:15.564  6380  6934 D TrafficStats: tagSocket(118) with statsTag=0xffffffff, statsUid=-1
+12-11 22:09:15.566  1074  6909 D TrafficStats: tagSocket(5) with statsTag=0xffffff81, statsUid=-1
+12-11 22:09:15.567  1662  6959 I adbd    : host-28: write thread spawning
+12-11 22:09:15.568  1662  6958 I adbd    : host-28: read thread spawning
+12-11 22:09:15.568  1662  1662 I adbd    : host-28: already offline
+12-11 22:09:15.568  1662  1662 I adbd    : authentication not required
+12-11 22:09:15.597  6380  6934 I AdbLocalShell: adb command done: DAEMON_STOPPED
+12-11 22:09:15.598  1662  6958 I adbd    : host-28: read failed: Success
+12-11 22:09:15.598  1662  6958 I adbd    : host-28: connection terminated: read failed
+12-11 22:09:15.598  6380  6934 I EvsCaptureStarter: daemon stop output: DAEMON_STOPPED
+12-11 22:09:15.598  1662  1662 I adbd    : host-28: offline
+12-11 22:09:15.598  1662  1662 I adbd    : destroying transport host-28
+12-11 22:09:15.598  1662  1662 I adbd    : BlockingConnectionAdapter(host-28): stopping
+12-11 22:09:15.599  1662  1662 I adbd    : BlockingConnectionAdapter(host-28): stopped
+12-11 22:09:15.599  1662  1662 I adbd    : BlockingConnectionAdapter(host-28): destructing
+12-11 22:09:15.599  1662  1662 I adbd    : BlockingConnectionAdapter(host-28): already stopped
+12-11 22:09:15.618  6380  6934 W EvsRecordingService: AVM re-entered after daemon start, stopped daemon
+12-11 22:09:15.628  6380  6449 W EvsRawClient: socket closed by hook
+12-11 22:09:15.629  6380  6449 I EvsRecordingService: recording evs connected=false
+12-11 22:09:15.631  6380  6449 I MainActivity: EVS raw stream connected=false
+12-11 22:09:15.636  6946  6946 I MockEvSource: mock source exit
+12-11 22:09:15.642     1     1 I init    : Untracked pid 6946 exited with status 0
+12-11 22:09:15.642     1     1 I init    : Untracked pid 6946 did not have an associated service entry and will not be reaped
+12-11 22:09:15.821  1731  2088 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-11 22:09:15.821  1731  2088 W AiAiEcho: SmartspaceNotificationPredictor no parser can handle this notification or notification is invalid
+12-11 22:09:15.833  1731  2088 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-11 22:09:15.833  1731  2088 W AiAiEcho: SmartspaceNotificationPredictor no parser can handle this notification or notification is invalid
+12-11 22:09:15.836   901   992 D EGL_emulation: app_time_stats: avg=164.96ms min=4.28ms max=4818.91ms count=33
+12-11 22:09:15.883   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:09:15.884   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:09:16.081  6380  6422 D StorageCleanupManager: 开始执行存储清理检测...
+12-11 22:09:16.083   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:09:16.084   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:09:16.085  6380  6422 D StorageCleanupManager: 内部存储可用空间: 6.3 GB
+12-11 22:09:16.095  6380  6422 D StorageCleanupManager: 视频当前占用: 2.3 GB / 限制: 10.0 GB
+12-11 22:09:16.096  6380  6422 D StorageCleanupManager: 视频未超过限制，无需清理
+12-11 22:09:16.099  6380  6422 D StorageCleanupManager: 图片目录为空
+12-11 22:09:16.099  6380  6422 D StorageCleanupManager: 存储清理检测完成
+12-11 22:09:16.197  6380  6433 D AvmForegroundMonitor: AVM active: VIDEO_REQUEST_AVM edge
+12-11 22:09:16.618  6380  6407 D EGL_emulation: app_time_stats: avg=104.38ms min=26.91ms max=906.29ms count=15
+12-11 22:09:17.084   901   901 D StatusBarIconController: ignoring old pipeline callback because the new wifi icon is enabled
+12-11 22:09:17.635  6380  6449 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:09:18.220  6380  6433 D AvmForegroundMonitor: VIDEO_REQUEST_AVM=0
+12-11 22:09:18.222  6380  6433 I AvmGate : gate ACTIVE -> SETTLING confirmed=false active=true state=SETTLING idleMs=103 samples=312
+12-11 22:09:18.224  6380  6433 I EvsRecordingService: AVM gate ACTIVE -> SETTLING prop=false latch=false acc=false top=false usage=false settle=1340ms
+12-11 22:09:19.641  6380  6449 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:09:19.723  6380  6407 D EGL_emulation: app_time_stats: avg=3104.69ms min=3104.69ms max=3104.69ms count=1
+12-11 22:09:21.052   901   901 D StatusBarIconController: ignoring old pipeline callbacks, because the new mobile icons are enabled
+12-11 22:09:21.619  6380  6407 D EGL_emulation: app_time_stats: avg=939.25ms min=13.02ms max=1865.48ms count=2
+12-11 22:09:21.642  6380  6449 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:09:22.199  6380  6433 I AvmGate : gate SETTLING -> IDLE confirmed=false active=false state=IDLE idleMs=4080 samples=351
+12-11 22:09:22.203  6380  6433 I EvsRecordingService: AVM gate SETTLING -> IDLE prop=false latch=false acc=false top=false usage=false settle=0ms
+12-11 22:09:22.205  6380  6433 I EvsRecordingService: AVM left, wait stable then resume EVS: prop=false latch=false acc=false top=false usage=false settle=0ms
+12-11 22:09:22.412  1731  2088 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-11 22:09:22.412  1731  2088 W AiAiEcho: SmartspaceNotificationPredictor no parser can handle this notification or notification is invalid
+12-11 22:09:22.420   901   992 D EGL_emulation: app_time_stats: avg=1316.88ms min=34.09ms max=6301.26ms count=5
+12-11 22:09:22.650   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:09:22.651   901   983 D LocalImageResolver: Couldn't use ImageDecoder for drawable, falling back to non-resized load.
+12-11 22:09:23.644  6380  6449 W EvsRawClient: read loop: java.io.IOException: Connection refused
+12-11 22:09:23.720  6380  6967 I EvsCaptureStarter: asset copied: /storage/emulated/0/Android/data/com.kooo.evcam/files/evs_hook/evs_camera_daemon size=19664
+12-11 22:09:23.722  6380  6967 I EvsCaptureStarter: restarting daemon via local adb: su 0 sh /storage/emulated/0/Android/data/com.kooo.evcam/files/evs_hook/restart_evs_daemon.sh
+12-11 22:09:23.722  6380  6407 D EGL_emulation: app_time_stats: avg=2103.26ms min=2103.26ms max=2103.26ms count=1
+12-11 22:09:23.724  6380  6967 D TrafficStats: tagSocket(125) with statsTag=0xffffffff, statsUid=-1
+12-11 22:09:23.728  1662  6970 I adbd    : host-17: write thread spawning
+12-11 22:09:23.728  1662  6969 I adbd    : host-17: read thread spawning
+12-11 22:09:23.729  1662  1662 I adbd    : host-17: already offline
+12-11 22:09:23.729  1662  1662 I adbd    : authentication not required
+12-11 22:09:24.887  6980  6980 I MockEvSource: replay loaded dir=/data/local/tmp/capture frames=21
+12-11 22:09:24.887  6980  6980 I MockEvSource: mock source listening @evcam_evs fps=10 shm=(off) delayMs=0 maxFrames=0 replay=/data/local/tmp/capture frames=21

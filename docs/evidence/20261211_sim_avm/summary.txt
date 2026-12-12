@@ -1,0 +1,7 @@
+cycles=3
+pause=1
+avm_left=3
+resume=0
+hook_engine_stopped=0
+text_file_busy=0
+fatal=0
